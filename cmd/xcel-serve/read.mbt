@@ -64,5 +64,6 @@ fn State::read_source(self : State, written~ : Bool) -> @view.ReadSource {
     shared_anchor,
     rule_extensions,
     warnings,
+    hyperlinks: name => opened_links(self.opened, name),
   }
 }

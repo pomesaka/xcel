@@ -13,8 +13,8 @@ priv struct CellLoad {
 
 ///|
 priv enum CellState {
-  /// 返事を待っている。follow なら、届いたら選んだセルのリンクを開く（⌘-クリックで選んだ）
-  Loading(follow~ : Bool)
+  /// 返事を待っている
+  Loading
   Loaded(CellInfo)
   /// 返事が 200 でなかった。中身は分からない。中身からの編集（F2、数式バーに打つ）を始めたら、待つ印のまま読み直す
   Failed
@@ -35,24 +35,16 @@ priv struct CellInfo {
 
 ///|
 fn CellLoad::new() -> CellLoad {
-  { seq: 0, state: Loading(follow=false), rule_stale: false, }
+  { seq: 0, state: Loading, rule_stale: false, }
 }
 
 ///|
 /// 選び直した。前の中身を捨てて待ち、返事に付ける番号を返す。
 fn CellLoad::start(self : CellLoad) -> Int32 {
   self.seq += 1
-  self.state = Loading(follow=false)
+  self.state = Loading
   self.rule_stale = false
   self.seq
-}
-
-///|
-/// 待っている返事が届いたら、選んだセルのリンクを開く印を立てる（⌘-クリック）。届いた後なら何もしない。
-fn CellLoad::follow_on_arrival(self : CellLoad) -> Unit {
-  if self.state is Loading(..) {
-    self.state = Loading(follow=true)
-  }
 }
 
 ///|
@@ -63,16 +55,16 @@ fn CellLoad::follow_on_arrival(self : CellLoad) -> Unit {
 priv enum Arrival {
   /// 選び直した後の、古い返事か、もう受け取った返事。捨てる
   Stale
-  /// 受け取った。follow なら、選んだセルのリンクを開く
-  Arrived(follow~ : Bool)
+  /// 受け取った
+  Arrived
 }
 
 ///|
 /// 番号 seq の返事 info が届いた。新しければ Loaded にする。
 fn CellLoad::arrive(self : CellLoad, seq : Int32, info : CellInfo) -> Arrival {
-  guard seq == self.seq && self.state is Loading(follow~) else { return Stale }
+  guard seq == self.seq && self.state is Loading else { return Stale }
   self.state = Loaded(info)
-  Arrived(follow~)
+  Arrived
 }
 
 ///|
@@ -80,7 +72,7 @@ fn CellLoad::arrive(self : CellLoad, seq : Int32, info : CellInfo) -> Arrival {
 fn CellLoad::info(self : CellLoad) -> CellInfo? {
   match self.state {
     Loaded(info) => Some(info)
-    Loading(..) | Failed => None
+    Loading | Failed => None
   }
 }
 
@@ -117,7 +109,7 @@ fn CellLoad::rule(self : CellLoad) -> CellRule? {
 /// 確定する値を、書く前にサーバーで確かめるか。規則が掛かっているか、まだ分からない（届く前に打った、編集の間に規則が変わった）とき。
 fn CellLoad::needs_check(self : CellLoad) -> Bool {
   match self.state {
-    Loading(..) | Failed => true
+    Loading | Failed => true
     Loaded(i) => i.rule is Some(_) || self.rule_stale
   }
 }
@@ -129,11 +121,11 @@ fn CellLoad::rules_changed(self : CellLoad) -> Unit {
 }
 
 ///|
-/// 番号 seq の返事が 200 でなかった。新しければ Failed にする。読めなかったセルのリンクは開かない。
+/// 番号 seq の返事が 200 でなかった。新しければ Failed にする。
 fn CellLoad::fail(self : CellLoad, seq : Int32) -> Arrival {
-  guard seq == self.seq && self.state is Loading(..) else { return Stale }
+  guard seq == self.seq && self.state is Loading else { return Stale }
   self.state = Failed
-  Arrived(follow=false)
+  Arrived
 }
 
 ///|

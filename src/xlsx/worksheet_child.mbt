@@ -601,7 +601,8 @@ fn WorksheetChild::read_into(
 ///|
 /// 確かめ（PartFacts）のために、シートの部品の子から集める、モデルの外の位置。
 priv struct FactsAcc {
-  hyperlinks : Array[@core.Range]
+  /// `<hyperlinks>` の文字。関係を読んでから part_links で読む
+  hyperlinks : Array[String]
   ext_lists : Array[String]
   sort_state_refs : Array[@core.Range]
   mut sort_refused : XlsxError?
@@ -625,7 +626,7 @@ fn WorksheetChild::note_facts(
       // Drawing、LegacyDrawing、TableParts は lines() が Placed なので、この腕に来ない。lines() を Placed でなくしたら、
       // 関係の先の部品は read_placed が読まなくなり、ここで集めるものも無い
       match self {
-        Hyperlinks => acc.hyperlinks.append(attr_refs(text()))
+        Hyperlinks => acc.hyperlinks.push(text())
         ExtLst => acc.ext_lists.push(text())
         // ref の読めない sortState は、保存の shift_sort_state が断るので、確かめでも同じに断る。rows に入れるので、範囲の
         // 移動と並べ替えも断る（並べ替えは sortState を書き直さないが、決まりに合わない部品なので広く断る）

@@ -52,6 +52,8 @@ pub fn cell_format(@core.Workbook, @core.Cell?, @core.ColorContext) -> CellForma
 
 pub fn cell_lines(String, Bool, Double, (String) -> Double) -> Int32
 
+pub fn cell_link(formula~ : String?, part~ : String?, text~ : String?) -> String?
+
 pub let cell_pad : Double
 
 pub fn cell_view(@core.Workbook, @core.Sheet, @core.CellRef) -> CellView?
@@ -59,6 +61,8 @@ pub fn cell_view(@core.Workbook, @core.Sheet, @core.CellRef) -> CellView?
 pub let cell_write_limit : Int32
 
 pub fn cf_rule_json(@core.CfEntry, @core.StyleTable) -> @json.Json
+
+pub fn chunk_links(@core.Sheet, @core.Range, Array[(@core.Range, String)], (@core.CellRef) -> String?) -> Array[(@core.Range, String)]
 
 pub fn circular_json(Array[(String, @core.CellRef)]) -> @json.Json
 
@@ -97,6 +101,10 @@ pub fn escape_field(String) -> String
 pub fn estimate_px(String) -> Double
 
 pub fn fallback_text(@core.Value) -> String
+
+pub fn file_path_refusal(String) -> String?
+
+pub fn file_url(String, fragment? : String) -> String
 
 pub fn fill_down_target(@core.Sheet, @core.Range) -> @core.Range?
 
@@ -148,6 +156,8 @@ pub fn is_api_path(String) -> Bool
 
 pub fn is_formula_text(String) -> Bool
 
+pub fn is_markdown_path(String) -> Bool
+
 pub fn keyed_set_json(sheet~ : String, key~ : String, value~ : String, column~ : String, entry~ : Entry, num_fmt~ : @core.NumFmtSpec?, header~ : HeaderRows?) -> @json.Json
 
 pub fn kind_read_of_cell(@core.Cell?) -> FormulaKindRead?
@@ -164,7 +174,11 @@ pub let line_limit : Int32
 
 pub fn line_route(@core.LineEdit) -> Route
 
+pub fn link_at(Array[(@core.Range, String)], @core.CellRef) -> String?
+
 pub fn link_target(String) -> LinkTarget
+
+pub fn links_json(Array[(@core.Range, String)]) -> @json.Json
 
 pub fn locate_by_key(@core.Workbook, @core.Sheet, key~ : String, value~ : String, column~ : String, header? : HeaderRows) -> Result[@core.CellRef, String]
 
@@ -244,6 +258,8 @@ pub fn put_levels(Map[String, @json.Json], Array[(String, Int32)]) -> Unit
 
 pub fn read_failed(ReadQuery, @json.Json) -> Bool
 
+pub fn read_links(@json.Json) -> Array[(@core.Range, String)]
+
 pub fn ref_insert_point(String, Int32) -> Bool
 
 pub fn resolve_keyed_cells(@core.Workbook, @json.Json) -> Result[@json.Json, String]
@@ -291,6 +307,8 @@ pub let sse_events : ReadOnlyArray[SseEvent]
 pub fn suggestions(@core.Workbook, CheckOptions) -> Suggestions
 
 pub fn table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[Table, ViewError]
+
+pub fn text_link(String) -> String?
 
 pub fn text_parts(String, String, Array[String], @core.Range?) -> Array[TextPart]
 
@@ -1000,6 +1018,7 @@ pub(all) struct LinesRestored {
 pub(all) enum LinkTarget {
   Web(String)
   InBook(sheet~ : String?, range~ : @core.Range)
+  File(String, fragment~ : String?)
   Refused(String)
 }
 
@@ -1116,6 +1135,7 @@ pub(all) struct ReadSource {
   shared_anchor : (Int32, @core.CellRef) -> @core.CellRef?
   rule_extensions : (String) -> Bool raise
   warnings : Array[String]
+  hyperlinks : (String) -> Array[(@core.Range, String)]
 }
 
 #derive(Eq, @debug.Debug)

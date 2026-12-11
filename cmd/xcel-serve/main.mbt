@@ -116,6 +116,27 @@ async fn main {
       return
     }
     let (path, query) = split_query(req.path)
+    // ブックのフォルダの .md と .html（files.mbt）。新しいタブで開くので、トークンは cookie でも受ける
+    if path.strip_prefix(files_prefix) is Some(raw) {
+      let given = match req.headers.get("x-xcel-token") {
+        Some(t) => t
+        None =>
+          req.headers
+          .get("cookie")
+          .bind(c => cookie_value(c, files_cookie(port)))
+          .unwrap_or("")
+      }
+      if !(req.meth is Get) {
+        send_json(conn, 404, "{\"error\": \"無い\"}")
+      } else if !same_token(given, token) {
+        send_text(
+          conn, 401, "text/plain; charset=utf-8", "トークンが合わない。xcel の画面を開き直してから、もう一度リンクを押す",
+        )
+      } else {
+        send_book_file(conn, state.opened.dir(), raw.to_owned())
+      }
+      return
+    }
     if @view.is_api_path(path) {
       let given = match req.headers.get("x-xcel-token") {
         Some(t) => t
@@ -160,8 +181,15 @@ async fn main {
       }
     }
     match route {
+      // 画面が開いて最初に取る口なので、ここで /files/ のトークンの cookie を付ける
       Book =>
-        send_json(conn, 200, book_reply(state, edits).to_json().stringify())
+        send_text(
+          conn,
+          200,
+          "application/json; charset=utf-8",
+          book_reply(state, edits).to_json().stringify(),
+          extra=[("set-cookie", files_set_cookie(port, token))],
+        )
       Cell =>
         match
           (
@@ -622,6 +650,7 @@ async fn send_text(
   status : Int32,
   content_type : String,
   body : String,
+  extra~ : Array[(String, String)] = [],
 ) -> Unit {
   conn.send_response(
     status,
@@ -630,10 +659,9 @@ async fn send_text(
     } else {
       "Error"
     },
-    extra_headers=header_map([
-      ("content-type", content_type),
-      ("cache-control", "no-store"),
-    ]),
+    extra_headers=header_map(
+      [("content-type", content_type), ("cache-control", "no-store"), ..extra],
+    ),
   )
   conn.write(@utf8.encode(body))
 }

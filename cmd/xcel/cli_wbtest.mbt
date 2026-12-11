@@ -1793,3 +1793,38 @@ async test "create_file: まだ無ければ作り、既にあるかフォルダ�
     "\{missing} のフォルダが無い。フォルダは作らないので、先に作る",
   )
 }
+
+///|
+test "read: ハイパーリンクの部品の範囲にあるセルに link を付け、値の文字の URL には付けない" {
+  let rel_ns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+  let sheet = @testbook.sheet_xml(
+    "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><v>2</v></c></row>" +
+    "<row r=\"2\"><c r=\"A2\" t=\"inlineStr\"><is><t>https://example.com/</t></is></c></row>",
+    after="<hyperlinks><hyperlink ref=\"A1\" r:id=\"rId1\"/><hyperlink ref=\"B1:B5\" location=\"S!A2\"/></hyperlinks>",
+  )
+  let rels = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n" +
+    "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+    "<Relationship Id=\"rId1\" Type=\"\{rel_ns}/hyperlink\" Target=\"notes/x.md\" TargetMode=\"External\"/>" +
+    "</Relationships>"
+  let parts = @testbook.with_part(
+    @testbook.minimal_parts(),
+    "xl/worksheets/sheet1.xml",
+    Some(sheet),
+  )
+  let parts = @testbook.with_part(
+    parts,
+    "xl/worksheets/_rels/sheet1.xml.rels",
+    Some(rels),
+  )
+  let bytes = @testbook.build(parts)
+  let out = execute(local_args(["read", "b.xlsx"]), _ => bytes)
+  guard field(@json.parse(out.stdout), "cells") is Some(Array(cells)) else {
+    fail("cells が無い")
+  }
+  let links = cells.map(c => (field(c, "ref"), field(c, "link")))
+  assert_eq(links, [
+    (Some(Json::string("A1")), Some(Json::string("notes/x.md"))),
+    (Some(Json::string("B1")), Some(Json::string("#S!A2"))),
+    (Some(Json::string("A2")), None),
+  ])
+}

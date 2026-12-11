@@ -7,8 +7,8 @@ priv struct PartFacts {
   rows : XlsxError?
   /// 列の編集で断る理由
   cols : XlsxError?
-  /// `<hyperlinks>` の ref。範囲の移動は、元か先の範囲に掛かれば断る
-  hyperlinks : Array[@core.Range]
+  /// `<hyperlinks>` の ref と行き先（開いたときのもの）。範囲の移動は、元か先の範囲に掛かれば断る
+  hyperlinks : Array[PartLink]
   /// `<extLst>` の文字。ほかのシートを指すかを、範囲の移動で調べる
   ext_lists : Array[String]
   /// シートの直下の `<sortState>` とその `<sortCondition>` の ref（フィルターの外の並べ替えの状態）。行と列の編集は
@@ -40,7 +40,7 @@ fn PartFacts::hyperlinks_now(
   self : PartFacts,
   lines : Array[@core.LineEdit],
 ) -> Array[@core.Range] {
-  self.hyperlinks.filter_map(r => map_range(lines, r))
+  self.hyperlinks.filter_map(h => map_range(lines, h.at))
 }
 
 ///|
@@ -84,7 +84,14 @@ fn Book::part_facts(
   ) catch {
     e => Err(e)
   }
-  let { hyperlinks, ext_lists, sort_state_refs, .. } = acc
+  let { ext_lists, sort_state_refs, .. } = acc
+  let hyperlinks = []
+  if !acc.hyperlinks.is_empty() {
+    let rels = read_rels(archive, part)
+    for t in acc.hyperlinks {
+      hyperlinks.append(part_links(part, t, rels))
+    }
+  }
   let (rows, cols) = match (placed, acc.sort_refused) {
     (Err(e), _) | (Ok(_), Some(e)) => (Some(e), Some(e))
     (Ok(_), None) => (refused(false), refused(true))

@@ -99,20 +99,3 @@ pub fn Book::check_move(
     }
   }
 }
-
-///|
-/// 要素の文字の中の `ref="A1"` と `ref="A1:B2"` を全部読む。読めない ref は飛ばす。
-fn attr_refs(text : String) -> Array[@core.Range] {
-  let out = []
-  let key = " ref=\""
-  let mut rest = text[:]
-  while rest.find(key) is Some(i) {
-    rest = rest[i + key.length():]
-    guard rest.find("\"") is Some(j) else { break }
-    if @core.Range::parse(rest[:j]) is Some(r) {
-      out.push(r)
-    }
-    rest = rest[j:]
-  }
-  out
-}

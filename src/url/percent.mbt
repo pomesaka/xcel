@@ -47,9 +47,10 @@ fn utf8_bytes(c : Char) -> Array[Int32] {
 }
 
 ///|
-/// percent_encode の逆。%xx をバイトに戻し、+ を空白にし（フォームの書き方）、UTF-8 として読む。%xx の形でない % は
+/// percent_encode の逆。%xx をバイトに戻し、UTF-8 として読む。form なら + を空白にする（クエリとフォームの書き方）。
+/// URL の path は + を空白にしないので、form を偽にして読む（`C++.md` を `C  .md` にしない）。%xx の形でない % は
 /// そのまま残し、UTF-8 として読めないバイトは U+FFFD にする。
-pub fn percent_decode(s : String) -> String {
+pub fn percent_decode(s : String, form~ : Bool = true) -> String {
   let bytes : Array[Byte] = []
   // バイトにするのは percent_encode と同じ utf8_bytes（対の無いサロゲートでも abort しない）
   let src : Array[Int32] = []
@@ -69,7 +70,7 @@ pub fn percent_decode(s : String) -> String {
         _ => ()
       }
     }
-    bytes.push(if b == '+'.to_int() { b' ' } else { b.to_byte() })
+    bytes.push(if form && b == '+'.to_int() { b' ' } else { b.to_byte() })
     i = i + 1
   }
   @utf8.decode_lossy(Bytes::from_array(bytes))

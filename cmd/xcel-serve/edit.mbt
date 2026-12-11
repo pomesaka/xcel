@@ -553,7 +553,8 @@ fn changes_reply(
 ///|
 /// GET /api/cell の中身。数式バーに出す文字、書式の帯に出すセルの書式（@view.cell_format）、
 /// セルに入力規則が掛かっていれば validation（@view.validation_json の形。選択肢の ▼ と、打った値を確かめるかに使う）、
-/// HYPERLINK の式のセルなら link（評価した行き先の文字。開いてよいかは画面が @view.link_target で決める）、
+/// リンクのあるセルなら link（HYPERLINK の式、ハイパーリンクの部品、値の文字の順に決めた行き先。塊の links と同じ
+/// @view.cell_link で決める。開いてよいかは画面が @view.link_target で決める）、
 /// Google の書き出しの包みの式なら google（@view.GoogleOriginal::to_json の形。数式バーに元の式を添える）。
 fn cell_input_json(
   state : State,
@@ -574,8 +575,15 @@ fn cell_input_json(
       Some({ note: Some(n), .. }) => Some(@view.note_json(n))
       _ => None
     },
-    // 画面が ⌘-クリックで開く行き先。HYPERLINK の式のセルにだけ付ける
-    link: state.calc.hyperlink_target(sheet.name(), at),
+    // 画面が ⌘-クリックで開く行き先
+    link: @view.cell_link(
+      formula=state.calc.hyperlink_target(sheet.name(), at),
+      part=@view.link_at(state.part_links(sheet.name(), edits.version.now), at),
+      text=match cell {
+        Some({ value: Text(t), .. }) => Some(t)
+        _ => None
+      },
+    ),
     google: match cell {
       Some({ formula: Some(f), .. }) => @view.google_original(f.text)
       _ => None

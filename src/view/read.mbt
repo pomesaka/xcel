@@ -67,6 +67,8 @@ pub(all) struct ReadSource {
   rule_extensions : (String) -> Bool raise
   /// ブックを開いたときの知らせ（cf の warnings）
   warnings : Array[String]
+  /// シートの名前から、ハイパーリンクの部品の（範囲, 行き先）（xlsx の Book::hyperlinks）。read の "link"
+  hyperlinks : (String) -> Array[(@core.Range, String)]
 }
 
 ///|
@@ -422,6 +424,8 @@ fn read_json(
     raise ReadError("no sheet at \{index}")
   }
   let cells : Array[Json] = []
+  // ハイパーリンクの部品の行き先だけを出す。値の文字から導くリンクは、値を読めば分かるので出さない
+  let links = (src.hyperlinks)(sheet.name())
   for pair in sheet.cells() {
     let (at, cell) = pair
     if range is Some(r) && !r.contains(at) {
@@ -458,6 +462,9 @@ fn read_json(
     }
     if !(cell.value is Empty) && (src.computed)(sheet.name(), at) {
       obj["computed"] = Json::boolean(true)
+    }
+    if link_at(links, at) is Some(l) {
+      obj["link"] = Json::string(l)
     }
     cells.push(Json::object(obj))
   }
