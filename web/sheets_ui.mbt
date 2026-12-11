@@ -7,7 +7,7 @@
 /// 足すシートの既定の名前。Excel と同じく「Sheet」に番号を付け、シートの数の次の番号から、使われていない番号を探す
 /// （大文字小文字を区別しない。非表示のシートの名前も避ける）。
 fn next_sheet_name(all : Array[String]) -> String {
-  let used = all.map(s => s.to_lower())
+  let used = all.map(s => @core.name_key(s))
   let mut n = all.length() + 1
   while used.contains("sheet\{n}") {
     n += 1
@@ -24,9 +24,10 @@ fn sheet_after_edit(
   at : Int32,
   names : Array[String],
 ) -> String? {
-  let now = match edit {
-    Rename(from~, to~) if from == cur => to
-    _ => cur
+  // 今のシートが消されたら、名前は元のまま（タブに無いので、下で位置から選ぶ）
+  let now = match @core.sheet_after(cur, edit) {
+    Named(name) => name
+    Gone => cur
   }
   if names.contains(now) {
     return Some(now)
@@ -203,20 +204,15 @@ fn move_sheet(app : App, i : Int32, slot : Int32) -> Unit {
 }
 
 ///|
-/// /api/book のシートの一覧を読み、タブの並び（見えるシート）と全部のシートの名前を入れ直す。
-fn take_sheet_list(app : App, j : Json) -> Unit {
+/// /api/book のシートの一覧 sheets で、タブの並び（見えるシート）と全部のシートの名前を入れ直す。
+fn take_sheet_list(app : App, sheets : Array[@view.BookSheet]) -> Unit {
   app.tabs.names.clear()
   app.tabs.all_sheets.clear()
-  match field(j, "sheets") {
-    Some(Array(list)) =>
-      for s in list {
-        let name = str(field(s, "name")).unwrap_or("")
-        app.tabs.all_sheets.push(name)
-        if !(field(s, "hidden") is Some(True)) {
-          app.tabs.names.push(name)
-        }
-      }
-    _ => ()
+  for s in sheets {
+    app.tabs.all_sheets.push(s.name)
+    if !s.hidden {
+      app.tabs.names.push(s.name)
+    }
   }
 }
 
@@ -225,8 +221,14 @@ fn take_sheet_list(app : App, j : Json) -> Unit {
 fn reload_tabs(app : App, after~ : (App) -> Unit = _ => ()) -> Unit {
   fetch_text(@view.Route::Book, [], app.token, fn(status, body) {
     guard status == 200 else { return }
-    let j = @json.parse(body) catch { _ => return }
-    take_sheet_list(app, j)
+    let r = match read_book(body) {
+      Ok(r) => r
+      Err(m) => {
+        app.notify(n => n.refused(m))
+        return
+      }
+    }
+    take_sheet_list(app, r.sheets)
     after(app)
     match app.tabs.open_after_tabs {
       Some(name) if app.tabs.names.search(name) is Some(i) => {

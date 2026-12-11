@@ -859,7 +859,7 @@ fn History::apply_sheet_edit(
     match edit {
       Move(from=f, to=t, ..) => @core.sheet_index_after_move(k, f, t)
       Delete(name~) =>
-        match sheets.search_by(n => n.to_lower() == name.to_lower()) {
+        match @core.find_name(sheets, name) {
           Some(d) if k > d => k - 1
           // 末尾を消したら、末尾の位置へ戻す
           _ => @cmp.minimum(k, sheets.length() - 2)
@@ -869,11 +869,9 @@ fn History::apply_sheet_edit(
   }
   // 編集の後のシートの名前。消したシートなら None
   let home_after = fn(home : String) -> String? {
-    match edit {
-      Add(..) => Some(home)
-      Rename(from~, to~) => if home == from { Some(to) } else { Some(home) }
-      Delete(name~) => if home == name { None } else { Some(home) }
-      Move(..) => Some(home)
+    match @core.sheet_after(home, edit) {
+      Named(name) => Some(name)
+      Gone => None
     }
   }
   let fix = fn(list : Array[Step]) -> Array[Step] {
@@ -913,7 +911,7 @@ fn History::apply_sheet_edit(
           home_after(home).map(sheet => {
             // 歩が編集の前の並びを表す（sheets の to の位置にこのシートがある）ときだけ、位置を付け替える。自分の並べ替えの
             // event が、その歩を積んだ後に届いたときは、sheets はその並べ替えの前の並びなので付け替えない
-            guard sheets.get(to) is Some(n) && n.to_lower() == home.to_lower() else {
+            guard sheets.get(to) is Some(n) && @core.same_name(n, home) else {
               return SheetMove(sheet~, from~, to~)
             }
             SheetMove(sheet~, from=position_after(from), to=position_after(to))

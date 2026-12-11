@@ -89,18 +89,14 @@ fn Book::new() -> Book {
 }
 
 ///|
-/// /api/book の返事 j から、ブックのファイル、書式を変えられるか、日付の基準と今日を読む。開いたときと、つなぎ直した
+/// /api/book の返事 r から、ブックのファイル、書式を変えられるか、日付の基準と今日を読む。開いたときと、つなぎ直した
 /// とき（起動し直したサーバーは別のブックを開いていることがある）に呼ぶ。保存した版は呼ぶ側が決める。
-fn Book::take(self : Book, j : Json) -> Unit {
-  self.file = str(field(j, "file")).unwrap_or("")
-  self.date1904 = field(j, "date1904") is Some(True)
-  self.today = match field(j, "today") {
-    Some(Number(n, ..)) => Some(n.to_int())
-    _ => None
-  }
-  // 欄が無ければ押せるとし、断るかはサーバーの 409 に任せる（理由を取り違えて出さない）
-  self.can_format = !(field(j, "can_format") is Some(False))
-  self.path = str(field(j, "path")).unwrap_or("")
+fn Book::take(self : Book, r : @view.BookReply) -> Unit {
+  self.file = r.file
+  self.date1904 = r.date1904
+  self.today = Some(r.today)
+  self.can_format = r.can_format
+  self.path = r.path.unwrap_or("")
 }
 
 ///|
@@ -409,15 +405,6 @@ fn field(j : Json, key : String) -> Json? {
 }
 
 ///|
-fn item(j : Json, i : Int32) -> Json? {
-  if j is Array(a) {
-    a.get(i)
-  } else {
-    None
-  }
-}
-
-///|
 fn num(j : Json?) -> Double {
   match j {
     Some(Number(n, ..)) => n
@@ -434,113 +421,71 @@ fn str(j : Json?) -> String? {
 }
 
 ///|
-fn SheetView::from_json(
-  j : Json,
+fn SheetView::of_shape(
+  shape : @view.SheetShape,
   reach~ : @core.CellRef = { row: 0, col: 0, },
 ) -> SheetView {
   // 書き足せるように、値のある範囲の先にも行と列を足して描く（Excel の格子は端まで続く）。
   // 移ろうとした遠いセル（reach）があれば、その先にも同じだけ足す
   let n_rows = @cmp.minimum(
     1048576,
-    @cmp.maximum(
-      @cmp.maximum(num(field(j, "rows")).to_int(), reach.row + 1) + extra_rows,
-      min_rows,
-    ),
+    @cmp.maximum(@cmp.maximum(shape.rows, reach.row + 1) + extra_rows, min_rows),
   )
   let n_cols = @cmp.minimum(
     16384,
-    @cmp.maximum(
-      @cmp.maximum(num(field(j, "cols")).to_int(), reach.col + 1) + extra_cols,
-      min_cols,
-    ),
+    @cmp.maximum(@cmp.maximum(shape.cols, reach.col + 1) + extra_cols, min_cols),
   )
-  let def_h = num(field(j, "default_row_height"))
-  let def_w = match field(j, "default_col_width") {
-    Some(Number(w, ..)) => w
-    _ => @view.default_col_width
-  }
-  let heights = Array::make(n_rows, row_px(def_h))
+  let def_w = shape.default_col_width.unwrap_or(@view.default_col_width)
+  let heights = Array::make(n_rows, row_px(shape.default_row_height))
   let row_heights : Map[Int32, Double] = Map([])
-  match field(j, "row_heights") {
-    Some(Array(list)) =>
-      for p in list {
-        let r = num(item(p, 0)).to_int()
-        row_heights[r] = num(item(p, 1))
-        if r < n_rows {
-          heights[r] = row_px(num(item(p, 1)))
-        }
-      }
-    _ => ()
+  for p in shape.row_heights {
+    row_heights[p.0] = p.1
+    if p.0 < n_rows {
+      heights[p.0] = row_px(p.1)
+    }
   }
-  match field(j, "hidden_rows") {
-    Some(Array(list)) =>
-      for p in list {
-        let r = num(Some(p)).to_int()
-        if r < n_rows {
-          heights[r] = 0.0
-        }
-      }
-    _ => ()
+  for r in shape.hidden_rows {
+    if r < n_rows {
+      heights[r] = 0.0
+    }
   }
   let widths = Array::make(n_cols, @view.col_px(def_w))
-  match field(j, "col_widths") {
-    Some(Array(list)) =>
-      for p in list {
-        let w = @view.col_px(num(item(p, 2)))
-        for c in num(item(p, 0)).to_int()..<=num(item(p, 1)).to_int() {
-          if c < n_cols {
-            widths[c] = w
-          }
-        }
+  for p in shape.col_widths {
+    let w = @view.col_px(p.2)
+    for c in p.0..<=p.1 {
+      if c < n_cols {
+        widths[c] = w
       }
-    _ => ()
+    }
   }
-  match field(j, "hidden_cols") {
-    Some(Array(list)) =>
-      for p in list {
-        for c in num(item(p, 0)).to_int()..<=num(item(p, 1)).to_int() {
-          if c < n_cols {
-            widths[c] = 0.0
-          }
-        }
+  for p in shape.hidden_cols {
+    for c in p.0..<=p.1 {
+      if c < n_cols {
+        widths[c] = 0.0
       }
-    _ => ()
+    }
   }
-  let merges = []
-  match field(j, "merges") {
-    Some(Array(list)) =>
-      for m in list {
-        merges.push({
-          r0: num(item(m, 0)).to_int(),
-          c0: num(item(m, 1)).to_int(),
-          r1: num(item(m, 2)).to_int(),
-          c1: num(item(m, 3)).to_int(),
-        })
-      }
-    _ => ()
-  }
-  let chunk = field(j, "chunk")
+  let merges = shape.merges.map(m => {
+    r0: m.start.row,
+    c0: m.start.col,
+    r1: m.end.row,
+    c1: m.end.col,
+  })
   {
-    name: str(field(j, "name")).unwrap_or(""),
+    name: shape.name,
     rows: Axis::new(heights),
     cols: Axis::new(widths),
-    freeze_rows: @cmp.minimum(
-      num(field(j, "freeze").bind(fn(f) { item(f, 0) })).to_int(),
-      n_rows,
-    ),
-    freeze_cols: @cmp.minimum(
-      num(field(j, "freeze").bind(fn(f) { item(f, 1) })).to_int(),
-      n_cols,
-    ),
+    freeze_rows: @cmp.minimum(shape.freeze.0, n_rows),
+    freeze_cols: @cmp.minimum(shape.freeze.1, n_cols),
     merges,
-    chunk_rows: @cmp.maximum(1, num(chunk.bind(fn(c) { item(c, 0) })).to_int()),
-    chunk_cols: @cmp.maximum(1, num(chunk.bind(fn(c) { item(c, 1) })).to_int()),
+    chunk_rows: @cmp.maximum(1, shape.chunk.0),
+    chunk_cols: @cmp.maximum(1, shape.chunk.1),
     cells: Map([]),
     chunks: Map([]),
     used: Map([]),
     tick: 0,
     generation: 0,
-    filter: field(j, "filter").bind(sheet_filter_of_json),
+    filter: sheet_filter_of_json(shape.filter),
     row_heights,
   }
 }
@@ -1358,19 +1303,26 @@ fn reload_layout(
   fetch_text(@view.Route::Sheet, [("name", name)], app.token, fn(status, body) {
     // 取っている間にほかのシートを開いたか、名前が変わったか、後からもう一度取り直していたら捨てる
     guard app.open.reload_landed(mark, app.tabs.tab) else { return }
-    let parsed = if status == 200 {
-      Some(@json.parse(body)) catch {
-        _ => None
-      }
-    } else {
-      None
-    }
-    guard parsed is Some(j) else {
-      // 形が取れなくても、今の格子のまま中身だけは取り直す。番地の欄も今の形で出し直す
+    // 形が取れなくても、今の格子のまま中身だけは取り直す。番地の欄も今の形で出し直す
+    let keep_grid = () => {
       refetch_chunks(app)
       show_range_address(app)
+    }
+    // 断りの状態（シートが消えた、など）は帯に出さない
+    if status != 200 {
+      keep_grid()
       return
     }
+    let shape = match read_shape(body) {
+      Ok(shape) => shape
+      // 200 で読めないのは版の食い違い。形が読めるか、つなぎ直すまで帯に残す
+      Err(m) => {
+        load_failed(app, m)
+        keep_grid()
+        return
+      }
+    }
+    app.notify(n => n.loaded())
     // 選んでいる範囲が格子の外を指さないよう、格子はその範囲まで覆い、丸ごと選んだ行と列は新しい端に付いていく
     let old = app.sheet
     let need = match old {
@@ -1378,7 +1330,7 @@ fn reload_layout(
       None => { row: 0, col: 0, }
     }
     let reach = app.reach_of(name)
-    let sv = SheetView::from_json(j, reach={
+    let sv = SheetView::of_shape(shape, reach={
       row: @cmp.maximum(reach.row, need.row),
       col: @cmp.maximum(reach.col, need.col),
     })
@@ -1451,11 +1403,10 @@ fn open_sheet(app : App, i : Int32) -> Unit {
       )
       return
     }
-    let j = @json.parse(body) catch {
-      _ => {
-        open_failed(
-          app, "シートの形を読めない。xcel-serve と画面を同じ版でビルドし直す",
-        )
+    let shape = match read_shape(body) {
+      Ok(shape) => shape
+      Err(m) => {
+        open_failed(app, m)
         return
       }
     }
@@ -1465,7 +1416,7 @@ fn open_sheet(app : App, i : Int32) -> Unit {
     if app.select_after_open is Some({ sel, .. }) {
       stretch_reach(app, name, sel.end)
     }
-    let sv = SheetView::from_json(j, reach=app.reach_of(name))
+    let sv = SheetView::of_shape(shape, reach=app.reach_of(name))
     report("layout_ms", now() - t0)
     report("layout_bytes", body.length().to_double())
     app.sheet = Some(sv)
@@ -1552,31 +1503,24 @@ fn main {
       )
       return
     }
-    let j = @json.parse(body) catch {
-      _ => {
-        load_failed(
-          app, "ブックの JSON を読めない。xcel-serve と画面を同じ版でビルドし直す",
-        )
+    let r = match read_book(body) {
+      Ok(r) => r
+      Err(m) => {
+        load_failed(app, m)
         return
       }
     }
-    app.book.take(j)
+    app.book.take(r)
     set_file_name(app.book.file)
-    note_version(app, j)
-    note_saved(app, j)
+    take_version(app, r.version)
+    take_saved(app, r.saved_version)
     setup_save_button(fn() { save_book(app) })
     setup_notice(fn() { notice_go(app) }, fn() { notice_close(app) })
     setup_status(fn() { close_errors(app) })
     setup_agent_panel(fn(kind, i, j) { agent_action(app, kind, i, j) })
     // 帯のボタンの件数
-    agent_writes_event(
-      app,
-      match field(j, "agent_writes") {
-        Some(Number(n, ..)) => Some(n.to_int())
-        _ => None
-      },
-    )
-    take_sheet_list(app, j)
+    agent_writes_event(app, Some(r.agent_writes))
+    take_sheet_list(app, r.sheets)
     if app.tabs.names.is_empty() {
       load_failed(
         app, "表示できるシートが無い。Excel でシートを再表示してから開き直す",
@@ -1616,8 +1560,16 @@ fn main {
               None => ()
             }
           // 保存は版を変えない。印を消すだけ（この画面の保存も、エージェントの xcel save も届く）
-          Saved =>
-            note_saved(app, @json.parse(data) catch { _ => Json::null() })
+          Saved => {
+            let read = @view.SavedEvent::of_json(@json.parse(data)) catch {
+              _ => Err("JSON でない")
+            }
+            match read {
+              Ok(e) => take_saved(app, e.saved_version)
+              // 保存した版を /api/book から取り直す。それも読めなければ、reload_version が帯で知らせる
+              Err(_) => reload_version(app)
+            }
+          }
           // ほかの画面で「一覧を空にする」を押した。版は変わらない
           AgentSeen => {
             agent_writes_event(app, Some(0))
@@ -1675,8 +1627,7 @@ fn main {
     // URL の指定、ブックで選ばれていたシート（activeTab）、先頭の順に開く
     let start = match app.tabs.names.search(hash_param("s")) {
       Some(i) => i
-      None =>
-        str(field(j, "active")).bind(a => app.tabs.names.search(a)).unwrap_or(0)
+      None => r.active.bind(a => app.tabs.names.search(a)).unwrap_or(0)
     }
     open_sheet(app, start)
   })
@@ -1756,6 +1707,28 @@ fn on_rows(app : App, r : @view.LinesReply) -> Unit {
 }
 
 ///|
+/// /api/sheet の返事の本文 body を読む。読めなければ、帯か開けなかった知らせに出す文。
+fn read_shape(body : String) -> Result[@view.SheetShape, String] {
+  let read = @view.SheetShape::of_json(@json.parse(body)) catch {
+    _ => Err("JSON でない")
+  }
+  read.map_err(m => {
+    "シートの形を読めなかった（\{m}）。xcel-serve と画面を同じ版でビルドし直す"
+  })
+}
+
+///|
+/// /api/book の返事の本文 body を読む。読めなければ、帯か読み込みの失敗に出す文。
+fn read_book(body : String) -> Result[@view.BookReply, String] {
+  let read = @view.BookReply::of_json(@json.parse(body)) catch {
+    _ => Err("JSON でない")
+  }
+  read.map_err(m => {
+    "ブックの返事を読めなかった（\{m}）。xcel-serve と画面を同じ版でビルドし直す"
+  })
+}
+
+///|
 /// サーバーの版を取り直す。サーバーを起動し直すと版は 0 から数え直すので、つなぎ直したら上書きする
 /// （増える向きにしか直さないと、古い大きな版を base に送り続け、書き込みを断られる）。
 fn reload_version(app : App) -> Unit {
@@ -1763,12 +1736,18 @@ fn reload_version(app : App) -> Unit {
     if status != 200 {
       return
     }
-    let j = @json.parse(body) catch { _ => return }
-    app.version = num(field(j, "version")).to_int()
+    let r = match read_book(body) {
+      Ok(r) => r
+      Err(m) => {
+        load_failed(app, m)
+        return
+      }
+    }
+    app.version = r.version
     // 保存した版も同じ理由で上書きする。切れている間に届かなかった event: saved もここで取り戻す
-    app.book.saved_version = num(field(j, "saved_version")).to_int()
+    app.book.saved_version = r.saved_version
     // 起動し直したサーバーは別のブックを開いていることがある（ファイルの名前も取り直す）
-    app.book.take(j)
+    app.book.take(r)
     set_file_name(app.book.file)
     render_format(app)
     render_save(app)

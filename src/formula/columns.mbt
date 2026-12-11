@@ -23,13 +23,13 @@ fn Expr::rename_column(
   to : String?,
   scope : ColumnScope,
 ) -> Expr? {
-  let lower_table = table.to_lower()
-  let lower_from = from.to_lower()
+  let lower_table = @core.name_key(table)
+  let lower_from = @core.name_key(from)
   let mut refused = false
   // 構造化参照が列の表を指すか。Unplaced で名前を省いた参照は、決められないので None
   let ours = (r : StructuredRef) => {
     match (r.table, scope) {
-      (Some(t), _) => Some(t.to_lower() == lower_table)
+      (Some(t), _) => Some(@core.name_key(t) == lower_table)
       (None, Inside) => Some(true)
       (None, Outside) => Some(false)
       (None, Unplaced) => None
@@ -38,8 +38,8 @@ fn Expr::rename_column(
   fn go(e : Expr) -> Expr {
     match e {
       Structured({ cols: Some((a, b)), .. } as r) => {
-        let hit_a = a.to_lower() == lower_from
-        let hit_b = b.to_lower() == lower_from
+        let hit_a = @core.name_key(a) == lower_from
+        let hit_b = @core.name_key(b) == lower_from
         guard hit_a || hit_b else { return e }
         match (ours(r), to) {
           (Some(false), _) => e

@@ -62,9 +62,9 @@ pub fn Table::data_rows(self : Table) -> (Int32, Int32)? {
 ///|
 /// 列の名前の位置（0 から、表の左の列から数える）。大文字と小文字を区別しない。
 pub fn Table::column_index(self : Table, name : String) -> Int32? {
-  let lower = name.to_lower()
+  let lower = name_key(name)
   for i, c in self.columns {
-    if c.name.to_lower() == lower {
+    if name_key(c.name) == lower {
       return Some(i)
     }
   }
@@ -136,8 +136,8 @@ pub fn Workbook::add_table(
   if self.find_table(t.name) is Some(_) {
     return Err(InvalidTable(t.name, "同じ名前の表がある"))
   }
-  let lower = t.name.to_lower()
-  if self.defined_names.iter().any(d => d.name.to_lower() == lower) {
+  let lower = name_key(t.name)
+  if self.defined_names.iter().any(d => name_key(d.name) == lower) {
     return Err(
       InvalidTable(t.name, "同じ名前の定義された名前がある"),
     )
@@ -165,10 +165,10 @@ pub fn Sheet::tables(self : Sheet) -> Array[Table] {
 ///|
 /// 名前で表を引く。大文字と小文字を区別しない。
 pub fn Workbook::find_table(self : Workbook, name : String) -> SheetTable? {
-  let lower = name.to_lower()
+  let lower = name_key(name)
   for s in self.sheets {
     for t in s.tables {
-      if t.name.to_lower() == lower {
+      if name_key(t.name) == lower {
         return Some({ sheet: s.name(), table: t, })
       }
     }
@@ -216,13 +216,13 @@ pub fn Workbook::table_at(
 fn new_column_names(taken : Array[TableColumn], count : Int32) -> Array[String] {
   let lower : Map[String, Unit] = Map([])
   for c in taken {
-    lower[c.name.to_lower()] = ()
+    lower[name_key(c.name)] = ()
   }
   let out = []
   let mut n = 1
   while out.length() < count {
     let name = "Column\{n}"
-    if !lower.contains(name.to_lower()) {
+    if !lower.contains(name_key(name)) {
       out.push(name)
     }
     n += 1
@@ -525,8 +525,8 @@ fn Sheet::write_table_header(
       Error(e) => e.to_excel()
     }
     let taken = (n : String) => {
-      let lower = n.to_lower()
-      others.iter().any(c => c.name.to_lower() == lower)
+      let lower = name_key(n)
+      others.iter().any(c => name_key(c.name) == lower)
     }
     let name = if wanted.is_empty() {
       new_column_names(others, 1)[0]
@@ -613,7 +613,7 @@ fn Workbook::rename_table_column(
   if t.columns[k].name == to {
     return Ok([])
   }
-  let lower = t.name.to_lower()
+  let lower = name_key(t.name)
   let placed = column_placed(st, rewrite)
   let rewritten = match self.rewrite_all(rewrite.unplaced, None, placed~) {
     Ok(r) => r
@@ -627,7 +627,7 @@ fn Workbook::rename_table_column(
     Err(e) => return Err(e)
   }
   // rewrite_all は表の列の名前を変えないので、ここで変え、見出しのセルにも書く
-  guard sheet.tables.search_by(u => u.name.to_lower() == lower) is Some(ti) else {
+  guard sheet.tables.search_by(u => name_key(u.name) == lower) is Some(ti) else {
     return Ok(rewritten)
   }
   let now = sheet.tables[ti]
@@ -649,18 +649,18 @@ fn Workbook::rename_table_column(
 /// 表の列を名指す式の書き換え（ColumnRewrite）を、式の場所で選ぶ形にする。表の中のセルと表の式は inside、
 /// ほかのセルとほかの表の式は outside。条件付き書式、入力規則、名前の定義は、呼ぶ側が unplaced を渡す。
 fn column_placed(st : SheetTable, rewrite : ColumnRewrite) -> PlacedRewrite {
-  let lower = st.table.name.to_lower()
-  let home = st.sheet.to_lower()
+  let lower = name_key(st.table.name)
+  let home = name_key(st.sheet)
   {
     cell: (s, at) => {
-      if s.to_lower() == home && st.table.range.contains(at) {
+      if name_key(s) == home && st.table.range.contains(at) {
         rewrite.inside
       } else {
         rewrite.outside
       }
     },
     table: u => {
-      if u.name.to_lower() == lower {
+      if name_key(u.name) == lower {
         rewrite.inside
       } else {
         rewrite.outside

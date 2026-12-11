@@ -38,41 +38,24 @@ priv struct Removal {
 }
 
 ///|
-/// changes の removed の 1 件の JSON。
-/// `{"sheet", "range": "3:5" | "B:C" | "B2:C4", "version", "shift": "up" | "left", "cells": [{"at", "before"}], "more"?}`。
-/// cells は先頭の REMOVED_CELLS_SHOWN 件までで、残りの件数を more に書く。
-fn Removal::to_json(self : Removal) -> Json {
+/// changes の removed の 1 件。cells は先頭の REMOVED_CELLS_SHOWN 件までで、残りの件数を more に書く。
+fn Removal::band(self : Removal) -> @view.RemovedBand {
   let r = lines_range(self.edit)
-  let range = match (self.edit.across(), self.edit.axis()) {
-    (Whole, Rows) => "\{r.start.row + 1}:\{r.end.row + 1}"
-    (Whole, Cols) =>
-      @core.col_to_letters(r.start.col) + ":" + @core.col_to_letters(r.end.col)
-    (Band(..), _) => r.to_a1()
+  let span : @view.RemovedSpan = match (self.edit.across(), self.edit.axis()) {
+    (Whole, Rows) => Rows(first=r.start.row, last=r.end.row)
+    (Whole, Cols) => Cols(first=r.start.col, last=r.end.col)
+    (Band(..), Rows) => Cells(r, Upward)
+    (Band(..), Cols) => Cells(r, Leftward)
   }
-  let cells : Array[Json] = []
-  for c in self.cells {
-    if cells.length() >= REMOVED_CELLS_SHOWN {
-      break
-    }
-    cells.push({ "at": Json::string(c.0.to_a1()), "before": c.1.to_json() })
-  }
-  let o : Map[String, Json] = {
-    "sheet": Json::string(self.sheet),
-    "range": Json::string(range),
+  let shown = self.cells.iter().take(REMOVED_CELLS_SHOWN).collect()
+  {
+    sheet: self.sheet,
+    span,
     // 削除した書き込みが上げた後の版。changes の version と同じ数え方で、同じ版は 1 回の書き込み
-    "version": Json::number(self.version.to_double()),
-    "shift": Json::string(
-      match self.edit.axis() {
-        Rows => "up"
-        Cols => "left"
-      },
-    ),
-    "cells": Json::array(cells),
+    version: self.version,
+    cells: shown,
+    more: self.cells.length() - shown.length(),
   }
-  if self.cells.length() > cells.length() {
-    o["more"] = Json::number((self.cells.length() - cells.length()).to_double())
-  }
-  Json::object(o)
 }
 
 ///|
@@ -515,13 +498,13 @@ fn agent_writes(state : State, edits : Edits) -> Int32 {
 
 ///|
 /// GET /api/changes（人の記録）と GET /api/agent-changes（エージェントの記録）の中身。clear なら返した後に記録を消す。
-fn changes_json(
+fn changes_reply(
   state : State,
   edits : Edits,
   log : ChangeLog,
   clear : Bool,
-) -> Json {
-  let list = pending_of(state, log).map(c => {
+) -> @view.ChangesReply {
+  let changes = pending_of(state, log).map(c => {
     let (key, t, after) = c
     let sheet = state.book.sheet(key.sheet)
     let text = match sheet {
@@ -539,31 +522,31 @@ fn changes_json(
         None => ""
       }
     }
-    let j : Map[String, Json] = {
-      "sheet": Json::string(key.sheet),
-      "at": Json::string(key.at.to_a1()),
-      "after": after.to_json(),
-      "text": Json::string(text),
-      "before_text": Json::string(shown(t.before.entry())),
-      "after_text": Json::string(shown(after)),
+    @view.ChangedCell::{
+      sheet: key.sheet,
+      at: key.at,
+      // 式ならその種類も（一覧から元に戻す人が、元の種類で書き戻す）
+      before: t.before,
+      after,
+      text,
+      before_text: shown(t.before.entry()),
+      after_text: shown(after),
       // 同じ版のセルは 1 回の書き込みで変わった
-      "version": Json::number(t.version.to_double()),
+      version: t.version,
+      // 一覧から元に戻せるかを決める
+      op: t.op,
     }
-    // before と、式ならその種類（一覧から元に戻す人が、元の種類で書き戻す）。op と styled は、一覧から元に戻せるかを決める
-    t.before.write_json(j)
-    t.op.write_json(j)
-    Json::object(j)
   })
-  let removed = log.removed.map(r => r.to_json())
+  let removed = log.removed.map(r => r.band())
   if clear {
     log.clear()
   }
   {
-    "version": Json::number(edits.version.now.to_double()),
+    version: edits.version.now,
     // 保存の要否をエージェントが判断できるよう、最後に保存した版も返す
-    "saved_version": Json::number(edits.version.saved.to_double()),
-    "changes": Json::array(list),
-    "removed": Json::array(removed),
+    saved_version: edits.version.saved,
+    changes,
+    removed,
   }
 }
 
@@ -648,24 +631,32 @@ fn range_input_json(
 ///|
 /// GET /api/book の中身に、開いたファイルの絶対パス（--demo は null）と版を足す。
 /// CLI は path を見て、渡されたブックを開いているサーバーかを確かめる。
-fn book_reply(state : State, edits : Edits) -> Json {
-  let o = state.book_fields()
-  o["path"] = match state.opened.path() {
-    Some(path) => Json::string(path)
-    None => Json::null()
+fn book_reply(state : State, edits : Edits) -> @view.BookReply {
+  {
+    file: state.file,
+    path: state.opened.path(),
+    sheets: state.book
+    .sheets()
+    .map(s => { name: s.name(), hidden: !(s.visibility() is Visible), }),
+    circular: state.circular_json(),
+    // 開いたときに選ばれていたシートを状態に持たず、ブックが記録したシートの編集から導く
+    active: state.opened
+    .active_sheet()
+    .bind(name => {
+      active_after_edits(name, state.book.sheet_edits().map(e => e.1))
+    }),
+    version: edits.version.now,
+    saved_version: edits.version.saved,
+    // 画面の帯の「エージェントの変更」の件数。後は版を上げる event の data で受ける
+    agent_writes: agent_writes(state, edits),
+    // 画面と CLI は、打った日付をこの基準のシリアル値にする（@view.parse_entry の date_system）
+    date1904: state.book.date_system() is Date1904,
+    // サーバーの今日（XCEL_TODAY が効く）。画面と CLI は、打った `1/5` のような年を省いた日付をこの年にする
+    // （@view.parse_input の today）
+    today: state.now.floor().to_int(),
+    // 書式の口（handle_format）が styles.xml の無さで断るかと同じ条件
+    can_format: state.opened.can_add_formats(),
   }
-  o["version"] = Json::number(edits.version.now.to_double())
-  o["saved_version"] = Json::number(edits.version.saved.to_double())
-  // 画面の帯の「エージェントの変更」の件数。後は版を上げる event の data で受ける
-  o["agent_writes"] = Json::number(agent_writes(state, edits).to_double())
-  // 画面と CLI は、打った日付をこの基準のシリアル値にする（@view.parse_entry の date_system）
-  o["date1904"] = Json::boolean(state.book.date_system() is Date1904)
-  // サーバーの今日（XCEL_TODAY が効く。1900 年基準の整数のシリアル値）。画面と CLI は、打った `1/5` のような
-  // 年を省いた日付をこの年にする（@view.parse_input の today）
-  o["today"] = Json::number(state.now.floor())
-  // 書式の口（handle_format）が styles.xml の無さで断るかと同じ条件。画面は false なら書式の帯を押せなくする
-  o["can_format"] = Json::boolean(state.opened.can_add_formats())
-  Json::object(o)
 }
 
 ///|
@@ -718,7 +709,14 @@ async fn save_reply(
             ),
           )
       }
-      (200, saved_json(path, saving_version.version, state.stale))
+      (
+        200,
+        @view.SaveReply::{
+          saved: path,
+          version: saving_version.version,
+          full_calc_on_load: state.stale,
+        }.to_json(),
+      )
     }
     Err(ReadOnly) => (409, error_json(write_failure_text(path, ReadOnly)))
     Err(failure) => {
@@ -825,17 +823,6 @@ fn file_mode(path : String) -> Int32? {
 ///|
 #borrow(path)
 extern "C" fn stat_mode(path : Bytes) -> Int32 = "xcel_file_mode"
-
-///|
-fn saved_json(path : String, version : Int32, full_calc_on_load : Bool) -> Json {
-  {
-    "saved": Json::string(path),
-    "version": Json::number(version.to_double()),
-    // 保存した版。画面は event: saved のこれで「保存していない」の印を消す
-    "saved_version": Json::number(version.to_double()),
-    "full_calc_on_load": Json::boolean(full_calc_on_load),
-  }
-}
 
 ///|
 /// シートの名前をブックのシートの名前（大文字と小文字もブックの綴り）に揃えた restore。作るのは restore_on_book に限る（priv なので、型ではパッケージの中で作るのを止めていない）。

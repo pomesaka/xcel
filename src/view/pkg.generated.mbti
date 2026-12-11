@@ -270,8 +270,6 @@ pub fn rules_json(Profile?) -> @json.Json
 
 pub fn rules_markdown() -> String
 
-pub fn sheet_layout(@core.Sheet) -> @json.Json
-
 pub fn sheet_named(@core.Workbook, String?) -> @core.Sheet raise ReadError
 
 pub fn sheet_op_name(SheetOp) -> String
@@ -338,6 +336,29 @@ pub(all) struct AutoFilterBody {
   base : Int32?
 }
 pub fn AutoFilterBody::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct BookReply {
+  file : String
+  path : String?
+  sheets : Array[BookSheet]
+  circular : @json.Json
+  active : String?
+  version : Int32
+  saved_version : Int32
+  agent_writes : Int32
+  date1904 : Bool
+  today : Int32
+  can_format : Bool
+}
+pub fn BookReply::of_json(@json.Json) -> Result[Self, String]
+pub fn BookReply::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct BookSheet {
+  name : String
+  hidden : Bool
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct BorderFix {
@@ -511,12 +532,37 @@ pub fn ChangeKind::event_name(Self) -> String
 pub fn ChangeKind::shifts_addresses(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
+pub(all) struct ChangedCell {
+  sheet : String
+  at : @core.CellRef
+  before : RecordedEntry
+  after : Entry
+  text : String
+  before_text : String
+  after_text : String
+  version : Int32
+  op : WriteOp
+}
+pub fn ChangedCell::of_json(@json.Json) -> Result[Self, String]
+pub fn ChangedCell::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
 pub(all) struct ChangedRow {
   key : String
   before_row_index : Int32
   after_row_index : Int32
   columns : Array[ColumnChange]
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ChangesReply {
+  version : Int32
+  saved_version : Int32
+  changes : Array[ChangedCell]
+  removed : Array[RemovedBand]
+}
+pub fn ChangesReply::of_json(@json.Json) -> Result[Self, String]
+pub fn ChangesReply::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) struct CheckOptions {
@@ -1083,6 +1129,31 @@ pub fn RecordedEntry::respelled(String, @core.Cell?) -> Self
 pub fn RecordedEntry::write_json(Self, Map[String, @json.Json]) -> Unit
 
 #derive(Eq, @debug.Debug)
+pub(all) struct RemovedBand {
+  sheet : String
+  span : RemovedSpan
+  version : Int32
+  cells : Array[(@core.CellRef, Entry)]
+  more : Int32
+}
+pub fn RemovedBand::of_json(@json.Json) -> Result[Self, String]
+pub fn RemovedBand::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RemovedShift {
+  Upward
+  Leftward
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RemovedSpan {
+  Rows(first~ : Int32, last~ : Int32)
+  Cols(first~ : Int32, last~ : Int32)
+  Cells(@core.Range, RemovedShift)
+}
+pub fn RemovedSpan::top_left(Self) -> @core.CellRef
+
+#derive(Eq, @debug.Debug)
 pub(all) enum RestoreSkip {
   Cell(sheet~ : String, skip~ : CellSkip)
   Sheet(sheet~ : String, message~ : String)
@@ -1223,6 +1294,23 @@ pub(all) enum RuleUnit {
 pub fn RuleUnit::name(Self) -> String
 
 #derive(Eq, @debug.Debug)
+pub(all) struct SaveReply {
+  saved : String
+  version : Int32
+  full_calc_on_load : Bool
+}
+pub fn SaveReply::of_json(@json.Json) -> Result[Self, String]
+pub fn SaveReply::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SavedEvent {
+  version : Int32
+  saved_version : Int32
+}
+pub fn SavedEvent::of_json(@json.Json) -> Result[Self, String]
+pub fn SavedEvent::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
 pub(all) struct SetBody {
   sheet : String
   cells : Array[CellWrite]
@@ -1280,6 +1368,26 @@ pub(all) struct SheetReply {
 }
 pub fn SheetReply::of_json(@json.Json) -> Result[Self, String]
 pub fn SheetReply::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SheetShape {
+  name : String
+  rows : Int32
+  cols : Int32
+  default_row_height : Double
+  default_col_width : Double?
+  col_widths : Array[(Int32, Int32, Double)]
+  row_heights : Array[(Int32, Double)]
+  hidden_rows : Array[Int32]
+  hidden_cols : Array[(Int32, Int32)]
+  freeze : (Int32, Int32)
+  merges : Array[@core.Range]
+  filter : @json.Json
+  chunk : (Int32, Int32)
+}
+pub fn SheetShape::of_json(@json.Json) -> Result[Self, String]
+pub fn SheetShape::of_sheet(@core.Sheet) -> Self
+pub fn SheetShape::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SideFix {

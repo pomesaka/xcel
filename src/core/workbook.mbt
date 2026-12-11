@@ -84,18 +84,10 @@ pub fn is_valid_sheet_name(name : String) -> Bool {
 }
 
 ///|
-/// シートの名前を比べる鍵。大文字と小文字を区別しない。find_index と、restore の重なりの検査（@view.parse_restore）がこれを通す。
-/// FIXME: ほかにシートの名前を直に to_lower で比べる所（xcel-serve、formula、comment、web）をこれに寄せる
-/// FIXME: String::to_lower は ASCII しか変えない（MoonBit 1.0.0-rc1）。Excel と違い、Ä と ä は別のシートになる
-pub fn sheet_name_key(name : String) -> String {
-  name.to_lower()
-}
-
-///|
 fn Workbook::find_index(self : Workbook, name : String) -> Int32? {
-  let key = sheet_name_key(name)
+  let key = name_key(name)
   for i, s in self.sheets {
-    if sheet_name_key(s.name()) == key {
+    if name_key(s.name()) == key {
       return Some(i)
     }
   }
@@ -245,9 +237,9 @@ pub fn Workbook::add_defined_name(
       return Err(OutOfBounds("definedName \{d.name} の localSheetId \{i}"))
     _ => ()
   }
-  let lower = d.name.to_lower()
+  let lower = name_key(d.name)
   for e in self.defined_names {
-    if e.local_sheet == d.local_sheet && e.name.to_lower() == lower {
+    if e.local_sheet == d.local_sheet && name_key(e.name) == lower {
       return Err(DuplicateDefinedName(d.name))
     }
   }

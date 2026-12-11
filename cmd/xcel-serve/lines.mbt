@@ -138,7 +138,7 @@ fn apply_rows(
           ),
         )
       }
-      if d.lines.sheet().to_lower() != name.to_lower() ||
+      if !@core.same_name(d.lines.sheet(), name) ||
         d.lines.restoring_edit() != req.edit {
         return Err(
           refused(
@@ -191,7 +191,7 @@ fn apply_rows(
         lines
         .formulas()
         .filter_map(f => {
-          let at = if f.sheet.to_lower() == name.to_lower() {
+          let at = if @core.same_name(f.sheet, name) {
             req.edit.cell_before(f.at)
           } else {
             Some(f.at)

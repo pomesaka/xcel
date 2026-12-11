@@ -287,5 +287,5 @@ fn Workbook::plan_rewrite_all(
 /// Excel が自分のために取っておく名前（変更の履歴のシート）。読んだブックにはありえないので、足すときと
 /// 名前を変えるときだけ断る。大文字小文字を区別しない。
 pub fn is_reserved_sheet_name(name : String) -> Bool {
-  name.to_lower() == "history"
+  same_name(name, "History")
 }

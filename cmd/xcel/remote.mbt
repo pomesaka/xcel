@@ -716,52 +716,65 @@ fn split_ranges(v : String) -> Array[String] raise UsageError {
 priv struct ServedBook {
   sheets : Array[String]
   date_system : @core.DateSystem
-  /// サーバーの今日（1900 年基準のシリアル値）。打った `1/5` のような年を省いた日付をこの年にする。
-  /// 古いサーバーで欄が無ければ None で、年を省いた日付は文字になる
-  today : Int32?
+  /// サーバーの今日（1900 年基準のシリアル値）。打った `1/5` のような年を省いた日付をこの年にする
+  today : Int32
+}
+
+///|
+/// 渡したブックを開いている xcel-serve が見つからなかった訳。中身は、利用者に出す理由と直し方の文。
+priv enum NoServer {
+  /// 動いているサーバーが無いか、別のブックか --demo を開いている。読むコマンドはファイルを読む
+  Absent(String)
+  /// サーバーは動いているが、/api/book の返事を読めない（xcel と xcel-serve の版の食い違い）。そのブックを開いているかを
+  /// 決められないので、読むコマンドもファイルへ逃げずに断る（保存していない編集の抜けた値を返さないため）
+  Unreadable(String)
+}
+
+///|
+fn NoServer::message(self : NoServer) -> String {
+  match self {
+    Absent(m) | Unreadable(m) => m
+  }
+}
+
+///|
+/// /api/book の返事を読めないときの文。m は読めなかった訳。
+fn unreadable_book(m : String) -> NoServer {
+  Unreadable(
+    "xcel-serve の返事を読めない（\{m}）。xcel と xcel-serve を同じ版でビルドし直し、xcel-serve を起動し直す",
+  )
 }
 
 ///|
 /// GET /api/book の返事から、渡したブック（絶対パス）を開いているサーバーかを確かめる。
-fn check_server(book : Json, want : String) -> Result[ServedBook, String] {
+fn check_server(book : Json, want : String) -> Result[ServedBook, NoServer] {
   let start = "xcel-serve \{want} を起動してから打つ"
-  match book {
-    Object(o) =>
-      match o.get("path") {
-        Some(String(p)) if p == want => {
-          let names = []
-          if o.get("sheets") is Some(Array(list)) {
-            for s in list {
-              if s is Object(so) && so.get("name") is Some(String(n)) {
-                names.push(n)
-              }
-            }
-          }
-          Ok({
-            sheets: names,
-            date_system: if o.get("date1904") is Some(True) {
-              Date1904
-            } else {
-              Date1900
-            },
-            today: match o.get("today") {
-              Some(Number(n, ..)) => Some(n.to_int())
-              _ => None
-            },
-          })
-        }
-        Some(String(p)) =>
-          Err(
-            "動いている xcel-serve は別のブック（\{p}）を開いている。" +
-            start,
-          )
-        _ =>
-          Err(
-            "動いている xcel-serve はファイルを開いていない（--demo）。" +
-            start,
-          )
-      }
-    _ => Err("xcel-serve の返事を読めない。" + start)
+  match @view.BookReply::of_json(book) {
+    Ok({ path: Some(p), sheets, date1904, today, .. }) if p == want =>
+      Ok({
+        sheets: sheets.map(s => s.name),
+        date_system: if date1904 {
+          Date1904
+        } else {
+          Date1900
+        },
+        today,
+      })
+    Ok({ path: Some(p), .. }) =>
+      Err(
+        Absent(
+          "動いている xcel-serve は別のブック（\{p}）を開いている。" +
+          start,
+        ),
+      )
+    Ok({ path: None, .. }) =>
+      Err(
+        Absent(
+          "動いている xcel-serve はファイルを開いていない（--demo）。" +
+          start,
+        ),
+      )
+    Err(m) => Err(unreadable_book(m))
   }
 }
 
@@ -841,7 +854,7 @@ fn sheet_request(
       let typed = @view.parse_input(
         input,
         date_system=book.date_system,
-        today=book.today,
+        today=Some(book.today),
       )
       let body = @view.keyed_set_json(
         sheet=name,
@@ -861,7 +874,7 @@ fn sheet_request(
           let typed = @view.parse_input(
             c.1,
             date_system=book.date_system,
-            today=book.today,
+            today=Some(book.today),
           )
           {
             at: c.0,
@@ -1086,24 +1099,28 @@ priv struct Server {
 }
 
 ///|
-/// path のブックを開いている xcel-serve を探す。トークンが無い、つながらない、返事を読めない、別のブックか --demo を
-/// 開いているときは Err（理由と、起動を促す文）。書くコマンドは Err を断り、読むコマンドはファイルを読む。
-async fn find_server(path : String) -> Result[Server, String] {
+/// path のブックを開いている xcel-serve を探す。トークンが無い、つながらない、別のブックか --demo を開いているときは
+/// Err(Absent)、返事を読めないときは Err(Unreadable)。書くコマンドはどちらも断り、読むコマンドは Absent ならファイルを読む。
+async fn find_server(path : String) -> Result[Server, NoServer] {
   let want = @local.resolve(path)
   let start = "xcel-serve \{want} を起動してから打つ"
-  guard ServerConn::load() is Some(conn) else { return Err(no_token(start)) }
+  guard ServerConn::load() is Some(conn) else {
+    return Err(Absent(no_token(start)))
+  }
   let (_, book_body) = @http.get(
     conn.base + @view.Route::Book.path(),
     headers=conn.headers,
   ) catch {
     _ =>
       return Err(
-        "xcel-serve につながらない（ポート \{@local.port()}）。" +
-        start,
+        Absent(
+          "xcel-serve につながらない（ポート \{@local.port()}）。" +
+          start,
+        ),
       )
   }
   let book = book_body.json() catch {
-    _ => return Err("xcel-serve の返事を読めない。" + start)
+    _ => return Err(unreadable_book("JSON でない"))
   }
   match check_server(book, want) {
     Ok(served) => Ok({ conn, served, })
@@ -1117,7 +1134,7 @@ async fn find_server(path : String) -> Result[Server, String] {
 async fn run_remote(cmd : RemoteCommand) -> (String, Int32, Bool) {
   let server = match find_server(cmd.path) {
     Ok(s) => s
-    Err(m) => raise UsageError(m)
+    Err(no) => raise UsageError(no.message())
   }
   let (route, body) = match remote_request(cmd.op, server.served) {
     Ok(r) => r
@@ -1165,14 +1182,18 @@ async fn send(
 
 ///|
 /// 読むコマンドを、path のブックを開いている xcel-serve の今の値で答える。（出す JSON, 終了コード, 標準エラーに出すか）。
-/// そういうサーバーが無ければ None（呼ぶ側がファイルを読む）。サーバーが見つかった後の誤り（通信が切れた、
-/// --today がサーバーの今日と違う）は UsageError で、ファイルへは逃げない。
+/// そういうサーバーが無ければ None（呼ぶ側がファイルを読む）。サーバーの返事を読めないとき（版の食い違い）と、
+/// サーバーが見つかった後の誤り（通信が切れた、--today がサーバーの今日と違う）は UsageError で、ファイルへは逃げない。
 async fn run_read(
   path : String,
   query : @view.ReadQuery,
   today : Int32?,
 ) -> (String, Int32, Bool)? {
-  guard find_server(path) is Ok(server) else { return None }
+  let server = match find_server(path) {
+    Ok(s) => s
+    Err(Absent(_)) => return None
+    Err(Unreadable(m)) => raise UsageError(m)
+  }
   if today_mismatch(server.served.today, today) is Some(m) {
     raise UsageError(m)
   }
@@ -1201,21 +1222,12 @@ fn read_exit(
 ///|
 /// --today が、サーバーが TODAY() に使う日（GET /api/book の today を check_server が読んだもの。1900 年基準のシリアル値）と違えば、断る理由。
 /// サーバーの Calc は起動した日で計算しているので、別の日では評価できない。
-fn today_mismatch(served : Int32?, today : Int32?) -> String? {
-  guard today is Some(want) else { return None }
+fn today_mismatch(served : Int32, today : Int32?) -> String? {
+  guard today is Some(want) && want != served else { return None }
   let restart = "--today を外すか、XCEL_TODAY=yyyy-mm-dd を付けて xcel-serve を起動し直す"
-  match served {
-    Some(day) if day == want => None
-    Some(day) => {
-      let text = match @core.serial_to_datetime(day.to_double()) {
-        Some(d) => d.to_iso().split("T").next().unwrap_or("").to_owned()
-        None => day.to_string()
-      }
-      Some(
-        "xcel-serve は TODAY() を \{text} で計算している。" + restart,
-      )
-    }
-    None =>
-      Some("xcel-serve が TODAY() に使う日が分からない。" + restart)
+  let text = match @core.serial_to_datetime(served.to_double()) {
+    Some(d) => d.to_iso().split("T").next().unwrap_or("").to_owned()
+    None => served.to_string()
   }
+  Some("xcel-serve は TODAY() を \{text} で計算している。" + restart)
 }

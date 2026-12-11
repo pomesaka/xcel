@@ -202,3 +202,24 @@ test "edge_step: 端の外で、離れるほど速くスクロールする" {
     assert_eq(edge_step(c.1, 20.0, 500.0), c.2, msg=c.0)
   }
 }
+
+///|
+/// テストのシートの形。空のシートで、既定の行の高さは 15 ポイント、既定の列の幅は 10 文字。欄を変えるときは
+/// `{ ..blank_shape(), freeze: (1, 1) }` と書く。
+fn blank_shape() -> @view.SheetShape {
+  {
+    name: "S",
+    rows: 0,
+    cols: 0,
+    default_row_height: 15.0,
+    default_col_width: Some(10.0),
+    col_widths: [],
+    row_heights: [],
+    hidden_rows: [],
+    hidden_cols: [],
+    freeze: (0, 0),
+    merges: [],
+    filter: Json::null(),
+    chunk: (64, 32),
+  }
+}

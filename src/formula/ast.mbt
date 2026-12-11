@@ -62,10 +62,7 @@ pub fn SheetSpan::resolve(
   self : SheetSpan,
   order : Array[String],
 ) -> Array[String]? {
-  let find = (name : String) => {
-    let lower = name.to_lower()
-    order.search_by(n => n.to_lower() == lower)
-  }
+  let find = (name : String) => @core.find_name(order, name)
   guard (find(self.first), find(self.last)) is (Some(i), Some(j)) else {
     return None
   }

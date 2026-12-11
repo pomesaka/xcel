@@ -78,10 +78,9 @@ fn render_save(app : App) -> Unit {
 }
 
 ///|
-/// 保存の返事か event: saved の saved_version を覚える。前より古い版は覚えない（返事と event の届く順が入れ替わっても戻さない）。
-/// サーバーを起動し直して版が 0 から数え直したときは、つなぎ直しの reload_version が上書きする。
-fn note_saved(app : App, j : Json) -> Unit {
-  let v = num(field(j, "saved_version")).to_int()
+/// 保存の返事か event: saved か /api/book の、最後に保存した版 v を覚える。前より古い版は覚えない（返事と event の届く順が
+/// 入れ替わっても戻さない）。サーバーを起動し直して版が 0 から数え直したときは、つなぎ直しの reload_version が上書きする。
+fn take_saved(app : App, v : Int32) -> Unit {
   if v > app.book.saved_version {
     app.book.saved_version = v
   }
@@ -113,8 +112,19 @@ fn save_book(app : App) -> Unit {
     app.book.saving = false
     let j = @json.parse(text) catch { _ => Json::null() }
     if status == 200 {
-      note_saved(app, j)
-      announce("保存した", false)
+      match @view.SaveReply::of_json(j) {
+        Ok(r) => {
+          take_saved(app, r.version)
+          announce("保存した", false)
+        }
+        // ファイルには書けている。印は event: saved が消す
+        Err(m) =>
+          app.notify(n => {
+            n.refused(
+              "保存したが、返事を読めなかった（\{m}）。xcel-serve と画面を同じ版でビルドし直す",
+            )
+          })
+      }
       return
     }
     app.notify(n => {

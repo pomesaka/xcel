@@ -24,7 +24,7 @@ fn Calc::build(self : Calc) -> Unit {
   self.shapes = @formula.ShapeTable::new()
   for sheet in self.book.sheets() {
     self.sheets[sheet.name()] = sheet
-    self.sheet_names[sheet.name().to_lower()] = sheet.name()
+    self.sheet_names[@core.name_key(sheet.name())] = sheet.name()
     self.index[sheet.name()] = SheetIndex::new()
     self.dynamic_index[sheet.name()] = SheetIndex::new()
   }
@@ -131,8 +131,8 @@ fn Calc::canonical(self : Calc, sheet : String) -> String? {
   if self.sheet_names.get(sheet) is Some(name) {
     return Some(name)
   }
-  let name = self.sheet_names.get(sheet.to_lower())
-  // 式に書かれた綴りでも引けるように覚える。どの綴りも、小文字にすれば同じシートを指す
+  let name = self.sheet_names.get(@core.name_key(sheet))
+  // 式に書かれた綴りでも引けるように覚える。どの綴りも、@core.name_key が同じなら同じシートを指す
   if name is Some(n) {
     self.sheet_names[sheet] = n
   }
@@ -282,7 +282,7 @@ fn Calc::walk_names(
       let (at, name) = u
       let found = self.lookup_name(at, name)
       visit_name(name, called.contains(name), found)
-      let key = at.to_lower() + "!" + name.to_lower()
+      let key = @core.name_key(at) + "!" + @core.name_key(name)
       if found is Readable(x) && !seen.contains(key) {
         seen.push(key)
         go(x)
@@ -351,11 +351,11 @@ fn Calc::lookup_name(self : Calc, sheet : String, name : String) -> NameLookup {
 ///|
 /// 定義された名前の式の綴り。シートに限った名前を、ブック全体の名前より先に使う。無ければ None。
 fn Calc::name_text(self : Calc, sheet : String, name : String) -> String? {
-  let lower = name.to_lower()
+  let lower = @core.name_key(name)
   let here = self.book.sheet_index(sheet)
   let mut global : String? = None
   for d in self.book.defined_names() {
-    if d.name.to_lower() != lower {
+    if @core.name_key(d.name) != lower {
       continue
     }
     match d.local_sheet {

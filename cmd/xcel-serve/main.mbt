@@ -2,9 +2,9 @@
 /// 画面のサーバー。`xcel-serve <book.xlsx>` でブックを開き、ブラウザに見せる。
 /// `xcel-serve --demo` は手で組み立てた試作のブック（XCEL_DEMO_ROWS、XCEL_DEMO_COLS、XCEL_DEMO_DENSE）。
 /// - GET /            画面の HTML（秘密が無いのでトークン無し）
-/// - GET /app.js      画面のスクリプト（web/ を js でビルドしたもの。ETag が合えば 304。app_js.mbt）
+/// - GET /app.js      画面のスクリプト（web/ を js でビルドしたもの。起動したときに読んだもの。ETag が合えば 304。app_js.mbt）
 /// - GET /api/book    ファイル名、絶対パス、版、シートの一覧、ブックの循環参照（State::circular_json）
-/// - GET /api/sheet?name=S        シートの形（@view.sheet_layout）
+/// - GET /api/sheet?name=S        シートの形（@view.SheetShape）
 /// - GET /api/cells?name=S&r=R&c=C  塊 (R, C) のセル（@view.grid_chunk）
 /// - GET /api/cell?name=S&at=B3   数式バーに出す文字
 /// - POST /api/read  読むコマンド（xcel read、table、cf など）の問いに、今の値で答える（read.mbt の read_reply）
@@ -30,7 +30,14 @@ async fn main {
     Some(p) => p
     None => "_build/js/release/build/web/web.js"
   }
-  let app_js = AppJsCache::new()
+  // HTML（バイナリに埋めたもの）と同じ時に揃えるため、起動したときに 1 回だけ読む（AppJs）
+  let app_js = match AppJs::load(js_path) {
+    Ok(js) => Some(js)
+    Err(msg) => {
+      @stdio.stderr.write(@utf8.encode(msg + "\n"))
+      None
+    }
+  }
   // XCEL_TODAY を渡すと、TODAY() はその日、NOW() はその日の 0 時になる
   let now = match @env.get_env_var("XCEL_TODAY") {
     Some(d) =>
@@ -131,7 +138,7 @@ async fn main {
         return
       }
       (Get, "/app.js") => {
-        send_app_js(conn, app_js, js_path, req.headers.get("if-none-match"))
+        send_app_js(conn, app_js, req.headers.get("if-none-match"))
         return
       }
       _ => ()
@@ -153,7 +160,8 @@ async fn main {
       }
     }
     match route {
-      Book => send_json(conn, 200, book_reply(state, edits).stringify())
+      Book =>
+        send_json(conn, 200, book_reply(state, edits).to_json().stringify())
       Cell =>
         match
           (
@@ -205,25 +213,25 @@ async fn main {
         send_json(
           conn,
           200,
-          changes_json(state, edits, edits.human, false).stringify(),
+          changes_reply(state, edits, edits.human, false).to_json().stringify(),
         )
       ChangesClear => {
         conn.skip_request_body()
         send_json(
           conn,
           200,
-          changes_json(state, edits, edits.human, true).stringify(),
+          changes_reply(state, edits, edits.human, true).to_json().stringify(),
         )
       }
       AgentChanges =>
         send_json(
           conn,
           200,
-          changes_json(state, edits, edits.agent, false).stringify(),
+          changes_reply(state, edits, edits.agent, false).to_json().stringify(),
         )
       AgentChangesClear => {
         conn.skip_request_body()
-        let reply = changes_json(state, edits, edits.agent, true)
+        let reply = changes_reply(state, edits, edits.agent, true).to_json()
         // ほかに開いている画面の帯の件数も 0 にする（版は上げない）
         state.broadcast(@view.SseEvent::AgentSeen.frame({ "agent_writes": 0 }))
         send_json(conn, 200, reply.stringify())
@@ -235,17 +243,22 @@ async fn main {
         // xlsx を書けたら（後でコメントのファイルに失敗して 500 でも）、開いている画面の「保存していない」の印を消す。
         // CLI の xcel save も画面の保存もここを通る
         if edits.version.saved != before {
-          let saved : Json = {
-            "version": Json::number(edits.version.now.to_double()),
-            "saved_version": Json::number(edits.version.saved.to_double()),
+          let saved : @view.SavedEvent = {
+            version: edits.version.now,
+            saved_version: edits.version.saved,
           }
-          state.broadcast(@view.SseEvent::Saved.frame(saved))
+          state.broadcast(@view.SseEvent::Saved.frame(saved.to_json()))
         }
         send_json(conn, status, j.stringify())
       }
       Sheet =>
         match sheet_of() {
-          Some(s) => send_json(conn, 200, @view.sheet_layout(s).stringify())
+          Some(s) =>
+            send_json(
+              conn,
+              200,
+              @view.SheetShape::of_sheet(s).to_json().stringify(),
+            )
           None => send_json(conn, 404, "{\"error\": \"シートが無い\"}")
         }
       Cells => {

@@ -58,8 +58,8 @@ fn sheet_history(book : Book) -> SheetHistory {
   // 今のシートの（開いたときの位置, 今の名前）
   let cur : Array[(Int32?, String)] = originals.mapi((k, n) => (Some(k), n))
   let find = (name : String) => {
-    let lower = name.to_lower()
-    cur.search_by(c => c.1.to_lower() == lower)
+    let lower = @core.name_key(name)
+    cur.search_by(c => @core.name_key(c.1) == lower)
   }
   let steps : Array[ListStep] = []
   let edits = book.workbook.sheet_edits()
@@ -140,10 +140,7 @@ fn names_after(
         sheets.insert(to, s)
       }
       Renamed(name, after) => {
-        let lower = name.to_lower()
-        guard sheets.search_by(n => n.to_lower() == lower) is Some(i) else {
-          continue
-        }
+        guard @core.find_name(sheets, name) is Some(i) else { continue }
         match after {
           Some(to) =>
             sheets = sheets.mapi((k, n) => if k == i { to } else { n })
@@ -152,7 +149,7 @@ fn names_after(
             out = out
               .filter(p => p.1.local_sheet != Some(i))
               .mapi((k, p) => (p.0, kept[k]))
-            sheets = sheets.filter(n => n.to_lower() != lower)
+            sheets = sheets.filter(n => !@core.same_name(n, name))
           }
         }
       }
@@ -424,8 +421,7 @@ pub fn Book::check_sheet_edit(
     Delete(name~) => name
   }
   let history = sheet_history(self)
-  let lower = name.to_lower()
-  guard history.names.search_by(n => n.to_lower() == lower) is Some(i) &&
+  guard @core.find_name(history.names, name) is Some(i) &&
     history.origins[i] is Some(k) else {
     return
   }
@@ -495,8 +491,7 @@ pub fn Book::rule_extensions(
   sheet : String,
 ) -> Bool raise XlsxError {
   let history = sheet_history(self)
-  let lower = sheet.to_lower()
-  guard history.names.search_by(n => n.to_lower() == lower) is Some(i) &&
+  guard @core.find_name(history.names, sheet) is Some(i) &&
     history.origins[i] is Some(k) &&
     self.parts.sheets[k] is Some(part) else {
     return false

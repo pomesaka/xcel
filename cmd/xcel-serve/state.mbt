@@ -174,39 +174,14 @@ fn header_map(
 }
 
 ///|
-/// GET /api/book の中身のうち、ブックから決まる欄。非表示のシートも返し、画面がタブに出すかを決める。
-/// 版と保存の欄は book_reply が足す。
-fn State::book_fields(self : State) -> Map[String, Json] {
-  let sheets : Array[Json] = []
-  for s in self.book.sheets() {
-    sheets.push({
-      "name": Json::string(s.name()),
-      "hidden": Json::boolean(!(s.visibility() is Visible)),
-    })
-  }
-  let o : Map[String, Json] = {
-    "file": Json::string(self.file),
-    "sheets": Json::array(sheets),
-    "circular": self.circular_json(),
-  }
-  // 画面は、URL にシートの指定が無ければ、このシートを開く
-  if self.opened.active_sheet() is Some(name) &&
-    active_after_edits(name, self.book.sheet_edits().map(e => e.1)) is Some(now) {
-    o["active"] = Json::string(now)
-  }
-  o
-}
-
-///|
 /// 開いたときに選ばれていたシート name が、開いた後のシートの編集 edits の後に持つ名前。消されていれば None。
 /// 選ばれていたシートを状態に持たず、ブックが記録したシートの編集から導く。
 fn active_after_edits(name : String, edits : Array[@core.SheetEdit]) -> String? {
   let mut cur = name
   for e in edits {
-    match e {
-      Rename(from~, to~) if from.to_lower() == cur.to_lower() => cur = to
-      Delete(name=gone) if gone.to_lower() == cur.to_lower() => return None
-      Rename(..) | Delete(..) | Add(..) | Move(..) => ()
+    match @core.sheet_after(cur, e) {
+      Named(n) => cur = n
+      Gone => return None
     }
   }
   Some(cur)

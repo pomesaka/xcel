@@ -130,7 +130,7 @@ test "apply_comment_op: 口ごとの書き込みと、Claude へ届けるか" {
   let cs = @comment.Comments::new()
   // ブックのシートは S と Two Sheet。大文字小文字を区別せず、ブックの綴りを返す
   let sheet_name = (n : String) => {
-    ["S", "Two Sheet"].iter().find_first(s => s.to_lower() == n.to_lower())
+    ["S", "Two Sheet"].iter().find_first(s => @core.same_name(s, n))
   }
   let run = (op : @view.CommentOp, body : Map[String, Json]) => {
     let (c, d) = apply_comment_op(cs, sheet_name, op, body, "t") catch {

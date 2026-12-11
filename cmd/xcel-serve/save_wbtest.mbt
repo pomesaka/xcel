@@ -83,27 +83,18 @@ test "save: full_calc_on_load は、計算できない式の値が古いまま�
     for w in c.2 {
       write_s(s, e, w.0, w.1)
     }
+    // 保存の返事の full_calc_on_load は s.stale（save_reply）
     assert_eq(s.stale, c.3, msg=c.0)
-    let (status, j) = match save_bytes(s) {
-      Ok((path, _)) => (200, saved_json(path, e.version.now, s.stale))
-      Err(r) => (r.status, error_json(r.message))
-    }
-    assert_eq(status, 200, msg=c.0)
-    assert_eq(get(j, "full_calc_on_load"), Json::boolean(c.3), msg=c.0)
+    assert_true(save_bytes(s) is Ok(_), msg=c.0)
   }
 }
 
 ///|
 test "save: 何も書いていなければ、開いたときと同じバイト列を書く" {
   let (s, original) = file_state(calc_rows("Z9+1"))
-  let e = Edits::new()
   let (path, bytes) = save_bytes(s).unwrap()
   assert_eq(path, "/w/b.xlsx")
   assert_eq(bytes, original)
-  assert_eq(
-    saved_json(path, e.version.now, s.stale).stringify(),
-    "{\"saved\":\"/w/b.xlsx\",\"version\":0,\"saved_version\":0,\"full_calc_on_load\":false}",
-  )
 }
 
 ///|
@@ -359,7 +350,7 @@ async test "save: saved_version は保存が通ったときだけ今の版にな
   let (_, s, hub) = comment_book()
   let e = Edits::new()
   let versions = () => {
-    let b = book_reply(s, e)
+    let b = book_reply(s, e).to_json()
     let c = changes_json(s, e, e.human, false)
     (get(b, "version"), get(b, "saved_version"), get(c, "saved_version"))
   }
@@ -376,7 +367,11 @@ async test "save: saved_version は保存が通ったときだけ今の版にな
   )
   let (status, reply) = save_reply(s, e, hub)
   assert_eq(status, 200, msg=reply.stringify())
-  assert_eq(get(reply, "saved_version"), Json::number(1.0))
+  // 画面が読む SaveReply で読める
+  assert_eq(
+    @view.SaveReply::of_json(reply).map(r => (r.version, r.full_calc_on_load)),
+    Ok((1, false)),
+  )
   assert_eq(
     versions(),
     (Json::number(1.0), Json::number(1.0), Json::number(1.0)),

@@ -103,7 +103,7 @@ fn env_of(
     table: (name, here) => {
       for st in tables {
         let hit = match name {
-          Some(n) => st.table.name.to_lower() == n.to_lower()
+          Some(n) => @core.same_name(st.table.name, n)
           None =>
             st.sheet == "Sheet1" &&
             st.table.range.overlaps({ start: here, end: here, })

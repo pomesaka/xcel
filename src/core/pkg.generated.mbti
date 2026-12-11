@@ -47,6 +47,8 @@ pub fn end_of_month(Int32, Int32) -> Int32?
 
 pub fn filter_col_after(Range, Range, ArrayView[LineEdit], Int32) -> Int32?
 
+pub fn find_name(ArrayView[String], String) -> Int32?
+
 pub fn fold_bands(Array[CfBar], Map[Int32, Int32]) -> (Array[CfBar], Array[CfBand])
 
 pub fn general_number(Double) -> String
@@ -60,6 +62,8 @@ pub fn is_reserved_sheet_name(String) -> Bool
 pub fn is_valid_sheet_name(String) -> Bool
 
 pub fn letters_to_col(StringView) -> Int32?
+
+pub fn name_key(String) -> String
 
 pub fn names_after_sheet_delete(Array[DefinedName], Int32) -> Array[DefinedName]
 
@@ -81,13 +85,15 @@ pub fn rgb_hex(UInt32) -> String
 
 pub fn round15(Double) -> Double
 
+pub fn same_name(String, String) -> Bool
+
 pub fn serial_to_date(Int32) -> Date?
 
 pub fn serial_to_datetime(Double, subsecond_digits? : Int32) -> DateTime?
 
-pub fn sheet_index_after_move(Int32, Int32, Int32) -> Int32
+pub fn sheet_after(String, SheetEdit) -> SheetFate
 
-pub fn sheet_name_key(String) -> String
+pub fn sheet_index_after_move(Int32, Int32, Int32) -> Int32
 
 pub fn step_decimals(String, Bool, shown~ : String) -> String?
 
@@ -1050,6 +1056,12 @@ pub(all) enum SheetEdit {
 #derive(Eq, @debug.Debug)
 pub(all) struct SheetEditReport {
   rewritten : Array[(String, CellRef)]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SheetFate {
+  Named(String)
+  Gone
 }
 
 #derive(Eq, @debug.Debug)

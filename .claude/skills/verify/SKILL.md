@@ -22,8 +22,8 @@ echo $!                                 # 止めるときはこの PID だけを
 - `XCEL_TODAY=yyyy-mm-dd` で TODAY() の日を決める。無ければ手元の日付
 - `--demo` の大きさは `XCEL_DEMO_ROWS`、`XCEL_DEMO_COLS`。`XCEL_DEMO_DENSE=1` で全部のセルに文字を入れる（いちばん重い場合。このときガントの塗りは条件付き書式でなくセルの書式）
 - 能力の確かめのブックは `XCEL_CAPABILITY_XLSX` のパスで開く。取引先の資料なので、スクリーンショットはスクラッチの場所に置き、見た後に消す。値、シート名、人の名前を報告やコミットに写さない
-- サーバーは `GET /app.js` のたびに、起動したフォルダからの相対パス `_build/js/release/build/web/web.js`（`XCEL_WEB_JS` で変えられる）を読み直す。リポジトリの直下で起動する。ブックのフォルダ（スクラッチの work など）で起動するときは、`XCEL_WEB_JS=<写した先>/_build/js/release/build/web/web.js` を付ける
-- 同じ作業コピーで別のセッションが `moon build` すると、動いているサーバーが返す `app.js` と、次に起動するバイナリが入れ替わる。版を止めて確かめるときは、作業コピーをスクラッチへ写してそこでビルドし、そのフォルダで起動する
+- サーバーは起動したときに 1 回だけ、起動したフォルダからの相対パス `_build/js/release/build/web/web.js`（`XCEL_WEB_JS` で変えられる）を読み、その中身を `GET /app.js` で返し続ける。js をビルドし直したら、サーバーを起動し直してから `reload` する。リポジトリの直下で起動する。ブックのフォルダ（スクラッチの work など）で起動するときは、`XCEL_WEB_JS=<写した先>/_build/js/release/build/web/web.js` を付ける
+- 同じ作業コピーで別のセッションが `moon build` すると、次に起動するバイナリと `app.js` が入れ替わる。版を止めて確かめるときは、作業コピーをスクラッチへ写してそこでビルドし、そのフォルダで起動する
 
 ```sh
 jj log -r @ --no-graph -T 'commit_id.short()'      # 写す版を控える
@@ -137,7 +137,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
 - 表の列の名前の変更: python3 の zipfile で、表 Sales（A1:B3、見出し a と b。`xl/tables/table1.xml` と、シートの rels と `tableParts`）と、D1 `=SUM(Sales[b])` を持つブックを作る。`xcel set <ブック> --sheet S B1 c` の返事と `event: change` に `renamed` が付く。`x-xcel-client` を付けた `/api/set` では、`xcel changes` に D1 の前と後の綴りが入り、CLI の set では入らない。画面で表の外の空のセルを押して F2 を押し、`=SUM(Sales[b])` まで打ったまま CLI で見出しを変えると、`#editor` の value が新しい名前になる。閉じていない `=SUM(Sales[b` なら文字は変わらず、`#status` に知らせが出る。表の名前は `T1` のようなセルの番地に読める名前を避ける
 - playwright-cli: `eval` に「;」で区切った複数の代入を渡すと、エラーを出さずに効かないことがある。ページに値を置くときは `run-code "async page => { await page.evaluate(() => { … }) }"` を使う。F2 は今の中身の後ろに続けて打つので、式を新しく打つときは空のセルを選ぶ。`run-code` の中で `page.on('request', …)` を張ると、行の削除などの POST の後にセッションが「Session closed」で落ちることがある。送った本文は、fetch を包む init script（`window.__posts`）で読む
 - 切れた SSE: SSE を 2 本つなぎ、1 本の curl を kill してから POST を送っても、返事が返り、残りの 1 本に change が届く（以前は返事が無く接続が切られていた）
-- 画面: `playwright-cli -s=xcel open <URL>` で開き、`resize 1440 900`。ビルドし直すかサーバーを起動し直した後は `reload` で読み込み直し、直した文言が画面に出たのを 1 つ見てから操作に入る。`#` の後だけ違う URL への `goto` は読み込み直さず、古い `app.js` のまま押す操作が時間切れになるだけで、原因は出ない。`playwright-cli` は今のフォルダに `.playwright-cli/`（トークン入りの URL が載るログ）を書き、セッションもそのフォルダに結び付く。リポジトリの直下でなく、スクラッチのフォルダで打つ。screenshot で次を見る。マウスの移動は `mousemove`（`mouse-move` は何も起きず、エラーも出ない）。`playwright-cli mousewheel` は、`--help` の順と違い、1 つめの数が縦、2 つめが横に効く。負の数は `mousewheel -- -9000 0` と `--` の後に書く。続けて打つと前のスクロールが効く前に次が届くことがあるので、間に `sleep 0.5` を置き、`scrollTop` を読んで確かめる
+- 画面: `playwright-cli -s=xcel open <URL>` で開き、`resize 1440 900`。サーバーを起動し直した後は `reload` で読み込み直し（js をビルドし直しただけでは、動いているサーバーは前の `app.js` を返す）、直した文言が画面に出たのを 1 つ見てから操作に入る。`#` の後だけ違う URL への `goto` は読み込み直さず、古い `app.js` のまま押す操作が時間切れになるだけで、原因は出ない。`playwright-cli` は今のフォルダに `.playwright-cli/`（トークン入りの URL が載るログ）を書き、セッションもそのフォルダに結び付く。リポジトリの直下でなく、スクラッチのフォルダで打つ。screenshot で次を見る。マウスの移動は `mousemove`（`mouse-move` は何も起きず、エラーも出ない）。`playwright-cli mousewheel` は、`--help` の順と違い、1 つめの数が縦、2 つめが横に効く。負の数は `mousewheel -- -9000 0` と `--` の後に書く。続けて打つと前のスクロールが効く前に次が届くことがあるので、間に `sleep 0.5` を置き、`scrollTop` を読んで確かめる
   - 上の帯にファイル名とシートのタブ。非表示のシートはタブに出ない。タブを押すか、左右の矢印で切り替わる
   - 固定した行と列、列の幅、行の高さ、非表示の列
   - `--demo` の 10 行ごと（4、14、24 …行目）の長いメモが右の空いたセルへはみ出し、はみ出した先に縦の罫線が無い

@@ -201,9 +201,9 @@ test "POST /api/format: styles.xml の無いブックは 409 で断る" {
   )
   assert_eq((status, changed, e.version.now), (409, false, 0))
   // 画面は /api/book の can_format で帯を押せなくする。断る条件と同じ値になる
-  assert_eq(get(book_reply(s, e), "can_format"), Json::boolean(false))
+  assert_eq(get(book_reply(s, e).to_json(), "can_format"), Json::boolean(false))
   assert_eq(
-    get(book_reply(write_state(), e), "can_format"),
+    get(book_reply(write_state(), e).to_json(), "can_format"),
     Json::boolean(true),
   )
 }

@@ -157,7 +157,7 @@ test "sheet_edit_rewrite: 並べ替えは、3D 参照の端をもう一方の端
   ]
   for c in cases {
     let (text, name, to, want) = c
-    let from = sheets.search_by(s => s.to_lower() == name.to_lower()).unwrap()
+    let from = @core.find_name(sheets, name).unwrap()
     assert_eq(
       @formula.sheet_edit_rewrite(Move(name~, from~, to~), sheets~)(
         text, "Sheet1", 0, 0,

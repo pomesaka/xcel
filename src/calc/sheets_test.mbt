@@ -267,3 +267,31 @@ test "Calc::apply のシートの並べ替えは、3D 参照の端を入れ替�
     assert_eq(done.report.rewrote, want, msg="\{name} \{from}->\{to}")
   }
 }
+
+///|
+test "Calc::apply のシートの追加と削除は、SHEET と SHEETS の式を計算し直す" {
+  let book = book_of(
+    [
+      ("A1", F("SHEETS()", Empty)),
+      ("A2", F("SHEET(\"sheet3\")", Empty)),
+      ("Sheet3!A1", F("SHEET()", Empty)),
+      ("A3", F("1+1", Empty)),
+      ("A4", F("SHEET(\"Sheet4\")", Empty)),
+    ],
+    sheets=["Sheet1", "Sheet2", "Sheet3"],
+  )
+  let calc = @calc.Calc::new(book, today=46000)
+  calc.recalc_all() |> ignore
+  assert_eq(value(book, "A1"), n(3.0))
+  assert_true(value(book, "A4") is Error(_))
+  let (r, _) = calc.apply(Sheet(Add(name="Sheet4"))).unwrap()
+  assert_eq(value(book, "A1"), n(4.0))
+  // 足したシートを文字で指す SHEET も、#N/A から番号になる
+  assert_eq(value(book, "A4"), n(4.0))
+  assert_true(!r.changed.contains(key("A3")))
+  let (r, _) = calc.apply(Sheet(Delete(name="Sheet2"))).unwrap()
+  assert_true(!r.changed.contains(key("A3")))
+  assert_eq(value(book, "A1"), n(3.0))
+  assert_eq(value(book, "A2"), n(2.0))
+  assert_eq(value(book, "Sheet3!A1"), n(2.0))
+}

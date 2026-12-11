@@ -32,7 +32,7 @@ fn rename_draft(
     match f(body, sheet, 0, 0) {
       Some(out) => body = @formula.display_formula(out)
       // 打っている途中の式は読めないことが多い。前の名前を含むときだけ、直せなかったと知らせる
-      None if body.to_lower().contains(r.from.to_lower()) =>
+      None if @core.name_key(body).contains(@core.name_key(r.from)) =>
         stuck.push("\{r.table}[\{r.from}]→\{r.to}")
       None => ()
     }

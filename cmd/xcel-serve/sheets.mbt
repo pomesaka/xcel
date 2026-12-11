@@ -3,9 +3,9 @@
 /// 変えたら Outcome::Changed を返し、event: sheets で流す。
 /// 返事の形は @view.SheetReply（comments_removed は消したシートにあった解決済みのコメントの id）。
 /// 編集は Calc::apply で当て、計算した値と循環の印は名前の変更に合わせて残す。計算し直すのは、削除で #REF! になった式と、
-/// 消したシートを読んでいた式（3D 参照と名前の定義を通すものも）と、その下流だけ。並べ替えでは、並びの変わる 3D 参照の式と、
-/// SHEET と SHEETS の式と、その下流だけ。名前の変更と追加は計算しない。並べ替えは版を上げるが、セルの番地を変えないので
-/// 番地の並びの版（Edits の layout）を変えない。
+/// 消したシートを読んでいた式（3D 参照と名前の定義を通すものも）と、SHEET と SHEETS の式と、その下流だけ。並べ替えでは、
+/// 並びの変わる 3D 参照の式と、SHEET と SHEETS の式と、その下流だけ。追加では SHEET と SHEETS の式とその下流だけ。
+/// 名前の変更は計算しない。並べ替えは版を上げるが、セルの番地を変えないので番地の並びの版（Edits の layout）を変えない。
 /// INDIRECT のように文字でシートを指す式を計算し直さないことは、src/calc/edits.mbt の Recalc の FIXME にある。
 /// 保存で書き戻せない編集（書き換えない部品が指す、消すシートに図などがある）と、未解決のコメントのあるシートの
 /// 削除は、モデルに当てる前に断る（当てると戻せないため）。名前を変えたシートのコメントは新しい名前に付け替える。
@@ -146,19 +146,11 @@ fn rename_pending(
   pending : Map[@calc.CellKey, Tracked],
   edit : @core.SheetEdit,
 ) -> Unit {
-  let (from, to) = match edit {
-    // 並べ替えは名前を変えないので、記録のセルは同じまま
-    Add(..) | Move(..) => return
-    Rename(from~, to~) => (from, Some(to))
-    Delete(name~) => (name, None)
-  }
-  let lower = from.to_lower()
   let kept : Array[(@calc.CellKey, Tracked)] = []
   for key, before in pending {
-    if key.sheet.to_lower() != lower {
-      kept.push((key, before))
-    } else if to is Some(t) {
-      kept.push(({ ..key, sheet: t, }, before))
+    match @core.sheet_after(key.sheet, edit) {
+      Named(t) => kept.push(({ ..key, sheet: t, }, before))
+      Gone => ()
     }
   }
   pending.clear()
@@ -171,18 +163,11 @@ fn rename_pending(
 /// 消した行と列の記録（ChangeLog::removed）を、シートの編集に合わせて付け替える。rename_pending と同じ決まり。
 /// cells の before の式は、rename_pending の before と同じく書き換えない（人かエージェントが見た、そのときの綴り）。
 fn rename_removed(removed : Array[Removal], edit : @core.SheetEdit) -> Unit {
-  let (from, to) = match edit {
-    Add(..) | Move(..) => return
-    Rename(from~, to~) => (from, Some(to))
-    Delete(name~) => (name, None)
-  }
-  let lower = from.to_lower()
   let kept = []
   for r in removed {
-    if r.sheet.to_lower() != lower {
-      kept.push(r)
-    } else if to is Some(t) {
-      kept.push({ ..r, sheet: t, })
+    match @core.sheet_after(r.sheet, edit) {
+      Named(t) => kept.push({ ..r, sheet: t, })
+      Gone => ()
     }
   }
   removed.clear()

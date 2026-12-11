@@ -342,7 +342,7 @@ fn fn_sheet(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     }
   }
   let names = (ctx.env.sheet_names)()
-  match names.search_by(n => n.to_lower() == name.to_lower()) {
+  match @core.find_name(names, name) {
     Some(i) => num((i + 1).to_double())
     None => raise Fail(NA)
   }

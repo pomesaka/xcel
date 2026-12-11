@@ -16,8 +16,8 @@ fn moves_of(
   edits : Array[(String, @core.LineEdit)],
   sheet : String,
 ) -> Array[@core.LineEdit] {
-  let name = sheet.to_lower()
-  edits.filter(e => e.0.to_lower() == name).map(e => e.1)
+  let name = @core.name_key(sheet)
+  edits.filter(e => @core.name_key(e.0) == name).map(e => e.1)
 }
 
 ///|
