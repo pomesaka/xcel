@@ -63,6 +63,17 @@ fn get(j : Json, key : String) -> Json {
 }
 
 ///|
+/// テストが返事の JSON を見る。サーバーの changes_reply で組み、画面の ChangesReply::of_json で同じ値に読み戻せることも確かめる。
+fn changes_json(s : State, e : Edits, log : ChangeLog, clear : Bool) -> Json {
+  let r = changes_reply(s, e, log, clear)
+  let j = r.to_json()
+  if @view.ChangesReply::of_json(j) != Ok(r) {
+    abort("changes の返事を読み戻せない: " + j.stringify())
+  }
+  j
+}
+
+///|
 /// シート sheet のセル a1 の中身。
 fn entry_at(s : State, sheet : String, a1 : String) -> @view.Entry {
   @view.entry_of_cell(

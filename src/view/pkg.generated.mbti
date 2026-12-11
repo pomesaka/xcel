@@ -531,12 +531,37 @@ pub fn ChangeKind::event_name(Self) -> String
 pub fn ChangeKind::shifts_addresses(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
+pub(all) struct ChangedCell {
+  sheet : String
+  at : @core.CellRef
+  before : RecordedEntry
+  after : Entry
+  text : String
+  before_text : String
+  after_text : String
+  version : Int32
+  op : WriteOp
+}
+pub fn ChangedCell::of_json(@json.Json) -> Result[Self, String]
+pub fn ChangedCell::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
 pub(all) struct ChangedRow {
   key : String
   before_row_index : Int32
   after_row_index : Int32
   columns : Array[ColumnChange]
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ChangesReply {
+  version : Int32
+  saved_version : Int32
+  changes : Array[ChangedCell]
+  removed : Array[RemovedBand]
+}
+pub fn ChangesReply::of_json(@json.Json) -> Result[Self, String]
+pub fn ChangesReply::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) struct CheckOptions {
@@ -1101,6 +1126,31 @@ pub fn RecordedEntry::of_cell(@core.Cell?) -> Self
 pub fn RecordedEntry::of_json(@json.Json?, @json.Json?) -> Result[Self, String]
 pub fn RecordedEntry::respelled(String, @core.Cell?) -> Self
 pub fn RecordedEntry::write_json(Self, Map[String, @json.Json]) -> Unit
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RemovedBand {
+  sheet : String
+  span : RemovedSpan
+  version : Int32
+  cells : Array[(@core.CellRef, Entry)]
+  more : Int32
+}
+pub fn RemovedBand::of_json(@json.Json) -> Result[Self, String]
+pub fn RemovedBand::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RemovedShift {
+  Upward
+  Leftward
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RemovedSpan {
+  Rows(first~ : Int32, last~ : Int32)
+  Cols(first~ : Int32, last~ : Int32)
+  Cells(@core.Range, RemovedShift)
+}
+pub fn RemovedSpan::top_left(Self) -> @core.CellRef
 
 #derive(Eq, @debug.Debug)
 pub(all) enum RestoreSkip {

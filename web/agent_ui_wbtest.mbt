@@ -1,40 +1,23 @@
 ///|
 test "agent_rows_of: 1 セルの書き込みは「前 → 後」、消した帯は「削除した」で、移る先は左上か境" {
-  let j : Json = {
-    "changes": [
-      {
-        "sheet": "S",
-        "at": "A250",
-        "before": { "value": 1 },
-        "after": { "value": 2 },
-        "version": 1,
-      },
-      {
-        "sheet": "S",
-        "at": "B2",
-        "before": { "value": Json::null() },
-        "after": { "formula": "SUM(A1:A3)" },
-        "version": 2,
-      },
-      {
-        "sheet": "T",
-        "at": "C3",
-        "before": { "value": "x" },
-        "after": { "value": true },
-        "version": 3,
-      },
+  let r = @core.Range::parse("B2:C4").unwrap()
+  let reply = changes_of(
+    [
+      changed("S", "A250", Value(Number(1.0)), Value(Number(2.0)), 1),
+      changed("S", "B2", Value(Empty), Formula("SUM(A1:A3)"), 2),
+      changed("T", "C3", Value(Text("x")), Value(Bool(true)), 3),
     ],
-    "removed": [
-      { "sheet": "S", "range": "3:5", "version": 4 },
-      { "sheet": "S", "range": "B:C", "version": 5 },
-      { "sheet": "S", "range": "250:250", "version": 6 },
-      { "sheet": "S", "range": "B2:C4", "version": 7 },
+    [
+      removed_band("S", Rows(first=2, last=4), 4),
+      removed_band("S", Cols(first=1, last=2), 5),
+      removed_band("S", Rows(first=249, last=249), 6),
+      removed_band("S", Cells(r, Upward), 7),
     ],
-  }
+  )
   assert_eq(
-    agent_rows_of(j)
-    .unwrap()
-    .map(w => (w.place(), w.what(), w.at().map(a => a.to_a1()))),
+    agent_rows_of(reply).map(w => {
+      (w.place(), w.what(), w.at().map(a => a.to_a1()))
+    }),
     [
       ("S!B2:C4", "削除した", Some("B2")),
       ("S!250行目", "削除した", Some("A250")),
@@ -50,18 +33,17 @@ test "agent_rows_of: 1 セルの書き込みは「前 → 後」、消した帯�
 ///|
 test "agent_rows_of: 同じ版の変更は 1 行にまとめ、新しい版から並べ、シートごとに分ける" {
   let cell = (sheet : String, at : String, v : Int32) => {
-    let c : Json = {
-      "sheet": sheet,
-      "at": at,
-      "before": { "value": Json::null() },
-      "after": { "value": 1 },
-      "version": v.to_double(),
-    }
-    c
+    changed(sheet, at, Value(Empty), Value(Number(1.0)), v)
   }
+  let rows = @view.RemovedSpan::Rows(first=2, last=4)
   // (名前, changes, removed, 期待の（場所, 何をしたか, 開けるか, セルの数）)
   let cases : Array[
-    (String, Array[Json], Array[Json], Array[(String, String, Bool, Int32)]),
+    (
+      String,
+      Array[@view.ChangedCell],
+      Array[@view.RemovedBand],
+      Array[(String, String, Bool, Int32)],
+    ),
   ] = [
     (
       "1 回の書き込みの 3 セルは囲む範囲の 1 行",
@@ -84,22 +66,21 @@ test "agent_rows_of: 同じ版の変更は 1 行にまとめ、新しい版か�
     (
       "削除と同じ版で別のシートの式が変わったら、削除のシートの行",
       [cell("S", "D9", 4)],
-      [{ "sheet": "T", "range": "3:5", "version": 4 }],
+      [removed_band("T", rows, 4)],
       [("T!3〜5行目 ほか 1 シート", "削除した", true, 1)],
     ),
     (
       "削除と同じ版で変わった式は、削除の行を開くと見える",
       [cell("S", "D9", 4)],
-      [{ "sheet": "S", "range": "3:5", "version": 4 }],
+      [removed_band("S", rows, 4)],
       [("S!3〜5行目", "削除した", true, 1)],
     ),
   ]
   for c in cases {
-    let j : Json = { "changes": Json::array(c.1), "removed": Json::array(c.2) }
     assert_eq(
-      agent_rows_of(j)
-      .unwrap()
-      .map(w => (w.place(), w.what(), w.expandable(), w.cells.length())),
+      agent_rows_of(changes_of(c.1, c.2)).map(w => {
+        (w.place(), w.what(), w.expandable(), w.cells.length())
+      }),
       c.3,
       msg=c.0,
     )
@@ -109,19 +90,10 @@ test "agent_rows_of: 同じ版の変更は 1 行にまとめ、新しい版か�
 ///|
 test "AgentPanel::model: 開いた行だけにセルを入れ、上限を超えた分は more に数える" {
   let changes = Array::makei(agent_cells_shown + 5, i => {
-    let c : Json = {
-      "sheet": "S",
-      "at": "A\{i + 1}",
-      "before": { "value": Json::null() },
-      "after": { "value": i.to_double() },
-      "version": 7,
-    }
-    c
+    changed("S", "A\{i + 1}", Value(Empty), Value(Number(i.to_double())), 7)
   })
   let p = AgentPanel::new()
-  p.load = Ready(
-    agent_rows_of({ "changes": Json::array(changes), "removed": [] }).unwrap(),
-  )
+  p.load = Ready(agent_rows_of(changes_of(changes, [])))
   p.writes = 1
   let row = (m : Json) => {
     guard m is Object({ "rows": Array([r]), .. }) else { abort("1 行") }
@@ -175,45 +147,15 @@ test "agent_event: 件数は届いた agent_writes にし、一覧は開いて�
 }
 
 ///|
-test "agent_rows_of: version の無い件があれば読めないとする（別々の書き込みを 1 行にまとめない）" {
-  let cases : Array[(String, Json)] = [
-    (
-      "changes",
-      {
-        "changes": [
-          { "sheet": "S", "at": "A1", "before": {}, "after": { "value": 1 } },
-        ],
-        "removed": [],
-      },
-    ),
-    (
-      "removed",
-      { "changes": [], "removed": [{ "sheet": "S", "range": "3:5" }] },
-    ),
-  ]
-  for c in cases {
-    assert_true(agent_rows_of(c.1) is None, msg=c.0)
-  }
-}
-
-///|
 test "AgentPanel::model: シートをまたぐ書き込みを開くと、ほかのシートのセルにはシートの名前を付ける" {
   let cell = (sheet : String, at : String) => {
-    let c : Json = {
-      "sheet": sheet,
-      "at": at,
-      "before": { "value": Json::null() },
-      "after": { "value": 1 },
-      "version": 3,
-    }
-    c
+    changed(sheet, at, Value(Empty), Value(Number(1.0)), 3)
   }
   let p = AgentPanel::new()
   p.load = Ready(
-    agent_rows_of({
-      "changes": [cell("S", "A1"), cell("S", "B2"), cell("T", "B2")],
-      "removed": [],
-    }).unwrap(),
+    agent_rows_of(
+      changes_of([cell("S", "A1"), cell("S", "B2"), cell("T", "B2")], []),
+    ),
   )
   p.opened.push("3")
   guard p.model(open=true) is Object({ "rows": Array([r]), .. }) else {
@@ -249,7 +191,7 @@ test "revert_body: 1 つのシートのセルだけの書き込みを、before �
     sheet : String,
     a : String,
     before : @view.RecordedEntry,
-    op : @view.WriteOp?,
+    op : @view.WriteOp,
   ) => AgentCell::{
     sheet,
     at: at(a),
@@ -258,12 +200,12 @@ test "revert_body: 1 つのシートのセルだけの書き込みを、before �
     after: Formula("A1+1"),
     op,
   }
-  let plain = Some(@view.WriteOp::SetCells(styled=false))
+  let plain = @view.WriteOp::SetCells(styled=false)
   let with_before = (sheet : String, a : String, before : @view.RecordedEntry) => {
     with_op(sheet, a, before, plain)
   }
   let cell = (sheet : String, a : String) => with_before(sheet, a, Value(Empty))
-  let w = (removed : (String, @core.Range?)?, cells : Array[AgentCell]) => AgentWrite::{
+  let w = (removed : @view.RemovedSpan?, cells : Array[AgentCell]) => AgentWrite::{
     version: 3,
     sheet: "S",
     removed,
@@ -301,42 +243,29 @@ test "revert_body: 1 つのシートのセルだけの書き込みを、before �
       None,
     ),
     ("シートをまたぐ", w(None, [cell("S", "A2"), cell("T", "A2")]), None),
-    ("削除を含む", w(Some(("3行目", None)), [cell("S", "A2")]), None),
+    ("削除を含む", w(Some(Rows(first=2, last=2)), [cell("S", "A2")]), None),
     ("セルが無い", w(None, []), None),
     (
       "表示の形式の付いた set のセルを含む",
       w(None, [
         cell("S", "A2"),
-        with_op("S", "B2", Value(Empty), Some(SetCells(styled=true))),
+        with_op("S", "B2", Value(Empty), SetCells(styled=true)),
       ]),
       None,
     ),
-    (
-      "範囲の移動",
-      w(None, [with_op("S", "A2", Value(Empty), Some(Move))]),
-      None,
-    ),
-    (
-      "並べ替え",
-      w(None, [with_op("S", "A2", Value(Empty), Some(Sort))]),
-      None,
-    ),
+    ("範囲の移動", w(None, [with_op("S", "A2", Value(Empty), Move)]), None),
+    ("並べ替え", w(None, [with_op("S", "A2", Value(Empty), Sort)]), None),
     (
       "表の列の挿入の見出し",
-      w(None, [with_op("S", "A2", Value(Empty), Some(Lines))]),
+      w(None, [with_op("S", "A2", Value(Empty), Lines)]),
       None,
     ),
     (
       "set と列の名前の変更が混ざる",
       w(None, [
         cell("S", "A2"),
-        with_op("S", "B2", Formula("T[a]", Normal), Some(Rename)),
+        with_op("S", "B2", Formula("T[a]", Normal), Rename),
       ]),
-      None,
-    ),
-    (
-      "op の無いセル（op を返す前のサーバー）",
-      w(None, [with_op("S", "A2", Value(Empty), None)]),
       None,
     ),
   ]
@@ -346,115 +275,66 @@ test "revert_body: 1 つのシートのセルだけの書き込みを、before �
 }
 
 ///|
-test "agent_rows_of: before と before_kind、op と styled を読む" {
-  let change = (before : Json, extra : Map[String, Json]) => {
-    let o : Map[String, Json] = {
-      "sheet": "S",
-      "at": "A1",
-      "before": before,
-      "after": { "value": 1 },
-      "version": 2,
-    }
-    for k, v in extra {
-      o[k] = v
-    }
-    Json::object(o)
+test "agent_rows_of: 前と後は、サーバーがセルの表示の形式で作った before_text と after_text で見せ、空の文字は中身から見せる" {
+  let date = {
+    ..changed("S", "A1", Value(Empty), Value(Number(46361.0)), 1),
+    after_text: "2026/12/5",
   }
-  let f : Json = { "formula": "B1" }
-  // (名前, 項目, 読んだ前の中身, 読んだ操作)
-  let cases : Array[(String, Json, @view.RecordedEntry, @view.WriteOp?)] = [
+  // (名前, 1 件, 見せる文)
+  let cases : Array[(String, @view.ChangedCell, String)] = [
+    ("日付の形式のセル", date, "空 → 2026/12/5"),
     (
-      "normal",
-      change(f, { "before_kind": "normal" }),
-      Formula("B1", Normal),
-      None,
-    ),
-    ("spill", change(f, { "before_kind": "spill" }), Formula("B1", Spill), None),
-    ("array", change(f, { "before_kind": "array" }), Formula("B1", Array), None),
-    (
-      "種類の無い式は普通の式",
-      change(f, Map([])),
-      Formula("B1", Normal),
-      None,
-    ),
-    (
-      "読めない種類も普通の式",
-      change(f, { "before_kind": "x" }),
-      Formula("B1", Normal),
-      None,
-    ),
-    (
-      "値に付いた種類は捨てる",
-      change({ "value": 3 }, { "before_kind": "normal" }),
-      Value(Number(3.0)),
-      None,
-    ),
-    (
-      "値だけの set",
-      change({ "value": 3 }, { "op": "set", "styled": false }),
-      Value(Number(3.0)),
-      Some(SetCells(styled=false)),
-    ),
-    (
-      "書式の変わった set",
-      change({ "value": 3 }, { "op": "set", "styled": true }),
-      Value(Number(3.0)),
-      Some(SetCells(styled=true)),
-    ),
-    (
-      "移動",
-      change({ "value": 3 }, { "op": "move", "styled": false }),
-      Value(Number(3.0)),
-      Some(Move),
-    ),
-    (
-      "styled の無い set は読めない",
-      change({ "value": 3 }, { "op": "set" }),
-      Value(Number(3.0)),
-      None,
+      "表示の文字が空なら中身で見せる",
+      changed("S", "A1", Value(Number(1.0)), Value(Number(46361.0)), 1),
+      "1 → 46361",
     ),
   ]
   for c in cases {
-    let rows = agent_rows_of({ "changes": [c.1], "removed": [] })
     assert_eq(
-      rows.map(r => (r[0].cells[0].before, r[0].cells[0].op)),
-      Some((c.2, c.3)),
+      agent_rows_of(changes_of([c.1], [])).map(w => w.what()),
+      [c.2],
       msg=c.0,
     )
   }
 }
 
 ///|
-test "agent_rows_of: 前と後は、サーバーがセルの表示の形式で作った before_text と after_text で見せ、空の文字は「空」" {
-  // (名前, 1 件, 見せる文)
-  let cases : Array[(String, Json, String)] = [
-    (
-      "日付の形式のセル",
-      {
-        "sheet": "S",
-        "at": "A1",
-        "before": { "value": Json::null() },
-        "after": { "value": 46361 },
-        "before_text": "",
-        "after_text": "2026/12/5",
-        "version": 1,
-      },
-      "空 → 2026/12/5",
-    ),
-    (
-      "before_text の無い件は中身の JSON で見せる",
-      {
-        "sheet": "S",
-        "at": "A1",
-        "before": { "value": 1 },
-        "after": { "value": 46361 },
-        "version": 1,
-      },
-      "1 → 46361",
-    ),
-  ]
-  for c in cases {
-    let rows = agent_rows_of({ "changes": [c.1], "removed": [] }).unwrap()
-    assert_eq(rows.map(w => w.what()), [c.2], msg=c.0)
+/// 変わったセル 1 つ。表示の文字は空（中身から見せる）、操作は値だけの set。
+fn changed(
+  sheet : String,
+  at : String,
+  before : @view.RecordedEntry,
+  after : @view.Entry,
+  version : Int32,
+) -> @view.ChangedCell {
+  {
+    sheet,
+    at: @core.CellRef::parse(at).unwrap(),
+    before,
+    after,
+    text: "",
+    before_text: "",
+    after_text: "",
+    version,
+    op: SetCells(styled=false),
   }
+}
+
+///|
+/// 消した帯 1 つ。消えたセルの中身は無し。
+fn removed_band(
+  sheet : String,
+  span : @view.RemovedSpan,
+  version : Int32,
+) -> @view.RemovedBand {
+  { sheet, span, version, cells: [], more: 0, }
+}
+
+///|
+/// changes と removed だけの返事。
+fn changes_of(
+  changes : Array[@view.ChangedCell],
+  removed : Array[@view.RemovedBand],
+) -> @view.ChangesReply {
+  { version: 9, saved_version: 0, changes, removed, }
 }

@@ -132,7 +132,7 @@ pub fn WriteOp::write_json(self : WriteOp, o : Map[String, Json]) -> Unit {
 }
 
 ///|
-/// changes の項目の op と styled を読む。無いか読めなければ None（op を返す前のサーバー。元に戻せないとみなす）。
+/// changes の項目の op と styled を読む。無いか読めなければ None（ChangedCell::of_json が読めない返事にする）。
 pub fn WriteOp::of_json(op : Json?, styled : Json?) -> WriteOp? {
   match op {
     Some(String("set")) =>

@@ -206,25 +206,25 @@ async fn main {
         send_json(
           conn,
           200,
-          changes_json(state, edits, edits.human, false).stringify(),
+          changes_reply(state, edits, edits.human, false).to_json().stringify(),
         )
       ChangesClear => {
         conn.skip_request_body()
         send_json(
           conn,
           200,
-          changes_json(state, edits, edits.human, true).stringify(),
+          changes_reply(state, edits, edits.human, true).to_json().stringify(),
         )
       }
       AgentChanges =>
         send_json(
           conn,
           200,
-          changes_json(state, edits, edits.agent, false).stringify(),
+          changes_reply(state, edits, edits.agent, false).to_json().stringify(),
         )
       AgentChangesClear => {
         conn.skip_request_body()
-        let reply = changes_json(state, edits, edits.agent, true)
+        let reply = changes_reply(state, edits, edits.agent, true).to_json()
         // ほかに開いている画面の帯の件数も 0 にする（版は上げない）
         state.broadcast(@view.SseEvent::AgentSeen.frame({ "agent_writes": 0 }))
         send_json(conn, 200, reply.stringify())
