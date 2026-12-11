@@ -422,9 +422,11 @@ pub fn BookEdit::locate(
         None => Gone
       }
     Lines(_, _) => Stays
-    Sheet(Rename(from~, to=name)) if same_name(from, sheet) => to(name, at)
-    Sheet(Delete(name~)) if same_name(name, sheet) => Gone
-    Sheet(_) => Stays
+    Sheet(e) =>
+      match sheet_after(sheet, e) {
+        Named(name) => to(name, at)
+        Gone => Gone
+      }
     Move(mv) =>
       match mv.moved(sheet, at) {
         Some(c) => to(mv.to_sheet, c)

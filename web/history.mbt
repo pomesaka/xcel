@@ -817,10 +817,9 @@ fn History::apply_sheet_edit(
   }
   // 編集の後のシートの名前。消したシートなら None
   let home_after = fn(home : String) -> String? {
-    match edit {
-      Add(..) => Some(home)
-      Rename(from~, to~) => if home == from { Some(to) } else { Some(home) }
-      Delete(name~) => if home == name { None } else { Some(home) }
+    match @core.sheet_after(home, edit) {
+      Named(name) => Some(name)
+      Gone => None
     }
   }
   let fix = fn(list : Array[Step]) -> Array[Step] {

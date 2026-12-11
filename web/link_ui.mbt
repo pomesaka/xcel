@@ -28,11 +28,10 @@ fn link_move(
   sheet : String?,
 ) -> LinkMove {
   guard sheet is Some(name) else { return Here }
-  let want = @core.name_key(name)
-  if want == @core.name_key(current) {
+  if @core.same_name(name, current) {
     return Here
   }
-  match names.search_by(n => @core.name_key(n) == want) {
+  match @core.find_name(names, name) {
     Some(i) => Open(i)
     None => Missing
   }

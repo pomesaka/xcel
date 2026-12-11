@@ -183,15 +183,10 @@ fn lines_shift(
 /// シートを足しても何も変わらない。シートの名前は大文字小文字を区別しない。
 fn sheet_shift(edit : @core.SheetEdit) -> (String, @core.Range) -> Shifted {
   fn(s, r) {
-    match edit {
-      Add(..) => Kept
-      Rename(from~, to~) =>
-        if @core.same_name(s, from) {
-          To(to, r)
-        } else {
-          Kept
-        }
-      Delete(name~) => if @core.same_name(s, name) { Gone } else { Kept }
+    match @core.sheet_after(s, edit) {
+      // 綴りだけが変わった名前の変更も新しい綴りにする
+      Named(to) => if to == s { Kept } else { To(to, r) }
+      Gone => Gone
     }
   }
 }

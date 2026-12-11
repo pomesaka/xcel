@@ -25,3 +25,49 @@ test "name_key: 1 文字を 1 文字に写し、ASCII の英字は小文字に�
     assert_false(k.iter().any(ch => ch >= 'A' && ch <= 'Z'), msg=c)
   }
 }
+
+///|
+test "sheet_after: 名前の変更は新しい名前、削除は Gone、ほかの編集は元の名前" {
+  // (名前, シート, 編集, 期待)
+  let cases : Array[(String, String, @core.SheetEdit, @core.SheetFate)] = [
+    ("名前の変更", "S", Rename(from="S", to="T"), Named("T")),
+    (
+      "大文字と小文字の違う名前の変更",
+      "s",
+      Rename(from="S", to="T"),
+      Named("T"),
+    ),
+    (
+      "ほかのシートの名前の変更",
+      "U",
+      Rename(from="S", to="T"),
+      Named("U"),
+    ),
+    (
+      "大文字と小文字だけを変える名前の変更",
+      "S",
+      Rename(from="S", to="s"),
+      Named("s"),
+    ),
+    ("削除", "s", Delete(name="S"), Gone),
+    ("ほかのシートの削除", "U", Delete(name="S"), Named("U")),
+    ("足す", "S", Add(name="T"), Named("S")),
+  ]
+  for c in cases {
+    assert_eq(@core.sheet_after(c.1, c.2), c.3, msg=c.0)
+  }
+}
+
+///|
+test "find_name: same_name で同じ名前の最初の位置" {
+  let names = ["Sheet1", "売上", "sheet2"]
+  // (名前, 探す名前, 期待)
+  let cases : Array[(String, String, Int32?)] = [
+    ("同じ綴り", "売上", Some(1)),
+    ("大文字と小文字の違う綴り", "SHEET2", Some(2)),
+    ("無い", "Sheet3", None),
+  ]
+  for c in cases {
+    assert_eq(@core.find_name(names, c.1), c.2, msg=c.0)
+  }
+}

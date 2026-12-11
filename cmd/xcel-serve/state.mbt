@@ -179,10 +179,9 @@ fn header_map(
 fn active_after_edits(name : String, edits : Array[@core.SheetEdit]) -> String? {
   let mut cur = name
   for e in edits {
-    match e {
-      Rename(from~, to~) if @core.same_name(from, cur) => cur = to
-      Delete(name=gone) if @core.same_name(gone, cur) => return None
-      Rename(..) | Delete(..) | Add(..) => ()
+    match @core.sheet_after(cur, e) {
+      Named(n) => cur = n
+      Gone => return None
     }
   }
   Some(cur)

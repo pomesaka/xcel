@@ -15,3 +15,29 @@ pub fn name_key(name : String) -> String {
 pub fn same_name(a : String, b : String) -> Bool {
   a == b || name_key(a) == name_key(b)
 }
+
+///|
+/// シートの編集の後の、あるシートの行方。
+#derive(Eq, Debug)
+pub(all) enum SheetFate {
+  /// 残った。中身は編集の後の名前（名前の変更なら新しい名前、ほかは元の名前のまま）
+  Named(String)
+  /// 消された
+  Gone
+}
+
+///|
+/// シート name が、シートの編集 edit の後にどうなるか。名前は same_name で比べる。
+pub fn sheet_after(name : String, edit : SheetEdit) -> SheetFate {
+  match edit {
+    Rename(from~, to~) if same_name(from, name) => Named(to)
+    Delete(name=gone) if same_name(gone, name) => Gone
+    Rename(..) | Delete(..) | Add(..) => Named(name)
+  }
+}
+
+///|
+/// 名前の並び names で、name と同じ名前（same_name）の最初の位置。
+pub fn find_name(names : ArrayView[String], name : String) -> Int32? {
+  names.search_by(n => same_name(n, name))
+}

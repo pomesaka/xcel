@@ -102,10 +102,7 @@ pub fn SheetSpan::after_delete(
   name : String,
   sheets : Array[String],
 ) -> SpanAfterDelete {
-  let find = (s : String) => {
-    let lower = @core.name_key(s)
-    sheets.search_by(n => @core.name_key(n) == lower)
-  }
+  let find = (s : String) => @core.find_name(sheets, s)
   guard (find(self.first), find(self.last), find(name))
     is (Some(i), Some(j), Some(k)) else {
     return Kept(self)
