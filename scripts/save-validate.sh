@@ -256,6 +256,16 @@ case_add_children() {
   x set-validation --sheet S1 '{"ranges":["C1:C3"],"type":"whole","operator":"greaterThan","formulas":["0"]}'
 }
 
+# xcel new で作ったブックに、値、文字、式、書式、シートの追加を書く
+case_new() {
+  x set --sheet 表 A1 'name'
+  x set --sheet 表 B1 42
+  x set --sheet 表 C1 '=B1*2'
+  x set --sheet メモ A1 2026/12/5
+  x format --sheet 表 A1:C1 --bold --fill '#FFFF00' --border all
+  x add-sheet 追加
+}
+
 # bare_styles <元> <先> : styles.xml を cellXfs（既定の 1 つ）と cellStyles だけにし、セルの s を外した複製を作る
 bare_styles() {
   python3 -I - "$1" "$2" <<'PY'
@@ -284,6 +294,14 @@ all_cases() {
   done
   python3 -I "$root/scripts/make-check-book.py" "$b/full.xlsx"
   bare_styles "$b/sort.xlsx" "$b/bare.xlsx"
+  # xcel new が作ったままのブックは、元が無いので --baseline を付けずに確かめる
+  "$cli" new "$b/new.xlsx" --sheet 表 --sheet メモ >/dev/null
+  local blank
+  if ! blank="$(python3 -I "$root/scripts/xlsx-validate.py" "$b/new.xlsx")"; then
+    failed=1
+  fi
+  echo "$blank" | jq -c '{case: "new_blank", errors, warnings: (.warnings | length)}'
+
   # 元の形は run が写すので、make_*_book.py の .orig.xlsx は使わない
   run value "$b/full.xlsx"
   run formula "$b/full.xlsx"
@@ -313,6 +331,7 @@ all_cases() {
   run filter_clear "$b/merge.xlsx"
   run placed "$b/placed.xlsx"
   run add_children "$b/size.xlsx"
+  run new "$b/new.xlsx"
 }
 
 # 実際のブックで並べる範囲と鍵を選び、「シート<TAB>範囲<TAB>鍵」を出す。選べなければ何も出さない

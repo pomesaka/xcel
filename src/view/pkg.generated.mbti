@@ -270,6 +270,8 @@ pub fn rules_json(Profile?) -> @json.Json
 
 pub fn rules_markdown() -> String
 
+pub fn sheet_name_refusal(@core.ModelError) -> String?
+
 pub fn sheet_named(@core.Workbook, String?) -> @core.Sheet raise ReadError
 
 pub fn sheet_op_name(SheetOp) -> String

@@ -7,6 +7,7 @@ import {
 }
 
 // Values
+pub fn blank_book() -> Bytes
 
 // Errors
 pub(all) suberror XlsxError {

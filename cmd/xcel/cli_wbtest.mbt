@@ -337,7 +337,11 @@ test "引数の誤りと読めないブックは UsageError か XlsxError" {
 test "resave: Book を通して書くバイト列が元と同じ" {
   let sample = @testbook.sample()
   let out = execute(local_args(["resave", "in.xlsx", "out.xlsx"]), _ => sample)
-  assert_eq(out.file, Some(("out.xlsx", sample)))
+  guard out.file is Some(Replace(path, bytes)) else {
+    fail("置き換えて書かない")
+  }
+  assert_eq(path, "out.xlsx")
+  assert_true(bytes == sample)
   assert_eq(field(@json.parse(out.stdout), "same"), Some(Json::boolean(true)))
 }
 
@@ -693,7 +697,10 @@ test "式の接頭辞: 見せるときだけ外す" {
     Some(Json::string("DAYS(2,1)")),
   )
   let r = execute(local_args(["resave", "a", "o"]), _ => a)
-  assert_eq(r.file, Some(("o", a)))
+  guard r.file is Some(Replace("o", bytes)) else {
+    fail("置き換えて書かない")
+  }
+  assert_true(bytes == a)
 }
 
 ///|
@@ -1677,4 +1684,112 @@ test "servers_to_join: まだつないでいないサーバーと、同じポー
     { port: 4875, pid: 300, },
   ])
   assert_eq(servers_to_join([], joined), [])
+}
+
+///|
+test "parse_cli: new はブックのパスと、くり返せる --sheet を読む。.xlsx でないパスと余りの引数は断る" {
+  let ok : Array[(Array[String], Command)] = [
+    (["new", "b.xlsx"], New(path="b.xlsx", sheets=[])),
+    (["new", "d/B.XLSX"], New(path="d/B.XLSX", sheets=[])),
+    (
+      ["new", "b.xlsx", "--sheet", "表", "--sheet", "メモ"],
+      New(path="b.xlsx", sheets=["表", "メモ"]),
+    ),
+    (["new", "--sheet=x", "b.xlsx"], New(path="b.xlsx", sheets=["x"])),
+  ]
+  for c in ok {
+    assert_eq(local_args(c.0), c.1, msg=c.0.join(" "))
+  }
+  let bad = [
+    ["new"],
+    ["new", "a.xlsx", "b.xlsx"],
+    ["new", "b.xlsm"],
+    ["new", "b"],
+    ["new", ".xlsx"],
+    ["new", "d/.XLSX"],
+    ["new", "b.xlsx", "--sheet"],
+    ["new", "b.xlsx", "--range", "A1"],
+  ]
+  for args in bad {
+    let _ = local_args(args) catch { UsageError(_) => continue }
+    fail("accepted \{args.join(" ")}")
+  }
+}
+
+///|
+test "new: 空のブックを、--sheet の名前の順のシートで、無ければ作るとして書く" {
+  let cases : Array[(Array[String], Array[String])] = [
+    ([], ["Sheet1"]),
+    (["表"], ["表"]),
+    (["表", "メモ", "Sheet1"], ["表", "メモ", "Sheet1"]),
+    (["Sheet1", "B"], ["Sheet1", "B"]),
+    (["sheet1"], ["sheet1"]),
+  ]
+  for c in cases {
+    let out = execute(New(path="n.xlsx", sheets=c.0), _ => abort("読まない"))
+    guard out.file is Some(CreateNew(path, bytes)) else {
+      fail("作るとして書かない")
+    }
+    assert_eq(path, "n.xlsx")
+    let book = @xlsx.Book::open(bytes)
+    assert_eq(book.workbook.sheets().map(s => s.name()), c.1)
+    assert_true(book.can_add_formats())
+    assert_eq(
+      @json.parse(out.stdout),
+      Json::object({
+        "path": Json::string("n.xlsx"),
+        "sheets": Json::array(c.1.map(n => Json::string(n))),
+      }),
+    )
+  }
+}
+
+///|
+test "new: シートの名前の断りを、サーバーのシートの口と同じ文で返す" {
+  let cases : Array[(Array[String], @core.ModelError)] = [
+    // 1 つめは Sheet1 の名前の変更、2 つめは追加で、大文字と小文字だけが違う重なり
+    (["Abc", "aBC"], DuplicateSheetName("aBC")),
+    (["x/y"], InvalidSheetName("x/y")),
+  ]
+  for c in cases {
+    let err = try {
+      execute(New(path="n.xlsx", sheets=c.0), _ => abort("読まない"))
+      |> ignore
+      ""
+    } catch {
+      UsageError(m) => m
+      e => "\{e}"
+    }
+    assert_eq(err, @view.sheet_name_refusal(c.1).unwrap(), msg=c.0.join(","))
+  }
+}
+
+///|
+async test "create_file: まだ無ければ作り、既にあるかフォルダが無ければ理由を返して上書きしない" {
+  let dir = "_build/create_file_test"
+  @fs.mkdir(dir, recursive=true, allow_existing=true)
+  let path = "\{dir}/n.xlsx"
+  @fs.remove(path, allow_missing=true)
+  defer @fs.remove(path, allow_missing=true)
+  create_file(path, b"first")
+  assert_true(@fs.read_binary(path) == b"first")
+  let refusal = async fn(p : String) -> String {
+    try {
+      create_file(p, b"second")
+      ""
+    } catch {
+      UsageError(m) => m
+      e => "\{e}"
+    }
+  }
+  assert_eq(
+    refusal(path),
+    "\{path} は既にある。上書きしないので、別の名前にするか、消してから作る",
+  )
+  assert_true(@fs.read_binary(path) == b"first")
+  let missing = "\{dir}/無い/n.xlsx"
+  assert_eq(
+    refusal(missing),
+    "\{missing} のフォルダが無い。フォルダは作らないので、先に作る",
+  )
 }
