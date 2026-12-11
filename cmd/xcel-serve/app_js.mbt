@@ -23,58 +23,48 @@ fn app_js_fresh(if_none_match : String?, etag : String) -> Bool {
 }
 
 ///|
-/// 最後に送ったスクリプトのファイルの印（更新の時刻と大きさ）と、その中身の ETag。
-/// 印が前と同じなら、ファイルを読んでハッシュを取り直さずに ETag を使う（304 の応答を約 4.5ms から縮める）。
-/// 鍵は中身のハッシュのままで、印は読み直しを省くためだけに使う。
-priv struct AppJsCache {
-  mut stamp : (@fs.Timestamp, Int64)?
-  mut etag : String
+/// 画面のスクリプトの中身と ETag。サーバーを起動したときに 1 回だけ読む（AppJs::load）。
+/// WHY 起動したときに読む: 画面の HTML と CSS（index.mbt）はバイナリに埋めてある。頼まれるたびにファイルを読み直すと、
+/// scripts/install.sh で置き直した後、置き直す前から動いているサーバーが、新しいスクリプトを古い HTML と一緒に配る。
+/// 新しいスクリプトは古い HTML に無い要素を探して起動の途中で止まり、画面が白くなる。
+/// WHY NOT 版の印を比べて帯に知らせる: native と js は別々にビルドするので、同じ印を両方に入れる仕組みが要る。
+/// 起動したときに読めば、HTML とスクリプトはそのとき置いてあるものの組で揃い、動いている間に食い違わない。
+/// 揃わないのは、install.sh が xcel-serve を置いてから web.js を置くまでの間に起動したときだけで、起動し直せば直る。
+/// 代わりに、js をビルドし直したら、サーバーを起動し直すまで画面に出ない。
+priv struct AppJs {
+  body : Bytes
+  etag : String
 }
 
 ///|
-fn AppJsCache::new() -> AppJsCache {
-  { stamp: None, etag: "", }
+/// path のスクリプトを読む。無いか読めなければ、その理由（起動のときに標準エラーに出す）。
+async fn AppJs::load(path : String) -> Result[AppJs, String] {
+  if !@fs.exists(path) {
+    return Err(
+      "画面のスクリプト \{path} が無い。moon build --target js --release で作り、xcel-serve を起動し直す",
+    )
+  }
+  let body = @fs.read_binary(path) catch {
+    e => return Err("画面のスクリプト \{path} を読めない: \{e}")
+  }
+  Ok({ body, etag: app_js_etag(body), })
 }
 
 ///|
-/// ファイルを読まずに 304 を返してよいか。控えの印（cached）が今の印（now）と同じで、画面の控えが控えの ETag と合うときだけ真。
-/// 印が違うか控えが無ければ、中身を読んでハッシュを取り直す。
-fn[S : Eq] app_js_skip_read(
-  cached : S?,
-  now : S,
-  etag : String,
-  if_none_match : String?,
-) -> Bool {
-  cached == Some(now) && app_js_fresh(if_none_match, etag)
-}
-
-///|
-/// GET /app.js。ファイルの印が変わっていれば読み直し（ビルドし直した画面をサーバーの起動し直し無しで使うため）、
-/// 中身が画面の控えと同じなら 304 を返す。cache-control は no-cache で、画面は使う前に毎回確かめる
-/// （古いスクリプトを使い続けない）。
+/// GET /app.js。起動したときに読んだ中身（js）を送る。中身が画面の控えと同じなら 304 を返す。
+/// cache-control は no-cache で、画面は使う前に毎回確かめる（サーバーを起動し直した後に、古いスクリプトを使い続けない）。
 async fn send_app_js(
   conn : @http.ServerConnection,
-  cache : AppJsCache,
-  js_path : String,
+  js : AppJs?,
   if_none_match : String?,
 ) -> Unit {
-  if !@fs.exists(js_path) {
+  guard js is Some(js) else {
     send_json(
-      conn, 404, "{\"error\": \"画面のスクリプトが無い。moon build --target js --release で作る\"}",
+      conn, 404, "{\"error\": \"画面のスクリプトを起動のときに読めなかった。理由は xcel-serve の標準エラーにある\"}",
     )
     return
   }
-  // 印を読んでから中身を読む。読む間に書き換わっても、次の印が控えと違うので読み直す
-  let stamp = (@fs.mtime(js_path), @fs.file_size(js_path))
-  let body = if app_js_skip_read(cache.stamp, stamp, cache.etag, if_none_match) {
-    None
-  } else {
-    let b = @fs.read_binary(js_path)
-    cache.stamp = Some(stamp)
-    cache.etag = app_js_etag(b)
-    Some(b)
-  }
-  let fresh = app_js_fresh(if_none_match, cache.etag)
+  let fresh = app_js_fresh(if_none_match, js.etag)
   let (code, reason) = if fresh { (304, "Not Modified") } else { (200, "OK") }
   conn.send_response(
     code,
@@ -82,10 +72,10 @@ async fn send_app_js(
     extra_headers=header_map([
       ("content-type", "text/javascript; charset=utf-8"),
       ("cache-control", "no-cache"),
-      ("etag", cache.etag),
+      ("etag", js.etag),
     ]),
   )
-  if !fresh && body is Some(b) {
-    conn.write(b)
+  if !fresh {
+    conn.write(js.body)
   }
 }
