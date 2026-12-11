@@ -648,24 +648,32 @@ fn range_input_json(
 ///|
 /// GET /api/book の中身に、開いたファイルの絶対パス（--demo は null）と版を足す。
 /// CLI は path を見て、渡されたブックを開いているサーバーかを確かめる。
-fn book_reply(state : State, edits : Edits) -> Json {
-  let o = state.book_fields()
-  o["path"] = match state.opened.path() {
-    Some(path) => Json::string(path)
-    None => Json::null()
+fn book_reply(state : State, edits : Edits) -> @view.BookReply {
+  {
+    file: state.file,
+    path: state.opened.path(),
+    sheets: state.book
+    .sheets()
+    .map(s => { name: s.name(), hidden: !(s.visibility() is Visible), }),
+    circular: state.circular_json(),
+    // 開いたときに選ばれていたシートを状態に持たず、ブックが記録したシートの編集から導く
+    active: state.opened
+    .active_sheet()
+    .bind(name => {
+      active_after_edits(name, state.book.sheet_edits().map(e => e.1))
+    }),
+    version: edits.version.now,
+    saved_version: edits.version.saved,
+    // 画面の帯の「エージェントの変更」の件数。後は版を上げる event の data で受ける
+    agent_writes: agent_writes(state, edits),
+    // 画面と CLI は、打った日付をこの基準のシリアル値にする（@view.parse_entry の date_system）
+    date1904: state.book.date_system() is Date1904,
+    // サーバーの今日（XCEL_TODAY が効く）。画面と CLI は、打った `1/5` のような年を省いた日付をこの年にする
+    // （@view.parse_input の today）
+    today: state.now.floor().to_int(),
+    // 書式の口（handle_format）が styles.xml の無さで断るかと同じ条件
+    can_format: state.opened.can_add_formats(),
   }
-  o["version"] = Json::number(edits.version.now.to_double())
-  o["saved_version"] = Json::number(edits.version.saved.to_double())
-  // 画面の帯の「エージェントの変更」の件数。後は版を上げる event の data で受ける
-  o["agent_writes"] = Json::number(agent_writes(state, edits).to_double())
-  // 画面と CLI は、打った日付をこの基準のシリアル値にする（@view.parse_entry の date_system）
-  o["date1904"] = Json::boolean(state.book.date_system() is Date1904)
-  // サーバーの今日（XCEL_TODAY が効く。1900 年基準の整数のシリアル値）。画面と CLI は、打った `1/5` のような
-  // 年を省いた日付をこの年にする（@view.parse_input の today）
-  o["today"] = Json::number(state.now.floor())
-  // 書式の口（handle_format）が styles.xml の無さで断るかと同じ条件。画面は false なら書式の帯を押せなくする
-  o["can_format"] = Json::boolean(state.opened.can_add_formats())
-  Json::object(o)
 }
 
 ///|
@@ -718,7 +726,14 @@ async fn save_reply(
             ),
           )
       }
-      (200, saved_json(path, saving_version.version, state.stale))
+      (
+        200,
+        @view.SaveReply::{
+          saved: path,
+          version: saving_version.version,
+          full_calc_on_load: state.stale,
+        }.to_json(),
+      )
     }
     Err(ReadOnly) => (409, error_json(write_failure_text(path, ReadOnly)))
     Err(failure) => {
@@ -825,17 +840,6 @@ fn file_mode(path : String) -> Int32? {
 ///|
 #borrow(path)
 extern "C" fn stat_mode(path : Bytes) -> Int32 = "xcel_file_mode"
-
-///|
-fn saved_json(path : String, version : Int32, full_calc_on_load : Bool) -> Json {
-  {
-    "saved": Json::string(path),
-    "version": Json::number(version.to_double()),
-    // 保存した版。画面は event: saved のこれで「保存していない」の印を消す
-    "saved_version": Json::number(version.to_double()),
-    "full_calc_on_load": Json::boolean(full_calc_on_load),
-  }
-}
 
 ///|
 /// シートの名前をブックのシートの名前（大文字と小文字もブックの綴り）に揃えた restore。作るのは restore_on_book に限る（priv なので、型ではパッケージの中で作るのを止めていない）。

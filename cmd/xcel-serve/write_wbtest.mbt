@@ -399,7 +399,9 @@ test "book と cell の返事に version、book にエージェントの書き�
   let e = Edits::new()
   send(s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":2}]}")
   |> ignore
-  let b = book_reply(s, e)
+  let b = book_reply(s, e).to_json()
+  // CLI と画面が読む BookReply で読み戻して同じになる
+  assert_eq(@view.BookReply::of_json(b), Ok(book_reply(s, e)))
   assert_eq(get(b, "version"), Json::number(1.0))
   assert_eq(get(b, "path"), Json::null())
   // x-xcel-client を名乗らない書き込みはエージェントの書き込み
@@ -584,7 +586,7 @@ test "set: 書式の表に無い style は書かず invalid で返し、読め�
 test "set の返事と book の返事は、ブック全体の今の循環を circular で返し、無ければ空の配列" {
   let s = write_state()
   let e = Edits::new()
-  assert_eq(get(book_reply(s, e), "circular"), [])
+  assert_eq(get(book_reply(s, e).to_json(), "circular"), [])
   let (_, reply, _) = send(
     s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"formula\":\"B1\"}]}",
   )
@@ -600,7 +602,7 @@ test "set の返事と book の返事は、ブック全体の今の循環を cir
     s, e, "{\"sheet\":\"Alpha\",\"cells\":[{\"at\":\"B1\",\"value\":5}]}",
   )
   assert_eq(get(reply, "circular"), want)
-  assert_eq(get(book_reply(s, e), "circular"), want)
+  assert_eq(get(book_reply(s, e).to_json(), "circular"), want)
   // 循環を壊すと空になる
   let (_, reply, _) = send(
     s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":1}]}",
@@ -614,7 +616,7 @@ test "保存された値のある循環のブックを開くと、book の返事
     "<row r=\"1\"><c r=\"A1\"><f>B1+1</f><v>7</v></c><c r=\"B1\"><f>A1</f><v>7</v></c></row>",
   )
   let e = Edits::new()
-  assert_eq(get(book_reply(s, e), "circular"), [
+  assert_eq(get(book_reply(s, e).to_json(), "circular"), [
     { "sheet": "S", "at": "A1" },
     { "sheet": "S", "at": "B1" },
   ])
@@ -803,7 +805,7 @@ test "set: /api/book の today で打った日付と時刻を読み、標準の�
   let s = write_state()
   let e = Edits::new()
   // write_state の今日は 2026/1/2
-  let today = match get(book_reply(s, e), "today") {
+  let today = match get(book_reply(s, e).to_json(), "today") {
     Number(n, ..) => n.to_int()
     _ => panic()
   }

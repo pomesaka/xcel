@@ -217,7 +217,7 @@ test "parse_remote: set、changes、save の引数" {
     let (route, body) = remote_request(cmd.op, {
       sheets: ["First", "Second"],
       date_system: Date1900,
-      today: None,
+      today: 46024,
     }).unwrap()
     let m = match route.verb() {
       Get => "GET"
@@ -343,7 +343,7 @@ test "parse_remote: 引数の誤りを断る" {
 test "remote_request: シートの無いブックへ --sheet を省いた set は断る" {
   let cmd = remote_args(["set", "b.xlsx", "A1", "1"])
   assert_true(
-    remote_request(cmd.op, { sheets: [], date_system: Date1900, today: None, })
+    remote_request(cmd.op, { sheets: [], date_system: Date1900, today: 46024, })
     is Err(_),
   )
 }
@@ -354,7 +354,7 @@ test "remote_request: 1904 年基準のブックへは、日付を 1904 年基�
   let (_, body) = remote_request(cmd.op, {
     sheets: ["S"],
     date_system: Date1904,
-    today: None,
+    today: 46024,
   }).unwrap()
   assert_eq(
     body.unwrap().stringify(),
@@ -363,43 +363,60 @@ test "remote_request: 1904 年基準のブックへは、日付を 1904 年基�
 }
 
 ///|
-test "check_server: 渡したブックを開いているサーバーだけを通す" {
-  let book = (path : Json) => {
-    let j : Json = {
-      "path": path,
-      "sheets": [
-        { "name": "S1", "hidden": false },
-        { "name": "S2", "hidden": true },
-      ],
-    }
-    j
+test "check_server: 渡したブックを開いているサーバーだけを通し、返事を読めなければ断る" {
+  let book = (path : String?) => {
+    @view.BookReply::{
+      file: "b.xlsx",
+      path,
+      sheets: [{ name: "S1", hidden: false, }, { name: "S2", hidden: true, }],
+      circular: [],
+      active: None,
+      version: 0,
+      saved_version: 0,
+      agent_writes: 0,
+      date1904: false,
+      today: 46024,
+      can_format: true,
+    }.to_json()
   }
   assert_eq(
-    check_server(book(Json::string("/w/b.xlsx")), "/w/b.xlsx").map(b => b.sheets),
-    Ok(["S1", "S2"]),
+    check_server(book(Some("/w/b.xlsx")), "/w/b.xlsx")
+    .map(b => (b.sheets, b.today))
+    .map_err(no => no.message()),
+    Ok((["S1", "S2"], 46024)),
   )
   assert_eq(
     check_server(
-      book(Json::string("/w/b.xlsx")),
+      book(Some("/w/b.xlsx")),
       @local.absolute_path("/w", "./b.xlsx"),
-    ).map(b => b.sheets),
+    )
+    .map(b => b.sheets)
+    .map_err(no => no.message()),
     Ok(["S1", "S2"]),
   )
-  assert_true(
-    check_server(book(Json::string("/w/c.xlsx")), "/w/b.xlsx") is Err(_),
-  )
-  assert_true(check_server(book(Json::null()), "/w/b.xlsx") is Err(_))
-  assert_true(check_server(Json::string("x"), "/w/b.xlsx") is Err(_))
-  // today は読めれば持ち、無ければ None（年を省いた日付を文字にする）
-  let with_today : Json = { "path": "/w/b.xlsx", "sheets": [], "today": 46024 }
-  assert_eq(
-    check_server(with_today, "/w/b.xlsx").map(b => b.today),
-    Ok(Some(46024)),
-  )
-  assert_eq(
-    check_server(book(Json::string("/w/b.xlsx")), "/w/b.xlsx").map(b => b.today),
-    Ok(None),
-  )
+  let without_today = match book(Some("/w/b.xlsx")) {
+    Object(o) => {
+      let o = o.copy()
+      o.remove("today")
+      Json::object(o)
+    }
+    j => j
+  }
+  // (名前, 返事, 読めない返事か)
+  let refused : Array[(String, Json, Bool)] = [
+    ("別のブック", book(Some("/w/c.xlsx")), false),
+    ("--demo", book(None), false),
+    ("オブジェクトでない", Json::string("x"), true),
+    ("today が無い", without_today, true),
+  ]
+  for c in refused {
+    let got = match check_server(c.1, "/w/b.xlsx") {
+      Ok(_) => None
+      Err(Absent(_)) => Some(false)
+      Err(Unreadable(_)) => Some(true)
+    }
+    assert_eq(got, Some(c.2), msg=c.0)
+  }
 }
 
 ///|
@@ -423,17 +440,16 @@ test "exit_code: 2xx でないか、書けなかったセルがあれば 1。fix
 ///|
 test "today_mismatch: --today はサーバーの今日と同じときだけ通る" {
   // (名前, check_server が /api/book から読んだ today, --today, 断るか)
-  let cases : Array[(String, Int32?, Int32?, Bool)] = [
-    ("--today を省けば通る", None, None, false),
-    ("同じ日", Some(46440), Some(46440), false),
-    ("違う日", Some(46441), Some(46440), true),
-    ("サーバーの今日が分からない", None, Some(46440), true),
+  let cases : Array[(String, Int32, Int32?, Bool)] = [
+    ("--today を省けば通る", 46440, None, false),
+    ("同じ日", 46440, Some(46440), false),
+    ("違う日", 46441, Some(46440), true),
   ]
   for c in cases {
     assert_eq(today_mismatch(c.1, c.2) is Some(_), c.3, msg=c.0)
   }
   assert_eq(
-    today_mismatch(Some(46441), Some(46440)),
+    today_mismatch(46441, Some(46440)),
     Some(
       "xcel-serve は TODAY() を 2027-02-23 で計算している。--today を外すか、XCEL_TODAY=yyyy-mm-dd を付けて xcel-serve を起動し直す",
     ),
@@ -480,21 +496,18 @@ test "read_exit: 断った返事は標準エラーに出して 1、循環を見�
 }
 
 ///|
-test "remote_request: サーバーの today があれば、年を省いた日付をその年にし、d-mmm の形式を添える。無ければ文字" {
+test "remote_request: 年を省いた日付をサーバーの today の年にし、d-mmm の形式を添える" {
   let cmd = remote_args(["set", "b.xlsx", "A1", "1/5"])
-  let body = (today : Int32?) => {
-    remote_request(cmd.op, { sheets: ["S"], date_system: Date1900, today, }).unwrap().1
-    .unwrap()
-    .stringify()
-  }
   // 46024 は 2026/1/2
   assert_eq(
-    body(Some(46024)),
+    remote_request(cmd.op, {
+      sheets: ["S"],
+      date_system: Date1900,
+      today: 46024,
+    }).unwrap().1
+    .unwrap()
+    .stringify(),
     "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"value\":46027,\"num_fmt\":16}]}",
-  )
-  assert_eq(
-    body(None),
-    "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"value\":\"1/5\"}]}",
   )
 }
 
@@ -518,7 +531,7 @@ test "parse_remote: set --cells は複数のセルを 1 本の POST /api/set に
     let (route, body) = remote_request(cmd.op, {
       sheets: ["First"],
       date_system: Date1900,
-      today: None,
+      today: 46024,
     }).unwrap()
     assert_eq(route, Set, msg=c.0.join(" "))
     assert_eq(body.unwrap().stringify(), c.2, msg=c.0.join(" "))
@@ -576,7 +589,7 @@ test "remote_request: 1904 年基準のブックへは、--cells の日付のセ
   let (_, body) = remote_request(cmd.op, {
     sheets: ["S"],
     date_system: Date1904,
-    today: None,
+    today: 46024,
   }).unwrap()
   assert_eq(
     body.unwrap().stringify(),

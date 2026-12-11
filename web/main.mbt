@@ -89,18 +89,14 @@ fn Book::new() -> Book {
 }
 
 ///|
-/// /api/book の返事 j から、ブックのファイル、書式を変えられるか、日付の基準と今日を読む。開いたときと、つなぎ直した
+/// /api/book の返事 r から、ブックのファイル、書式を変えられるか、日付の基準と今日を読む。開いたときと、つなぎ直した
 /// とき（起動し直したサーバーは別のブックを開いていることがある）に呼ぶ。保存した版は呼ぶ側が決める。
-fn Book::take(self : Book, j : Json) -> Unit {
-  self.file = str(field(j, "file")).unwrap_or("")
-  self.date1904 = field(j, "date1904") is Some(True)
-  self.today = match field(j, "today") {
-    Some(Number(n, ..)) => Some(n.to_int())
-    _ => None
-  }
-  // 欄が無ければ押せるとし、断るかはサーバーの 409 に任せる（理由を取り違えて出さない）
-  self.can_format = !(field(j, "can_format") is Some(False))
-  self.path = str(field(j, "path")).unwrap_or("")
+fn Book::take(self : Book, r : @view.BookReply) -> Unit {
+  self.file = r.file
+  self.date1904 = r.date1904
+  self.today = Some(r.today)
+  self.can_format = r.can_format
+  self.path = r.path.unwrap_or("")
 }
 
 ///|
@@ -1552,31 +1548,24 @@ fn main {
       )
       return
     }
-    let j = @json.parse(body) catch {
-      _ => {
-        load_failed(
-          app, "ブックの JSON を読めない。xcel-serve と画面を同じ版でビルドし直す",
-        )
+    let r = match read_book(body) {
+      Ok(r) => r
+      Err(m) => {
+        load_failed(app, m)
         return
       }
     }
-    app.book.take(j)
+    app.book.take(r)
     set_file_name(app.book.file)
-    note_version(app, j)
-    note_saved(app, j)
+    take_version(app, r.version)
+    take_saved(app, r.saved_version)
     setup_save_button(fn() { save_book(app) })
     setup_notice(fn() { notice_go(app) }, fn() { notice_close(app) })
     setup_status(fn() { close_errors(app) })
     setup_agent_panel(fn(kind, i, j) { agent_action(app, kind, i, j) })
     // 帯のボタンの件数
-    agent_writes_event(
-      app,
-      match field(j, "agent_writes") {
-        Some(Number(n, ..)) => Some(n.to_int())
-        _ => None
-      },
-    )
-    take_sheet_list(app, j)
+    agent_writes_event(app, Some(r.agent_writes))
+    take_sheet_list(app, r.sheets)
     if app.tabs.names.is_empty() {
       load_failed(
         app, "表示できるシートが無い。Excel でシートを再表示してから開き直す",
@@ -1616,8 +1605,16 @@ fn main {
               None => ()
             }
           // 保存は版を変えない。印を消すだけ（この画面の保存も、エージェントの xcel save も届く）
-          Saved =>
-            note_saved(app, @json.parse(data) catch { _ => Json::null() })
+          Saved => {
+            let read = @view.SavedEvent::of_json(@json.parse(data)) catch {
+              _ => Err("JSON でない")
+            }
+            match read {
+              Ok(e) => take_saved(app, e.saved_version)
+              // 保存した版を /api/book から取り直す。それも読めなければ、reload_version が帯で知らせる
+              Err(_) => reload_version(app)
+            }
+          }
           // ほかの画面で「一覧を空にする」を押した。版は変わらない
           AgentSeen => {
             agent_writes_event(app, Some(0))
@@ -1674,8 +1671,7 @@ fn main {
     // URL の指定、ブックで選ばれていたシート（activeTab）、先頭の順に開く
     let start = match app.tabs.names.search(hash_param("s")) {
       Some(i) => i
-      None =>
-        str(field(j, "active")).bind(a => app.tabs.names.search(a)).unwrap_or(0)
+      None => r.active.bind(a => app.tabs.names.search(a)).unwrap_or(0)
     }
     open_sheet(app, start)
   })
@@ -1755,6 +1751,17 @@ fn on_rows(app : App, r : @view.LinesReply) -> Unit {
 }
 
 ///|
+/// /api/book の返事の本文 body を読む。読めなければ、帯か読み込みの失敗に出す文。
+fn read_book(body : String) -> Result[@view.BookReply, String] {
+  let read = @view.BookReply::of_json(@json.parse(body)) catch {
+    _ => Err("JSON でない")
+  }
+  read.map_err(m => {
+    "ブックの返事を読めなかった（\{m}）。xcel-serve と画面を同じ版でビルドし直す"
+  })
+}
+
+///|
 /// サーバーの版を取り直す。サーバーを起動し直すと版は 0 から数え直すので、つなぎ直したら上書きする
 /// （増える向きにしか直さないと、古い大きな版を base に送り続け、書き込みを断られる）。
 fn reload_version(app : App) -> Unit {
@@ -1762,12 +1769,18 @@ fn reload_version(app : App) -> Unit {
     if status != 200 {
       return
     }
-    let j = @json.parse(body) catch { _ => return }
-    app.version = num(field(j, "version")).to_int()
+    let r = match read_book(body) {
+      Ok(r) => r
+      Err(m) => {
+        app.notify(n => n.refused(m))
+        return
+      }
+    }
+    app.version = r.version
     // 保存した版も同じ理由で上書きする。切れている間に届かなかった event: saved もここで取り戻す
-    app.book.saved_version = num(field(j, "saved_version")).to_int()
+    app.book.saved_version = r.saved_version
     // 起動し直したサーバーは別のブックを開いていることがある（ファイルの名前も取り直す）
-    app.book.take(j)
+    app.book.take(r)
     set_file_name(app.book.file)
     render_format(app)
     render_save(app)

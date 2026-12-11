@@ -985,7 +985,7 @@ test "parse_cli: コメントとチャネルのコマンドの引数" {
         let (route, body) = remote_request(cmd.op, {
           sheets: ["S"],
           date_system: Date1900,
-          today: None,
+          today: 46024,
         }).unwrap()
         let m = match route.verb() {
           Get => "GET"
