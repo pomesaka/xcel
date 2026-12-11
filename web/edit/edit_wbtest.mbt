@@ -587,3 +587,33 @@ test "Edit::unread: 中身を待っていた編集は、読めなければやめ
     assert_eq(c.1.unread(), (c.2, c.3), msg=c.0)
   }
 }
+
+///|
+/// 中身が届く前に確定すると、書く前に入力規則を確かめる。その返事を待つ間に次のセルで打った文字を捨てると、
+/// Enter の後を待たずに続けて打った値が、知らせも無く消える。
+test "確かめの返事を待つ間も、次のセルで打てる" {
+  let (checking, step) = typing(Cell(arrows=Point)).commit(
+    needs_check=true,
+    sheet="S",
+    at=@core.CellRef::parse("B3").unwrap(),
+    text="b2",
+  )
+  assert_eq(step, Check(None))
+  let cases : Array[(String, (Edit) -> Edit?)] = [
+    (
+      "セルに打つ",
+      e => Some(e.typed(from_bar=false, ready=false, text="c")),
+    ),
+    (
+      "数式バーに打つ",
+      e => Some(e.typed(from_bar=true, ready=true, text="c")),
+    ),
+    ("F2", e => e.start(keep=true, ready=true)),
+  ]
+  for c in cases {
+    assert_true(
+      (c.1)(checking).map(e => e.is_typing()).unwrap_or(false),
+      msg=c.0,
+    )
+  }
+}
