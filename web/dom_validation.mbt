@@ -148,30 +148,34 @@ extern "js" fn select_editor_text() -> Unit =
 fn ask_refusal(
   app : App,
   r : Refusal,
+  typed : Typed,
   on_answer : (RefusalAnswer) -> Unit,
 ) -> Unit {
-  if app.checks.asked(r, on_answer) {
-    open_refusal(app, r, on_answer)
+  if app.checks.asked(r, typed, on_answer) {
+    open_refusal(app, r, typed, on_answer)
   }
 }
 
 ///|
+/// 断りの dialog を開く。どのセルに何を打った断りかの見出しは、開く時点のシートで組む（積んでいる間にシートを移ることがある）。
 fn open_refusal(
   app : App,
   r : Refusal,
+  typed : Typed,
   on_answer : (RefusalAnswer) -> Unit,
 ) -> Unit {
+  let shown = r.about(typed, app.sheet.map(sv => sv.name))
   show_refusal(
-    r.title,
-    r.text,
+    shown.title,
+    shown.text,
     FixedArray::from_array(r.buttons.map(b => b.0)),
     fn(i) {
       match r.buttons.get(i) {
         Some((_, a)) => on_answer(a)
         None => on_answer(Discard)
       }
-      if app.checks.answered() is Some((next, f)) {
-        open_refusal(app, next, f)
+      if app.checks.answered() is Some((next, t, f)) {
+        open_refusal(app, next, t, f)
       }
     },
   )

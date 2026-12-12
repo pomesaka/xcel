@@ -133,6 +133,37 @@ fn Refusal::of_rule(rule : Json) -> Refusal {
 }
 
 ///|
+/// どのセルに何を打ったか（断りの dialog と、再試行で戻れないときの知らせの頭に置く）。
+priv struct Typed {
+  sheet : String
+  at : @core.CellRef
+  text : String
+}
+
+///|
+/// 開いているシート open から見た、打ったセル。開いているシートのセルなら番地だけ、別のシートならシートの名前も付ける。
+fn Typed::cell(self : Typed, open : String?) -> String {
+  if open == Some(self.sheet) {
+    self.at.to_a1()
+  } else {
+    "シート \{self.sheet} の \{self.at.to_a1()}"
+  }
+}
+
+///|
+/// 開いているシート open から見た、打ったセルと文字。
+fn Typed::label(self : Typed, open : String?) -> String {
+  "\{self.cell(open)} に打った「\{self.text}」"
+}
+
+///|
+/// 断りの文の頭に、どのセルに何を打った断りかを足す（open は開く時点のシート）。確かめの返事は確定した後に届き、選択は
+/// 次のセルへ移っているか、続けて届いた断りの前の答えで別のセルにあるので、「このセル」だけではどの断りか分からない。
+fn Refusal::about(self : Refusal, typed : Typed, open : String?) -> Refusal {
+  { ..self, text: typed.label(open) + "\n" + self.text, }
+}
+
+///|
 /// 打った文字 text をセル at に書く前に、入力規則に合うかをサーバーに確かめる。合えば書く。
 /// 合わなければ dialog で聞き、答えに従って書く、編集に戻る、やめる。確かめられなければ書いて、帯に理由を出す。
 /// n は確定の番号（Checks::committed）。返事か答えの前に同じセルへ書き直していたら、何もしない（新しい値を古い値で上書きしない）。
@@ -151,7 +182,7 @@ fn check_then_write(
     match Checked::of_reply(status, body) {
       Accepted => write_entry(app, sheet, at, input, clash?)
       Refused(r) =>
-        ask_refusal(app, r, fn(answer) {
+        ask_refusal(app, r, { sheet, at, text, }, fn(answer) {
           // 前の断りの答えを待つ間に、同じセルへ書き直していた
           guard app.checks.is_last(sheet, at, n) else { return }
           answer_refusal(app, sheet, at, text, input, answer, clash?)
@@ -208,7 +239,11 @@ fn answer_refusal(
         }
       } else {
         // 返事を待つ間にほかのセルで打ち始めていたか、別のシートへ移った。打った文字は書いていない
-        app.notify(n => n.refused(unreturned_text(at, text)))
+        app.notify(n => {
+          n.refused(
+            unreturned_text({ sheet, at, text, }, app.sheet.map(sv => sv.name)),
+          )
+        })
       }
     Discard =>
       // 確定で動いた選択を、打ったセルへ戻す。別のシートへ移っていたか、ほかのセルで打っていたら戻さない
@@ -277,7 +312,9 @@ fn open_dropdown(app : App) -> Unit {
 }
 
 ///|
-/// 断りの再試行で、打ったセル at の編集に戻れなかった（ほかのセルで打っているか、別のシートへ移った）ときの知らせ。
-fn unreturned_text(at : @core.CellRef, text : String) -> String {
-  "\{at.to_a1()} に打った「\{text}」は規則に合わないので書かなかった（編集に戻れなかった）"
+/// 断りの再試行で、打ったセルの編集に戻れなかった（ほかのセルで打っているか、別のシートへ移った）ときの知らせ。
+/// 書いていないことと、どこで打ち直せばよいかを言う（open は開いているシート）。
+fn unreturned_text(typed : Typed, open : String?) -> String {
+  typed.label(open) +
+  "は規則に合わないので書いていない。\{typed.cell(open)} を選んで打ち直す"
 }

@@ -50,19 +50,26 @@ test "Checks::asked と answered: 断りの dialog は 1 つずつ、届いた�
   let r = fn(title : String) -> Refusal {
     { title, text: "", buttons: [("OK", KeepInput)], }
   }
+  let t : Typed = { sheet: "S", at: { row: 0, col: 0, }, text: "x", }
   let titles = []
   assert_true(
-    checks.asked(r("1"), _ => ()),
+    checks.asked(r("1"), t, _ => ()),
     msg="開いていなければすぐ開く",
   )
-  assert_false(checks.asked(r("2"), _ => ()), msg="開いている間は積む")
-  assert_false(checks.asked(r("3"), _ => ()), msg="開いている間は積む")
-  while checks.answered() is Some((next, _)) {
+  assert_false(
+    checks.asked(r("2"), t, _ => ()),
+    msg="開いている間は積む",
+  )
+  assert_false(
+    checks.asked(r("3"), t, _ => ()),
+    msg="開いている間は積む",
+  )
+  while checks.answered() is Some((next, _, _)) {
     titles.push(next.title)
   }
   assert_eq(titles, ["2", "3"])
   assert_true(
-    checks.asked(r("4"), _ => ()),
+    checks.asked(r("4"), t, _ => ()),
     msg="全部答えた後は、またすぐ開く",
   )
 }

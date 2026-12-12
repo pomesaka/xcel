@@ -312,13 +312,17 @@ extern "js" fn set_hash_param(key : String, value : String) -> Unit =
 ///   5 押さずに格子の上で動かした、6 ⌘（Mac の外では Ctrl）を押しながら押した（リンクを開く）
 /// - on_drag_tick(x, y, w, h): 押したまま動かしている間、毎フレーム呼ぶ（端での自動スクロール）。x、y は格子の左上からの
 ///   指の位置で、格子の外でも切り詰めない。w、h は見える格子の大きさ。false を返したら、指が次に動くまで呼ばない
+/// - is_typing(): モデルが打っている間か。editor が受けた押しを、打っていなければ格子の押しとして on_pointer へ回す。editor の
+///   見た目（.editing と位置）は次の描画で変わるので、編集を終えた直後の 1 フレームは、前のセルの上に残った editor が押しを受ける。
+///   右クリック（setup_context_menu）も同じ問い合わせで回す
 extern "js" fn setup_editing(
   on_key : (String, Bool, Bool, Bool, Bool) -> Bool,
   on_input : (Bool) -> Unit,
   on_pointer : (Double, Double, Int32) -> Unit,
   on_drag_tick : (Double, Double, Double, Double) -> Bool,
+  is_typing : () -> Bool,
 ) -> Unit =
-  #|(on_key, on_input, on_pointer, on_drag_tick) => {
+  #|(on_key, on_input, on_pointer, on_drag_tick, is_typing) => {
   #|  const ed = document.getElementById("editor"), bar = document.getElementById("input");
   #|  const sc = document.getElementById("scroller");
   #|  for (const [el, from_bar] of [[ed, false], [bar, true]]) {
@@ -374,7 +378,7 @@ extern "js" fn setup_editing(
   #|    return [Math.min(Math.max(e.clientX - r.left, 0), sc.clientWidth - 1), Math.min(Math.max(e.clientY - r.top, 0), sc.clientHeight - 1)];
   #|  };
   #|  const release = (e) => { if (!dragging) return; dragging = false; const p = clamped(e); on_pointer(p[0], p[1], 4); };
-  #|  sc.addEventListener("mousedown", (e) => {
+  #|  const press = (e) => {
   #|    const p = at(e); if (!p || e.button !== 0) return;
   #|    // 押しても editor から focus を外さない（キーを受け続けるため）
   #|    e.preventDefault();
@@ -384,7 +388,10 @@ extern "js" fn setup_editing(
   #|    dragging = true;
   #|    if (!window.__xcelKeepFocus) ed.focus({ preventScroll: true });
   #|    window.__xcelKeepFocus = false;
-  #|  });
+  #|  };
+  #|  sc.addEventListener("mousedown", press);
+  #|  window.__xcelIsTyping = is_typing;
+  #|  ed.addEventListener("mousedown", (e) => { if (!is_typing()) press(e); });
   #|  // 格子の外へ出ても範囲を広げ続け（見出しの境は大きさを変え続け）、どこで離しても終える
   #|  // 格子の外へ出たら、外の座標 (-1, -1) で 1 回だけ知らせる（ポインタを載せたメモの札を消す）
   #|  let outside = true;
@@ -401,7 +408,9 @@ extern "js" fn setup_editing(
   #|    if (!ticking) { ticking = true; requestAnimationFrame(tick); }
   #|  });
   #|  window.addEventListener("mouseup", release);
-  #|  sc.addEventListener("dblclick", (e) => { const p = at(e); if (p) on_pointer(p[0], p[1], 1); });
+  #|  const double = (e) => { const p = at(e); if (p) on_pointer(p[0], p[1], 1); };
+  #|  sc.addEventListener("dblclick", double);
+  #|  ed.addEventListener("dblclick", (e) => { if (!is_typing()) double(e); });
   #|}
 
 ///|

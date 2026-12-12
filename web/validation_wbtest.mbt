@@ -148,3 +148,43 @@ test "Checked::of_reply: 合えば書く、合わなければ聞く、確かめ�
     assert_eq(kind(c.0, c.1), c.2, msg=c.1)
   }
 }
+
+///|
+test "Typed::cell: 開いているシートのセルは番地だけ、別のシートのセルはシートの名前も付ける" {
+  let typed : Typed = {
+    sheet: "V",
+    at: @core.CellRef::parse("B3").unwrap(),
+    text: "無い",
+  }
+  // (行, 開いているシート, 書き方)
+  let cases : Array[(String, String?, String)] = [
+    ("開いているシートのセル", Some("V"), "B3"),
+    ("別のシートへ移った", Some("L"), "シート V の B3"),
+    ("シートを開いていない", None, "シート V の B3"),
+  ]
+  for c in cases {
+    assert_eq(typed.cell(c.1), c.2, msg=c.0)
+  }
+}
+
+///|
+test "断りの dialog と知らせの文: どのセルに何を打ったかを頭に置き、知らせは打ち直す所を言う" {
+  let typed : Typed = {
+    sheet: "V",
+    at: @core.CellRef::parse("C3").unwrap(),
+    text: "zz",
+  }
+  let r : Refusal = {
+    title: "状態",
+    text: "一覧から選ぶ",
+    buttons: [],
+  }
+  assert_eq(
+    r.about(typed, Some("V")).text,
+    "C3 に打った「zz」\n一覧から選ぶ",
+  )
+  assert_eq(
+    unreturned_text(typed, Some("L")),
+    "シート V の C3 に打った「zz」は規則に合わないので書いていない。シート V の C3 を選んで打ち直す",
+  )
+}
