@@ -35,6 +35,8 @@ priv struct Memo {
   plans : Map[String, @core.CfPlan]
   /// 最後に答えた cf の問い（POST /api/read）の（問いの JSON の文字、答え）
   mut cf_answer : (String, Json)?
+  /// シートの名前から、ハイパーリンクの部品の（範囲, 行き先）。初めて聞かれたときに作る（State::part_links）
+  links : Map[String, Array[(@core.Range, String)]]
 }
 
 ///|
@@ -44,6 +46,7 @@ fn State::memo(self : State, version : Int32) -> Memo {
     self.memo.version = version
     self.memo.plans.clear()
     self.memo.cf_answer = None
+    self.memo.links.clear()
   }
   self.memo
 }
@@ -63,6 +66,20 @@ fn Opened::workbook(self : Opened) -> @core.Workbook {
     Built(wb) => wb
     File(book~, ..) => book.workbook
   }
+}
+
+///|
+/// 開いたファイルのあるフォルダ（/files/ の起点）。手で組み立てたブックは None。
+fn Opened::dir(self : Opened) -> String? {
+  self
+  .path()
+  .map(p => {
+    match p.rev_split_once("/") {
+      Some(("", _)) => "/"
+      Some((d, _)) => d.to_owned()
+      None => "."
+    }
+  })
 }
 
 ///|
@@ -114,7 +131,7 @@ fn State::new(file : String, opened : Opened, now : Double) -> State {
     book,
     calc,
     colors: book_colors(book),
-    memo: { version: 0, plans: Map([]), cf_answer: None, },
+    memo: { version: 0, plans: Map([]), cf_answer: None, links: Map([]), },
     listeners: [],
     stale: !report.stale.is_empty(),
     saved_line_edits: 0,
@@ -215,19 +232,62 @@ fn State::chunk_json(
   }
   // 評価器は塊ごとに作る。評価器は規則の式の部分木の値を控えるので、書き込みの後まで持つと古い値で塗る
   let cf = (plan, self.calc.cf_evaluator(sheet.name()))
-  Some(
-    @view.grid_chunk(
-      self.book,
-      sheet,
-      range,
-      self.colors,
-      if cf.0.is_empty() {
-        None
-      } else {
-        Some(cf)
-      },
-    ),
+  let chunk = @view.grid_chunk(
+    self.book,
+    sheet,
+    range,
+    self.colors,
+    if cf.0.is_empty() {
+      None
+    } else {
+      Some(cf)
+    },
   )
+  let links = @view.chunk_links(
+    sheet,
+    range,
+    self.part_links(sheet.name(), version),
+    at => self.calc.hyperlink_target(sheet.name(), at),
+  )
+  if chunk is Object(o) && !links.is_empty() {
+    o["links"] = @view.links_json(links)
+  }
+  Some(chunk)
+}
+
+///|
+/// シート name のハイパーリンクの部品の（範囲, 行き先）。版ごとに 1 回だけ作る（@xlsx.Book::hyperlinks は、保存と同じ
+/// 当て直しで今の範囲を出す）。
+fn State::part_links(
+  self : State,
+  name : String,
+  version : Int32,
+) -> Array[(@core.Range, String)] {
+  let memo = self.memo(version)
+  if memo.links.get(name) is Some(l) {
+    return l
+  }
+  let links = opened_links(self.opened, name)
+  memo.links[name] = links
+  links
+}
+
+///|
+/// 開いたブックのシート name の、ハイパーリンクの部品の（範囲, 行き先）。手で組み立てたブックは空。部品を読めなければ、
+/// 理由を標準エラーに出して空にする（リンクを開けないだけで、セルの値と見た目は出せるため）。
+fn opened_links(opened : Opened, name : String) -> Array[(@core.Range, String)] {
+  match opened {
+    Built(_) => []
+    File(book~, ..) =>
+      book.hyperlinks(name).map(h => (h.range, h.target)) catch {
+        e => {
+          eprintln(
+            "シート \{name} のハイパーリンクの部品を読めなかったので、リンクを開けない: \{e}",
+          )
+          []
+        }
+      }
+  }
 }
 
 ///|

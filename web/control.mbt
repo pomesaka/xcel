@@ -248,7 +248,7 @@ fn load_input(app : App) -> Unit {
       Ok(r) => r
       Err(why) => {
         // 読めなかったセルを空のセルとして扱わない（F2 → Enter が中身を知らずに空を送って式を消す）
-        guard app.cell.fail(seq) is Arrived(..) else { return }
+        guard app.cell.fail(seq) is Arrived else { return }
         let (next, stopped) = app.edit.unread()
         if stopped {
           end_edit(app)
@@ -273,7 +273,7 @@ fn load_input(app : App) -> Unit {
         today=app.book.today,
       ),
     }
-    guard app.cell.arrive(seq, info) is Arrived(follow~) else { return }
+    guard app.cell.arrive(seq, info) is Arrived else { return }
     set_google_source(google_label(r.google))
     render_format(app)
     // ▼ を出し直す
@@ -289,10 +289,6 @@ fn load_input(app : App) -> Unit {
       }
     } else if !app.is_editing() {
       set_bar_text(info.input)
-    }
-    // ⌘-クリックで選んだセルのリンクを開く。ブックの中の行き先は選び直すので、このセルの中身を出し終えてから
-    if follow {
-      follow_link(app, r.link)
     }
   })
 }
@@ -1270,8 +1266,9 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
         }
       }
       select_cell(app, { row: r, col: c, })
+      // 行き先は塊が持つので、押した操作の中で開く（返事を待ってから開くと、ブラウザがポップアップとして止めることがある）
       if link {
-        app.cell.follow_on_arrival()
+        follow_link(app, sv.link(r, c))
       }
     }
     _ => ()

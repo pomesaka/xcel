@@ -42,6 +42,9 @@ priv struct SheetView {
   /// 塊の番号（chunk_key）から、取り終えたら true、取りにいっている間は false。
   /// 取れなかった塊も false のまま残し、取り直さない（失敗は帯に出す）。
   chunks : Map[Int32, Bool]
+  /// 塊の番号（chunk_key）から、その塊のセルのリンクの行き先（塊の links。@view.chunk_links の並び）。
+  /// ⌘-クリックで、返事を待たずにその場で開くために持つ（link_ui.mbt）
+  links : Map[Int32, Array[(@core.Range, String)]]
   /// 塊の番号から、最後に見える範囲に入った描画の番号（tick）。古いものから捨てる（evict_chunks）
   used : Map[Int32, Int32]
   /// 塊を取りにいく描画のたびに増やす
@@ -484,6 +487,7 @@ fn SheetView::of_shape(
     chunk_cols: @cmp.maximum(1, shape.chunk.1),
     cells: Map([]),
     chunks: Map([]),
+    links: Map([]),
     used: Map([]),
     tick: 0,
     generation: 0,
@@ -513,6 +517,18 @@ fn SheetView::lookback(self : SheetView) -> Int32 {
 }
 
 ///|
+/// セル (r, c) のリンクの行き先。結合セルなら左上のセルのもの。塊が届いていなければ None。
+fn SheetView::link(self : SheetView, r : Int32, c : Int32) -> String? {
+  let (r, c) = match merge_at(self.merges, r, c) {
+    Some(m) => (m.r0, m.c0)
+    None => (r, c)
+  }
+  self.links
+  .get(chunk_key(r / self.chunk_rows, c / self.chunk_cols))
+  .bind(links => @view.link_at(links, { row: r, col: c, }))
+}
+
+///|
 fn SheetView::cell(self : SheetView, r : Int32, c : Int32) -> CellData? {
   match self.cells.get(r) {
     Some(row) => row.get(c)
@@ -527,6 +543,7 @@ fn SheetView::clear_chunk_cells(
   cr : Int32,
   cc : Int32,
 ) -> Unit {
+  self.links.remove(chunk_key(cr, cc))
   let r_from = cr * self.chunk_rows
   let c_from = cc * self.chunk_cols
   for r in r_from..<(r_from + self.chunk_rows) {
@@ -588,6 +605,9 @@ fn SheetView::put_chunk(
   let borders : Array[Sides?] = match field(j, "borders") {
     Some(Array(list)) => list.map(parse_sides)
     _ => []
+  }
+  if field(j, "links") is Some(l) {
+    self.links.set(chunk_key(cr, cc), @view.read_links(l))
   }
   @view.each_chunk_cell(j, fn(d) {
     let row = match self.cells.get(d.row) {

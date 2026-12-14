@@ -1,10 +1,8 @@
 ///|
-/// ⌘-クリックしたセルのリンク（HYPERLINK の式）を開く。行き先は、選んだときに取る /api/cell の link
-/// （load_input が、⌘-クリックで待っていた返事（CellLoad::follow_on_arrival）で follow_link を呼ぶ）で、開いてよいかは @view.link_target で決める。
+/// ⌘-クリックしたセルのリンクを開く。行き先は塊が持つ（塊の links。HYPERLINK の式、ハイパーリンクの部品、値の文字の順に
+/// サーバーが @view.cell_link で決める）ので、押した操作の中で window.open する（返事を待ってから開くと、ブラウザが
+/// ポップアップとして止めることがある）。開いてよいかは @view.link_target で決める。
 /// Excel と同じく、リンクのセルも書式のとおりに描き、下線や色は足さない。
-/// FIXME: 行き先は押した後の fetch の返事で開くので、押した操作の外の window.open として、ブラウザ
-/// （非同期の後に厳しいと言われる Safari。確かめていない）がポップアップを止めることがある。止めたら帯に出す。
-/// 塊のセルにリンクの行き先を載せれば、押した時点で開ける
 
 ///|
 /// ブックの中の行き先へ、どう移るか。
@@ -38,7 +36,7 @@ fn link_move(
 }
 
 ///|
-/// 選んだセルの /api/cell の返事の link があれば開く。開けなければ、理由を帯に出す。
+/// 押したセルのリンクの行き先 link があれば開く。開けなければ、理由を帯に出す。
 fn follow_link(app : App, link : String?) -> Unit {
   guard link is Some(link) else { return }
   let failed = match @view.link_target(link) {
@@ -48,6 +46,15 @@ fn follow_link(app : App, link : String?) -> Unit {
       } else {
         "ブラウザがリンク（\{u}）を開くのを止めた。ポップアップを許してから、もう一度 ⌘（Mac の外では Ctrl）を押しながら押す"
       }
+    // ブックのフォルダの下のファイル。サーバーの /files/ が、cookie のトークンで出す
+    File(path, fragment~) => {
+      let u = @view.file_url(path, fragment?)
+      if open_link(u) {
+        ""
+      } else {
+        "ブラウザがリンク（\{path}）を開くのを止めた。ポップアップを許してから、もう一度 ⌘（Mac の外では Ctrl）を押しながら押す"
+      }
+    }
     InBook(sheet~, range~) => go_to_link(app, sheet, range)
     Refused(why) => why
   }

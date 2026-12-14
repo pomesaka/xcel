@@ -100,7 +100,7 @@ pub(all) struct CellReply {
   version : Int32
   validation : Json?
   note : Json?
-  /// HYPERLINK の式のセルの、評価した行き先の文字。開いてよいかは画面が link_target で決める
+  /// セルのリンクの行き先（cell_link で決めたもの）。開いてよいかは画面が link_target で決める
   link : String?
   /// Google の書き出しの包みの式なら、元の式
   google : GoogleOriginal?

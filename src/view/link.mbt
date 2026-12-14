@@ -1,5 +1,6 @@
 ///|
-/// セルのリンクの行き先（HYPERLINK の link_location）を、画面がどう開くかに読む。
+/// セルのリンクの行き先を、画面がどう開くかに読む。行き先は、HYPERLINK の式、xlsx のハイパーリンクの部品、
+/// 値の文字の順に最初のもの（cell_link）。
 
 ///|
 /// 画面が ⌘-クリックしたセルのリンクをどう開くか。
@@ -9,6 +10,10 @@ pub(all) enum LinkTarget {
   Web(String)
   /// ブックの中の行き先（`#Sheet2!A1`）。sheet が None なら今のシート
   InBook(sheet~ : String?, range~ : @core.Range)
+  /// ブックのフォルダを起点にした相対パス（%xx を戻した、`/` 区切りの文字）。区画に空、`.`、`..`、`.` で始まる名前を
+  /// 含まず、拡張子は .md、.html、.htm。サーバーの `GET /files/` が出す。fragment は `#` の後ろ（%xx のまま）で、
+  /// 開いた HTML の中の場所（ハイパーリンクの部品の Target と location の両方を持つ行き先は `page.html#場所` になる）
+  File(String, fragment~ : String?)
   /// 開かない行き先。理由は帯に出す文
   Refused(String)
 }
@@ -31,10 +36,116 @@ pub fn link_target(link : String) -> LinkTarget {
       Refused(
         "\{s}: のリンクは開かない（開くのは http、https、mailto だけ）",
       )
-    None =>
-      Refused(
-        "ファイルへのリンク（\{link}）は開かない（開くのは http、https、mailto とブックの中の番地だけ）",
+    None => file_target(link)
+  }
+}
+
+///|
+/// 開けるファイルの拡張子（小文字）。ブックの隣の xlsx、.env、鍵のファイルを出さないために絞る。
+let file_extensions : Array[String] = [".md", ".html", ".htm"]
+
+///|
+/// 拡張子が .md（大文字小文字を区別しない）のパスか。サーバーの /files/ が、生の文字で出すかを決める。
+pub fn is_markdown_path(path : String) -> Bool {
+  path.to_lower().has_suffix(".md")
+}
+
+///|
+/// scheme の無い行き先を、ブックのフォルダからの相対パスとして読む。最初の `#` で fragment を分け（%xx を戻す前に
+/// 分けるので、`%23` はファイル名の `#`）、パスの %xx を戻してから（URL の path なので + は戻さない）、
+/// file_path_refusal で確かめる。
+fn file_target(link : String) -> LinkTarget {
+  let (raw, fragment) = match link.split_once("#") {
+    Some((p, f)) => (p.to_owned(), Some(f.to_owned()))
+    None => (link, None)
+  }
+  let path = @url.percent_decode(raw, form=false)
+  match file_path_refusal(path) {
+    Some(why) => Refused(why)
+    None => File(path, fragment~)
+  }
+}
+
+///|
+/// %xx を戻した後のパス path を、ブックのフォルダの下の開けるファイルとして出せない理由。出せるなら None。
+/// 空、`\`、`/` で始まる、制御文字を含む、区画に空か `.` で始まるもの（`.`、`..`、隠しファイル）があるもの、
+/// 拡張子が .md、.html、.htm でないものを断る。サーバーの /files/ は、symlink をたどった先の名前もこれで確かめる
+/// （実際の名前なので %xx を戻さない）。
+pub fn file_path_refusal(path : String) -> String? {
+  let outside = "ブックのフォルダの外は開けない（\{path}）。資料をブックのフォルダの下に置き、そこからの相対パスをリンクに書く"
+  if path.is_empty() ||
+    path.contains("\\") ||
+    path.has_prefix("/") ||
+    path.iter().any(c => c.to_int() < 0x20 || c.to_int() == 0x7F) {
+    return Some(outside)
+  }
+  for seg in path.split("/") {
+    if seg is ("" | "." | "..") {
+      return Some(outside)
+    }
+    if seg.has_prefix(".") {
+      return Some(
+        ". で始まる名前（\{seg}）は開かない。資料の名前か、その上のフォルダの名前を . で始まらないものに変える",
       )
+    }
+  }
+  let lower = path.to_lower()
+  guard file_extensions.iter().any(e => lower.has_suffix(e)) else {
+    return Some(
+      "このファイル（\{path}）は開かない。開けるのは .md と .html だけで、ほかの種類は Finder などで開く",
+    )
+  }
+  None
+}
+
+///|
+/// File のパスを開く、サーバーの `GET /files/` の path。区画ごとに、英数字と `-._~` のほかを %xx に逃がす（`#` と `?` を
+/// URL の区切りに読ませない）。サーバーは同じ link_target で読み戻す。fragment があれば `#` の後ろに付ける。
+pub fn file_url(path : String, fragment? : String) -> String {
+  let keep = (c : Char) => {
+    c.is_ascii_alphabetic() ||
+    c.is_ascii_digit() ||
+    c is ('-' | '.' | '_' | '~')
+  }
+  "/files/" +
+  path
+  .split("/")
+  .map(seg => @url.percent_encode(seg.to_owned(), keep))
+  .join("/") +
+  fragment.map(f => "#" + f).unwrap_or("")
+}
+
+///|
+/// 値の文字から導くリンク。前後の空白を除いた全体が、空白を含まない http か https の URL か、開けるファイルの
+/// 相対パス（File）のときだけ、その文字。文中の URL は拾わない（格子は canvas で、セルの中の文字の位置で押し分けられない）。
+/// 開けない文字はただの文字なので、理由を返さず None にする。
+pub fn text_link(text : String) -> String? {
+  let t = text.trim().to_owned()
+  if t.is_empty() || t.contains(" ") || t.contains("\t") || t.contains("\n") {
+    return None
+  }
+  match link_target(t) {
+    Web(_) if link_scheme(t).map(s => s.to_lower()) is Some("http" | "https") =>
+      Some(t)
+    File(_, ..) => Some(t)
+    _ => None
+  }
+}
+
+///|
+/// セルのリンクの行き先。HYPERLINK の式の行き先（formula）、そのセルを含むハイパーリンクの部品の行き先（part）、
+/// 値の文字（text。text_link で読む）の順に、最初にあるもの。
+/// WHY 式を部品より先にする: Excel は部品が勝つが、部品は xcel から書けない。式を先にすると、エージェントが式を
+/// 書き換えて行き先を直せる
+pub fn cell_link(
+  formula~ : String?,
+  part~ : String?,
+  text~ : String?,
+) -> String? {
+  match (formula, part) {
+    (Some(f), _) => Some(f)
+    (None, Some(p)) => Some(p)
+    (None, None) => text.bind(text_link)
   }
 }
 

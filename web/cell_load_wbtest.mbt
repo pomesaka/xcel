@@ -4,7 +4,7 @@ fn cell_info(rule~ : CellRule? = None) -> CellInfo {
 }
 
 ///|
-test "CellLoad: 出来事ごとに、待つか届いたか、確定の前に確かめるか、リンクを開くか" {
+test "CellLoad: 出来事ごとに、待つか届いたか、確定の前に確かめるか" {
   let rule : CellRule = { choices: None, }
   // (名前, 出来事の並び, 届いた返事が受け取られたか, 確定の前に確かめるか, 数式バーの中身)
   let cases : Array[(String, (CellLoad) -> Arrival?, Arrival?, Bool, String)] = [
@@ -21,14 +21,14 @@ test "CellLoad: 出来事ごとに、待つか届いたか、確定の前に確�
     (
       "届いた。規則が無い",
       fn(c) { Some(c.arrive(c.start(), cell_info())) },
-      Some(Arrived(follow=false)),
+      Some(Arrived),
       false,
       "x",
     ),
     (
       "届いた。規則がある",
       fn(c) { Some(c.arrive(c.start(), cell_info(rule=Some(rule)))) },
-      Some(Arrived(follow=false)),
+      Some(Arrived),
       true,
       "x",
     ),
@@ -55,57 +55,13 @@ test "CellLoad: 出来事ごとに、待つか届いたか、確定の前に確�
       "x",
     ),
     (
-      "⌘-クリックで選んだ返事はリンクを開く",
-      fn(c) {
-        let s = c.start()
-        c.follow_on_arrival()
-        Some(c.arrive(s, cell_info()))
-      },
-      Some(Arrived(follow=true)),
-      false,
-      "x",
-    ),
-    (
-      "届いた後の follow は、届いた中身を変えない",
-      fn(c) {
-        c.arrive(c.start(), cell_info()) |> ignore
-        c.follow_on_arrival()
-        None
-      },
-      None,
-      false,
-      "x",
-    ),
-    (
-      "届いた後の follow は、次の返事に持ち越さない",
-      fn(c) {
-        c.arrive(c.start(), cell_info()) |> ignore
-        c.follow_on_arrival()
-        Some(c.arrive(c.start(), cell_info()))
-      },
-      Some(Arrived(follow=false)),
-      false,
-      "x",
-    ),
-    (
-      "⌘-クリックの後、届く前に選び直したら、次の返事ではリンクを開かない",
-      fn(c) {
-        c.start() |> ignore
-        c.follow_on_arrival()
-        Some(c.arrive(c.start(), cell_info()))
-      },
-      Some(Arrived(follow=false)),
-      false,
-      "x",
-    ),
-    (
       "届いた後に規則が変わったら確かめる",
       fn(c) {
         let r = c.arrive(c.start(), cell_info())
         c.rules_changed()
         Some(r)
       },
-      Some(Arrived(follow=false)),
+      Some(Arrived),
       true,
       "x",
     ),
@@ -116,7 +72,7 @@ test "CellLoad: 出来事ごとに、待つか届いたか、確定の前に確�
         c.rules_changed()
         Some(c.arrive(s, cell_info()))
       },
-      Some(Arrived(follow=false)),
+      Some(Arrived),
       true,
       "x",
     ),
@@ -127,7 +83,7 @@ test "CellLoad: 出来事ごとに、待つか届いたか、確定の前に確�
         c.rules_changed()
         Some(c.arrive(c.start(), cell_info()))
       },
-      Some(Arrived(follow=false)),
+      Some(Arrived),
       false,
       "x",
     ),
@@ -179,24 +135,7 @@ test "CellLoad::current: 番号の返事を受けてよい、届いた中身（�
 test "CellLoad::fail: 読めなかった返事は空のセルと区別し、中身を持たない" {
   // (名前, 出来事の並び, 届いた返事が受け取られたか, 読めなかったか, 中身を持つか)
   let cases : Array[(String, (CellLoad) -> Arrival, Arrival, Bool, Bool)] = [
-    (
-      "読めなかった",
-      c => c.fail(c.start()),
-      Arrived(follow=false),
-      true,
-      false,
-    ),
-    (
-      "⌘-クリックで選んでも、読めなかったらリンクを開かない",
-      c => {
-        let s = c.start()
-        c.follow_on_arrival()
-        c.fail(s)
-      },
-      Arrived(follow=false),
-      true,
-      false,
-    ),
+    ("読めなかった", c => c.fail(c.start()), Arrived, true, false),
     (
       "古い失敗は捨て、待つまま",
       c => {
@@ -214,7 +153,7 @@ test "CellLoad::fail: 読めなかった返事は空のセルと区別し、中�
         c.fail(c.start()) |> ignore
         c.arrive(c.start(), cell_info())
       },
-      Arrived(follow=false),
+      Arrived,
       false,
       true,
     ),

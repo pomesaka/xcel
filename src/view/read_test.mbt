@@ -17,6 +17,7 @@ fn plain_source(
     shared_anchor: (_, _) => None,
     rule_extensions: _ => false,
     warnings: [],
+    hyperlinks: _ => [],
   }
 }
 

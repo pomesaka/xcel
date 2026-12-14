@@ -189,9 +189,8 @@ fn drop_cell_formulas(sheet : @core.SheetDraft) -> Unit {
 }
 
 ///|
-/// `<hyperlinks>` の location（ブックの中の行き先 `シート!A1`）の、名前を変えたシートの名前を書き換える。
-/// 消したシートを指す location は、Excel と同じく行き先の無いリンクとして残す（未検証）。変わらなければ None。
-/// FIXME: Excel がシートの名前の変更でハイパーリンクの行き先を書き換えるかは、実機で確かめていない
+/// `<hyperlinks>` の location（ブックの中の行き先 `シート!A1`）の、名前を変えたシートの名前を書き換える（決まりは
+/// hyperlinks.mbt の renamed_location）。変わらなければ None。
 fn hyperlink_renames(
   part : String,
   text : String,
@@ -204,21 +203,7 @@ fn hyperlink_renames(
   let mut changed = false
   for h in children(e, "hyperlink") {
     guard h.attr("location") is Some(loc) else { continue }
-    let mut now = loc
-    for r in renames {
-      match r.1 {
-        // 消したシートを指すリンクは元のまま残し、後の名前の変更（消した名前を別のシートに付ける）でも書き換えない
-        None =>
-          if @formula.refers_to_sheet(now, r.0) {
-            now = loc
-            break
-          }
-        Some(to) =>
-          if @formula.sheet_rename_rewrite(r.0, to)(now, "", 0, 0) is Some(t) {
-            now = t
-          }
-      }
-    }
+    let now = renamed_location(loc, renames)
     if now != loc {
       set_attr(part, h, "location", now)
       changed = true

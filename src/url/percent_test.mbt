@@ -46,3 +46,9 @@ test "percent_decode: ほかの道具の書き方（+ の空白、小文字の 1
     assert_eq(@url.percent_decode(c.0), c.1, msg=c.0)
   }
 }
+
+///|
+test "percent_decode: form を偽にすると + を空白にしない（URL の path の読み方）" {
+  assert_eq(@url.percent_decode("C++%20x.md", form=false), "C++ x.md")
+  assert_eq(@url.percent_decode("C++%20x.md"), "C   x.md")
+}

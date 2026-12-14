@@ -1049,6 +1049,17 @@ fn file_source(
     },
     rule_extensions: name => book.rule_extensions(name),
     warnings: book.warnings(),
+    // 部品を読めなければ、サーバーと同じく理由を標準エラーに出して link を付けない（値は読める）
+    hyperlinks: name => {
+      book.hyperlinks(name).map(h => (h.range, h.target)) catch {
+        e => {
+          eprintln(
+            "シート \{name} のハイパーリンクの部品を読めなかったので、link を付けない: \{e}",
+          )
+          []
+        }
+      }
+    },
   }
 }
 
