@@ -107,6 +107,67 @@ pub fn pid_alive(pid : Int32) -> Bool {
 extern "C" fn c_pid_alive(pid : Int32) -> Int32 = "xcel_pid_alive"
 
 ///|
+/// 動いているプロセスの、起動したときの形。古い中身で動いているかを stale_since で比べる元。
+/// 起動の時刻は fork した時刻なので、シェルの包み（~/.local/bin/xcel-serve）が本体を exec する数 ms の間に入れ直すと、
+/// 新しい中身でも古いと出る。
+#derive(Eq, Debug)
+pub(all) struct ProcessImage {
+  /// exec に渡したパス（絶対パス。symlink はたどらない）
+  path : String
+  /// 起動した時刻（エポックからのマイクロ秒）
+  started : Int64
+}
+
+///|
+/// pid のプロセスの ProcessImage。プロセスが無い、ほかの利用者のもの、パスが絶対パスでない、macOS でないなど、
+/// 読めなければ None。引数の全部を読むので重い（kern.argmax の大きさを確保する）。くり返し比べるなら 1 回だけ読む。
+pub fn process_image(pid : Int32) -> ProcessImage? {
+  let started = c_proc_start_us(pid)
+  guard started >= 0L else { return None }
+  let buf = FixedArray::make(4096, b'\x00')
+  let n = c_proc_exec_path(pid, buf, buf.length())
+  guard n > 0 && buf[0] == b'/' else { return None }
+  let path = @utf8.decode_lossy(Bytes::makei(n, i => buf[i]))
+  Some({ path, started, })
+}
+
+///|
+/// image のプロセスが古い中身で動いているか。起動した後に、起動したパス（symlink ならたどった先）のファイルが
+/// 更新されていれば古い。ファイルを読めなければ None（古くないとは言えない）。
+/// WHY 中身でなく時刻で比べる: scripts/install.sh は rename で入れ替えるので、動いているプロセスは古い中身のまま走り、
+/// パスは新しいファイルを指す。中身の印をプロセスに持たせる形では、印を持たない前の版のプロセスを見分けられない。
+/// install.sh は中身が同じファイルを置き換えないので、時刻が進めば中身も違う。
+/// チャネル（xcel channel の自己診断。image を 1 回だけ読んで 2 秒ごとに比べる）と xcel channels（process_stale）が、
+/// これで比べる。
+pub fn stale_since(image : ProcessImage) -> Bool? {
+  let path = @utf8.encode(image.path + "\u0000")
+  let modified = c_file_mtime_us(path)
+  guard modified >= 0L else { return None }
+  Some(modified > image.started)
+}
+
+///|
+/// pid のプロセスが古い中身で動いているか（process_image を読んで stale_since で比べる）。読めなければ None。
+pub fn process_stale(pid : Int32) -> Bool? {
+  process_image(pid).bind(stale_since)
+}
+
+///|
+extern "C" fn c_proc_start_us(pid : Int32) -> Int64 = "xcel_proc_start_us"
+
+///|
+#borrow(buf)
+extern "C" fn c_proc_exec_path(
+  pid : Int32,
+  buf : FixedArray[Byte],
+  cap : Int32,
+) -> Int32 = "xcel_proc_exec_path"
+
+///|
+#borrow(path)
+extern "C" fn c_file_mtime_us(path : Bytes) -> Int64 = "xcel_file_mtime_us"
+
+///|
 /// 動いている xcel-serve の 1 つ。servers_dir の下の、ポートの名前のファイルに PID を書いて残す。
 /// WHY 残す: XCEL_PORT を変えて 2 つめのサーバーを起動すると、チャネル（xcel channel）は既定のポートしか知らず、
 /// そのブックのコメントが Claude Code に届かなかった。チャネルはこの記録で、動いているサーバー全部につなぐ。

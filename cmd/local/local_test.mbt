@@ -61,3 +61,39 @@ async test "running_servers_in: 生きている PID の記録だけを、ポー�
   assert_eq(@local.running_servers_in(dir + "/none", alive), [])
   @fs.remove(dir, recursive=true)
 }
+
+///|
+async fn sh(script : String) -> String {
+  @process.run("/bin/sh", ["-c", script], stdout=Collect)
+  .stdout_text()
+  .trim()
+  .to_owned()
+}
+
+///|
+async test "process_stale: 起動した後に、起動したパスのファイルが rename で置き換わったプロセスだけを古いとする" {
+  let dir = @fs.tmpdir(prefix="xcel-stale")
+  defer @async.protect_from_cancel(() => @fs.remove(dir, recursive=true))
+  let exe = dir + "/sleeper"
+  // /bin/sleep を写すと、macOS は署名の合わない写しを SIGKILL で止めるので、小さな実行ファイルを作る
+  let src = dir + "/sleeper.c"
+  @fs.write_text(
+    src, "#include <unistd.h>\nint main(void) { sleep(30); return 0; }\n",
+  )
+  sh("cc -o '\{exe}' '\{src}' && cp '\{exe}' '\{exe}.orig'") |> ignore
+  // 子は sh の背景で動かし、PID を控えて、最後にその PID だけを止める
+  let pid = @string.parse_int(sh("'\{exe}' 30 >/dev/null 2>&1 & echo $!"))
+  defer @async.protect_from_cancel(() => sh("kill \{pid}") |> ignore)
+  // 起動の時刻とファイルの更新の時刻の差を、ファイルの時刻の細かさより大きくする
+  @async.sleep(1100)
+  assert_eq(@local.process_stale(pid), Some(false), msg="置き換える前")
+  // install.sh と同じく、別の名前に写してから rename で置き換える
+  sh("cp '\{exe}.orig' '\{exe}.new' && mv -f '\{exe}.new' '\{exe}'") |> ignore
+  assert_eq(@local.process_stale(pid), Some(true), msg="置き換えた後")
+  assert_eq(
+    @local.process_stale(@local.own_pid()),
+    Some(false),
+    msg="このテスト",
+  )
+  assert_eq(@local.process_stale(0), None, msg="プロセスが無い")
+}

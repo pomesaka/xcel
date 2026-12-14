@@ -371,8 +371,15 @@ async fn relay_all(
 ) -> Unit {
   // つないでいるサーバー（ポートから PID）。つなぎが切れたら外し、記録が残っていれば次の見直しでつなぎ直す
   let joined : Map[Int32, Int32] = Map([])
+  // 起動したときの形は変わらないので 1 回だけ読む。古い中身で動いていると知らせたら外す（知らせは 1 回だけ）
+  let mut image = @local.process_image(me)
   @async.with_task_group(async fn(g) {
     while true {
+      if image is Some(i) && @local.stale_since(i) is Some(true) {
+        image = None
+        channel_log("xcel が入れ直され、古い中身で動いている")
+        rpc_write(lock, stale_notice())
+      }
       for s in servers_to_join(@local.running_servers(), joined) {
         joined[s.port] = s.pid
         g.spawn_bg(no_wait=true, async fn() {
@@ -503,8 +510,75 @@ async fn run_channel_command(c : ChannelCommand) -> Unit {
       guard head.code == 200 else {
         raise UsageError("xcel-serve の返事が \{head.code}")
       }
-      println(@utf8.decode_lossy(body.binary()))
+      let channels = @json.parse(@utf8.decode_lossy(body.binary())) catch {
+        _ =>
+          raise UsageError(
+            "xcel-serve の返事をチャネルの一覧として読めない",
+          )
+      }
+      println(
+        channels_report(
+          channels,
+          @local.running_servers(),
+          @local.process_stale,
+        ).stringify(),
+      )
     }
+  }
+}
+
+///|
+/// xcel channels の出力。サーバーが返したチャネルの一覧 channels と、動いているサーバー servers の各々に、古い中身で
+/// 動いているか（stale。@local.process_stale。読めなければ null）を足す。
+/// WHY ここ（CLI）で決める: CLI は打つたびに今入っている版で走る。サーバーとチャネルは、起動した後に入れ直されると
+/// 古い中身のまま動き続け、古い版は自分が古いと言えない（前の版のチャネルは listening:true のままコメントを届けなかった）
+fn channels_report(
+  channels : Json,
+  servers : Array[@local.RunningServer],
+  stale : (Int32) -> Bool?,
+) -> Json raise UsageError {
+  let stale_json = (pid : Int32) => {
+    match stale(pid) {
+      Some(b) => Json::boolean(b)
+      None => Json::null()
+    }
+  }
+  guard channels is Array(list) else {
+    raise UsageError(
+      "xcel-serve の返事をチャネルの一覧として読めない",
+    )
+  }
+  let out = list.map(c => {
+    guard c is Object(o) else { return c }
+    let o = o.copy()
+    o["stale"] = match o.get("pid") {
+      Some(Number(pid, ..)) => stale_json(pid.to_int())
+      _ => Json::null()
+    }
+    Json::object(o)
+  })
+  {
+    "channels": Json::array(out),
+    "servers": Json::array(
+      servers.map(s => {
+        "port": Json::number(s.port.to_double()),
+        "pid": Json::number(s.pid.to_double()),
+        "stale": stale_json(s.pid),
+      }),
+    ),
+  }
+}
+
+///|
+/// チャネルが古い中身で動いていると Claude Code に知らせる 1 件（relay_all が 1 回だけ送る）。
+fn stale_notice() -> Json {
+  {
+    "jsonrpc": "2.0",
+    "method": "notifications/claude/channel",
+    "params": {
+      "content": "xcel が入れ直され、このチャネル（xcel channel）は古い中身で動いている。古いチャネルはコメントを届けないことがある。/mcp で xcel を選んで reconnect する",
+      "meta": { "kind": "stale" },
+    },
   }
 }
 

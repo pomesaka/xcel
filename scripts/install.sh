@@ -11,15 +11,25 @@ moon build --target js --release >/dev/null
 mkdir -p "$share" "$bin"
 # WHY 別の名前に写してから rename: 動いている xcel-serve の実行ファイルを上書きすると、macOS ではそのプロセスが落ちることがある。
 # rename なら、動いているプロセスは古い中身のまま走り続ける。
+# WHY 中身が同じなら置き換えない: xcel channels の stale は、起動の後にファイルが更新されたかで古いチャネルとサーバーを
+# 見分ける（cmd/local の process_stale）。中身の変わらない入れ直し（文書だけの land）で更新すると、全部が古いと出る。
+# 置き換えたら 0、中身が同じで飛ばしたら 1 を返す。if と || の中で呼ぶと set -e が効かないので、写せなければ exit で止める。
 put() {
-  cp "$1" "$2.new"
-  mv -f "$2.new" "$2"
+  if cmp -s "$1" "$2"; then
+    return 1
+  fi
+  cp "$1" "$2.new" || exit 1
+  mv -f "$2.new" "$2" || exit 1
 }
-put _build/native/release/build/cmd/xcel/xcel.exe "$share/xcel"
-put _build/native/release/build/cmd/xcel-serve/xcel-serve.exe "$share/xcel-serve"
-put _build/js/release/build/web/web.js "$share/web.js"
+put _build/native/release/build/cmd/xcel/xcel.exe "$share/xcel" || true
+put _build/native/release/build/cmd/xcel-serve/xcel-serve.exe "$share/xcel-serve" || true
+# xcel-serve は画面の js を起動したときに 1 回だけ読むので、js だけが変わっても動いているサーバーは古い。
+# 本体の更新時刻を進め、process_stale がそのサーバーを古いと見るようにする（動いているプロセスの中身は変わらない）
+if put _build/js/release/build/web/web.js "$share/web.js"; then
+  touch "$share/xcel-serve"
+fi
 # xcel のスキルは、置いたコマンドと同じ版の使い方をここで読む
-put docs/agent-guide.md "$share/agent-guide.md"
+put docs/agent-guide.md "$share/agent-guide.md" || true
 ln -sf "$share/xcel" "$bin/xcel"
 # xcel-serve は画面の js を XCEL_WEB_JS か作業フォルダの _build から読むので、置いた web.js を渡して起動する
 cat >"$bin/xcel-serve.new" <<WRAP
