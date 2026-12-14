@@ -1872,4 +1872,15 @@ test "stale_notice: 古い中身で動いているチャネルの知らせは、
     fail("知らせの形でない")
   }
   assert_true(c.contains("/mcp") && c.contains("reconnect"), msg=c)
+  // 受け方は、同じ版のチャネルが initialize で渡す instructions に載る（知らせと受け方がいつも組で届く）
+  guard p.get("meta") is Some(Object(m)) && m.get("kind") is Some(String(kind)) else {
+    fail("知らせに kind が無い")
+  }
+  let line = channel_instructions
+    .split("\n")
+    .find_first(l => l.contains("kind=\"\{kind}\""))
+  guard line is Some(l) else {
+    fail("instructions に kind=\"\{kind}\" の受け方が無い")
+  }
+  assert_true(l.contains("/mcp") && l.contains("reconnect"), msg=l.to_owned())
 }
