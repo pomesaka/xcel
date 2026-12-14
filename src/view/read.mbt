@@ -29,6 +29,8 @@ pub(all) enum ReadQuery {
   Validations(sheet~ : String?)
   /// sheet を省けば全部のシート
   Find(sheet~ : String?, query~ : FindQuery)
+  /// シートの図（`xcel drawing`）。sheet を省けば図のあるシートの全部
+  Drawing(sheet~ : String?)
   /// 直さないと壊れたままのもの（循環参照、指す先の無い構造化参照）と、提案（options で選んだ規則）
   Check(options~ : CheckOptions)
 }
@@ -69,6 +71,10 @@ pub(all) struct ReadSource {
   warnings : Array[String]
   /// シートの名前から、ハイパーリンクの部品の（範囲, 行き先）（xlsx の Book::hyperlinks）。read の "link"
   hyperlinks : (String) -> Array[(@core.Range, String)]
+  /// シートの名前から、そのシートの図（xlsx の Book::drawing）。図の部品が無ければ None。読めなければ理由を raise する
+  drawing : (String) -> @drawing.SheetDrawing? raise
+  /// どのシートの図も使っていない xl/media の部品（xlsx の Book::unplaced_media）
+  unplaced_media : () -> Array[String] raise
 }
 
 ///|
@@ -82,7 +88,7 @@ pub suberror ReadError {
 /// 形が決まっているので付けない。
 pub fn answer(query : ReadQuery, src : ReadSource) -> Json raise ReadError {
   let body = match query {
-    Sheets => return sheets_json(src.book)
+    Sheets => return sheets_json(src)
     Table(sheet~, header~, range~, key~, xwb=true) =>
       return xwb_table_json(src.book, sheet, header, range, key)
     Read(sheet~, range~, with_empty_formulas~) =>
@@ -94,6 +100,7 @@ pub fn answer(query : ReadQuery, src : ReadSource) -> Json raise ReadError {
     CfRules(sheet~) => cf_rules_json(src, sheet)
     Validations(sheet~) => validations_json(src, sheet)
     Find(sheet~, query~) => find_json(src, sheet, query)
+    Drawing(sheet~) => drawing_json(src, sheet)
     Check(options~) => {
       let o : Map[String, Json] = {
         "circular": circular_json((src.circular)()),
@@ -133,7 +140,7 @@ pub fn read_failed(query : ReadQuery, reply : Json) -> Bool {
 ///|
 /// 問いが、セルの値（計算した値を含む）を読むか。読まない問い（sheets、cf --rules）では、CLI は計算をしない。
 pub fn ReadQuery::reads_values(self : ReadQuery) -> Bool {
-  !(self is (Sheets | CfRules(..)))
+  !(self is (Sheets | CfRules(..) | Drawing(..)))
 }
 
 ///|
@@ -186,6 +193,10 @@ pub fn ReadQuery::to_json(self : ReadQuery) -> Json {
     Validations(sheet~) => {
       put("sheet", sheet)
       "validations"
+    }
+    Drawing(sheet~) => {
+      put("sheet", sheet)
+      "drawing"
     }
     Find(sheet~, query~) => {
       put("sheet", sheet)
@@ -279,6 +290,7 @@ pub fn parse_read_query(j : Json) -> Result[ReadQuery, String] {
         )
       Some("cf_rules") => CfRules(sheet~)
       Some("validations") => Validations(sheet~)
+      Some("drawing") => Drawing(sheet~)
       Some("find") => {
         guard o.get("find") is Some(Object(f)) else {
           raise Failure(
@@ -372,7 +384,8 @@ pub fn ViewError::message(self : ViewError) -> String {
 
 ///|
 /// `xcel sheets` の出力。シートの一覧。
-fn sheets_json(wb : @core.Workbook) -> Json {
+fn sheets_json(src : ReadSource) -> Json {
+  let wb = src.book
   let out : Array[Json] = []
   for i, sheet in wb.sheets() {
     let obj : Map[String, Json] = {
@@ -399,6 +412,7 @@ fn sheets_json(wb : @core.Workbook) -> Json {
         },
       ),
     }
+    obj["drawing"] = drawing_counts_json(src, sheet.name())
     if sheet.freeze() is Some(f) {
       obj["freeze"] = {
         "rows": Json::number(f.rows.to_double()),

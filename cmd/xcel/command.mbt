@@ -19,13 +19,26 @@ enum Command {
   Rules(profile~ : @view.Profile?, markdown~ : Bool)
   /// `xcel new`。sheets の名前の順のシートを持つ空のブックを、まだ無いファイル path に作る（空なら Sheet1 だけ）
   New(path~ : String, sheets~ : Array[String])
+  /// `xcel drawing`。答えは読むコマンドの Drawing と同じ道で作り（Command::query）、out があれば、答えの画像の部品を
+  /// そのフォルダに書き出す（main の extract_media）
+  Drawing(path~ : String, sheet~ : String?, out~ : String?)
+}
+
+///|
+/// 読むコマンドの問い。drawing は、画像の書き出しを除けば読むコマンドと同じ。
+fn Command::query(self : Command) -> (String, @view.ReadQuery, Int32?)? {
+  match self {
+    Query(path~, query~, today~) => Some((path, query, today))
+    Drawing(path~, sheet~, ..) => Some((path, Drawing(sheet~), None))
+    _ => None
+  }
 }
 
 ///|
 /// コマンドが読むブックのパス。
 fn Command::inputs(self : Command) -> Array[String] {
   match self {
-    Query(path~, ..) | Dump(path~) => [path]
+    Query(path~, ..) | Dump(path~) | Drawing(path~, ..) => [path]
     DiffKeyed(a~, b~, ..) | DiffPositional(a~, b~) => [a, b]
     Resave(input~, ..) => [input]
     Rules(..) | New(..) => []
@@ -37,7 +50,7 @@ fn Command::inputs(self : Command) -> Array[String] {
 /// 値を読むコマンドが計算の結果の無い式を計算して埋めるときに使う。
 fn Command::needs_today(self : Command) -> Bool {
   match self {
-    Resave(..) | Rules(..) | New(..) => false
+    Resave(..) | Rules(..) | New(..) | Drawing(..) => false
     Query(query~, today~, ..) => today is None && query.reads_values()
     DiffKeyed(..) | DiffPositional(..) | Dump(..) => true
   }
@@ -137,6 +150,12 @@ let commands : Array[CommandSpec] = [
     name: "validations",
     usage: "xcel validations <book> [--sheet S] [--today yyyy-mm-dd]",
     summary: "入力規則と選択肢",
+    kind: OnFiles,
+  },
+  {
+    name: "drawing",
+    usage: "xcel drawing <book> [--sheet S] [--out <dir>]",
+    summary: "図（図形、つなぎ線、画像、グループ、グラフ）を構造として読む。--out は画像をフォルダに書き出す",
     kind: OnFiles,
   },
   {
@@ -617,6 +636,11 @@ fn parse_local(name : String, rest : Array[String]) -> Command raise UsageError 
         today=flags.get("today").map(parse_today),
       )
     }
+    "drawing" => {
+      let (pos, flags) = parse_flags(rest, ["sheet", "out"])
+      guard pos is [path] else { raise bad() }
+      Drawing(path~, sheet=flags.get("sheet"), out=flags.get("out"))
+    }
     "validations" => {
       let (pos, flags) = parse_flags(rest, ["sheet", "today"])
       guard pos is [path] else { raise bad() }
@@ -922,7 +946,13 @@ fn execute(
     book
   }
   match command {
-    Query(path~, query~, today~) => {
+    Query(..) | Drawing(..) => {
+      // 画像の書き出し（drawing --out）は main がファイルを読み書きしてする
+      let (path, query, today) = match command {
+        Query(path~, query~, today~) => (path, query, today)
+        Drawing(path~, sheet~, ..) => (path, Drawing(sheet~), None)
+        _ => abort("Query か Drawing")
+      }
       let now = today.map(d => d.to_double()).unwrap_or(now)
       let reply = @view.answer(
         query,
@@ -1060,6 +1090,8 @@ fn file_source(
         }
       }
     },
+    drawing: name => book.drawing(name),
+    unplaced_media: () => book.unplaced_media(),
   }
 }
 
@@ -1105,4 +1137,48 @@ fn new_book(names : Array[String]) -> @xlsx.Book raise UsageError {
     }
   }
   book
+}
+
+///|
+/// `xcel drawing --out dir` で書き出す画像の（部品の名前, 書く先のパス）。答え reply の図の media と unplaced_media
+/// （@view.drawing_reply_media）を、重ねずに出てきた順で並べる。書く先の名前は部品の名前の末尾（xl/media/image1.png は image1.png）。
+/// 違う部品の末尾が同じなら、片方を黙って落とさないように断る。
+fn media_targets(
+  reply : Json,
+  dir : String,
+) -> Array[(String, String)] raise UsageError {
+  let names = match @view.drawing_reply_media(reply) {
+    Ok(n) => n
+    Err(m) =>
+      raise UsageError("図の答えから画像の部品を読めない: \{m}")
+  }
+  let dir = if dir.has_suffix("/") && dir.length() > 1 {
+    dir.unsafe_substring(start=0, end=dir.length() - 1)
+  } else {
+    dir
+  }
+  let seen : Map[String, String] = Map([])
+  names.map(n => {
+    let base = match n.rev_split_once("/") {
+      Some((_, b)) => b.to_owned()
+      None => n
+    }
+    if seen.get(base) is Some(other) {
+      raise UsageError(
+        "画像の部品 \{other} と \{n} は名前の末尾が同じ \{base} なので、同じフォルダに書き出せない",
+      )
+    }
+    seen.set(base, n)
+    (n, "\{dir}/\{base}")
+  })
+}
+
+///|
+/// 答え reply に、書き出した画像の `"files": {部品の名前: 書いたパス}` を足す。
+fn with_files(reply : Json, files : Array[(String, String)]) -> Json {
+  guard reply is Object(o) else { return reply }
+  o["files"] = Json::object(
+    Map::from_array(files.map(f => (f.0, Json::string(f.1)))),
+  )
+  Json::object(o)
 }

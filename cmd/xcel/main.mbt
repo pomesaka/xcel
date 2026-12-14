@@ -45,7 +45,7 @@ async fn main {
     Local(command) => command
   }
   // 読むコマンドは、そのブックを開いた xcel-serve があればその今の値で答える（保存していない書き込みも入る）。無ければファイルを読む
-  if command is Query(path~, query~, today~) {
+  if command.query() is Some((path, query, today)) {
     let answered = run_read(path, query, today) catch {
       e => {
         eprintln(error_json(e))
@@ -53,6 +53,16 @@ async fn main {
       }
     }
     if answered is Some((out, code, to_stderr)) {
+      let out = if code == 0 && command is Drawing(out=Some(dir), ..) {
+        extract_media(path, out, dir) catch {
+          e => {
+            eprintln(error_json(e))
+            @env.exit(1)
+          }
+        }
+      } else {
+        out
+      }
       if to_stderr {
         eprintln(out)
       } else {
@@ -81,7 +91,11 @@ async fn main {
       Some(CreateNew(path, bytes)) => create_file(path, bytes)
       None => ()
     }
-    Ok(out)
+    match command {
+      Drawing(path~, out=Some(dir), ..) =>
+        Ok({ ..out, stdout: extract_media(path, out.stdout, dir), })
+      _ => Ok(out)
+    }
   } catch {
     e => Err(e)
   }
@@ -145,4 +159,55 @@ async fn create_file(path : String, bytes : Bytes) -> Unit {
   errdefer @fs.remove(path, allow_missing=true)
   defer f.close()
   f.write(bytes)
+}
+
+///|
+/// `xcel drawing --out dir` の画像の書き出し。答え reply の画像の部品を、ブックのファイル path から読んで dir に書き、
+/// 答えに "files" を足した文字を返す。サーバーが答えたときも、画像はファイルから読む（xcel は xl/media を書き換えない）。
+/// 先に全部の書く先が無いことを確かめ、1 つでもあれば何も書かずに断る。書くのはまだ無いときだけ作る 1 回（create_file）。
+async fn extract_media(path : String, reply : String, dir : String) -> String {
+  let reply = @json.parse(reply) catch {
+    _ => raise UsageError("図の答えが JSON でない")
+  }
+  let files = media_targets(reply, dir)
+  let is_dir = (@fs.kind(dir) catch { _ => Unknown }) is Directory
+  guard is_dir else {
+    raise UsageError(
+      "--out の \{dir} はフォルダでないか、無い。フォルダは作らないので、先に作る",
+    )
+  }
+  let taken = []
+  for f in files {
+    if @fs.exists(f.1) {
+      taken.push(f.1)
+    }
+  }
+  if !taken.is_empty() {
+    raise UsageError(
+      "書き出す先に同じ名前のファイルが既にある（\{taken.join(", ")}）。上書きしないので、別のフォルダを渡すか、消してから書き出す",
+    )
+  }
+  let parts = @xlsx.read_parts(@fs.read_binary(path), files.map(f => f.0))
+  let written = []
+  for i, p in parts {
+    // 確かめた後に同じ名前ができたときなど、途中で止まったら、書けた分を伝える（消さない。書いたのは画像だけ）
+    create_file(files[i].1, p.1) catch {
+      e => {
+        let done = if written.is_empty() {
+          "まだ何も書いていない"
+        } else {
+          "書いたのは \{written.join(", ")}"
+        }
+        let why = match e {
+          UsageError(m) => m
+          e => "\{e}"
+        }
+        raise UsageError(
+          "\{files[i].1} を書けなかった（\{done}）: \{why}",
+        )
+      }
+    }
+    written.push(files[i].1)
+  }
+  with_files(reply, files).stringify()
 }

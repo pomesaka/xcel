@@ -128,3 +128,77 @@ test "POST /api/read: cf は同じ版の同じ問いに前の答えを返し、�
   // 問いが違えば控えを使わない
   assert_false(physical_equal(cf(Some(1)), after))
 }
+
+///|
+test "POST /api/read: drawing は、行の挿入とシートの名前の変更の後の今の番地と名前で答え、足したシートには図が無い" {
+  let rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+  let mark = (tag : String, n : Int32) => {
+    "<xdr:\{tag}><xdr:col>\{n}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>\{n}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:\{tag}>"
+  }
+  let sp = "<xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"2\" name=\"箱\"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr/></xdr:sp>"
+  let mut parts = @testbook.with_part(
+    @testbook.minimal_parts(),
+    "xl/worksheets/sheet1.xml",
+    Some(
+      @testbook.sheet_xml(
+        "<row r=\"1\"><c r=\"A1\"><v>1</v></c></row>",
+        after="<drawing r:id=\"rId1\"/>",
+      ),
+    ),
+  )
+  parts = @testbook.with_part(
+    parts,
+    "xl/worksheets/_rels/sheet1.xml.rels",
+    Some(
+      "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"\{rel}/drawing\" Target=\"../drawings/drawing1.xml\"/></Relationships>",
+    ),
+  )
+  parts = @testbook.with_part(
+    parts,
+    "xl/drawings/drawing1.xml",
+    Some(
+      "<xdr:wsDr xmlns:xdr=\"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing\"><xdr:twoCellAnchor>\{mark("from", 1)}\{mark("to", 3)}\{sp}<xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>",
+    ),
+  )
+  let book = @xlsx.Book::open(@testbook.build(parts)) catch {
+    err => abort("\{err}")
+  }
+  let s = State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024)
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  let ask = (sheet : String) => {
+    let (status, j) = read_reply(
+      s,
+      e,
+      @view.ReadQuery::Drawing(sheet=Some(sheet)).to_json().stringify(),
+    )
+    assert_eq(status, 200, msg=j.stringify())
+    guard j is Object(o) &&
+      o.get("source") is Some(String("server")) &&
+      o.get("sheets") is Some(Array([Object(one)])) &&
+      one.get("objects") is Some(Array(objects)) else {
+      abort(j.stringify())
+    }
+    objects.map(x => {
+      guard x is Object(x) && x.get("anchor") is Some(Object(a)) else {
+        abort("anchor が無い")
+      }
+      (a.get("from"), a.get("to"))
+    })
+  }
+  assert_eq(ask("S"), [(Some("B2"), Some("D4"))])
+  assert_eq(send_rows(s, e, cs, "insert", "{\"sheet\":\"S\",\"at\":0}").0, 200)
+  assert_eq(ask("S"), [(Some("B3"), Some("D5"))])
+  let (status, _, _) = parts_of(
+    handle_sheet(s, e, cs, RenameSheet, "{\"sheet\":\"S\",\"name\":\"T\"}"),
+    e,
+  )
+  assert_eq(status, 200)
+  assert_eq(ask("T"), [(Some("B3"), Some("D5"))])
+  let (status, _, _) = parts_of(
+    handle_sheet(s, e, cs, AddSheet, "{\"name\":\"S\"}"),
+    e,
+  )
+  assert_eq(status, 200)
+  assert_eq(ask("S"), [])
+}

@@ -5,6 +5,7 @@ import {
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
   "pomesaka/xcel/src/core",
+  "pomesaka/xcel/src/drawing",
 }
 
 // Values
@@ -79,6 +80,8 @@ pub let default_col_width : Double
 pub fn diff_keyed(@core.Workbook, @core.Workbook, String, String, header? : HeaderRows) -> Result[KeyedDiff, ViewError]
 
 pub fn diff_positional(@core.Workbook, @core.Workbook) -> PositionalDiff
+
+pub fn drawing_reply_media(@json.Json) -> Result[Array[String], String]
 
 pub fn drawn_wrapped(wrap~ : Bool, number~ : Bool) -> Bool
 
@@ -1119,6 +1122,7 @@ pub(all) enum ReadQuery {
   CfRules(sheet~ : String?)
   Validations(sheet~ : String?)
   Find(sheet~ : String?, query~ : FindQuery)
+  Drawing(sheet~ : String?)
   Check(options~ : CheckOptions)
 }
 pub fn ReadQuery::reads_values(Self) -> Bool
@@ -1136,6 +1140,8 @@ pub(all) struct ReadSource {
   rule_extensions : (String) -> Bool raise
   warnings : Array[String]
   hyperlinks : (String) -> Array[(@core.Range, String)]
+  drawing : (String) -> @drawing.SheetDrawing? raise
+  unplaced_media : () -> Array[String] raise
 }
 
 #derive(Eq, @debug.Debug)

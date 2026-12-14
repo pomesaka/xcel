@@ -1,0 +1,93 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "pomesaka/xcel/src/drawing"
+
+import {
+  "moonbitlang/core/debug",
+  "pomesaka/xcel/src/core",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Anchor {
+  TwoCell(from~ : @core.CellRef, to~ : @core.CellRef)
+  OneCell(from~ : @core.CellRef, to~ : @core.CellRef?)
+  Absolute
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Arrow {
+  NoArrow
+  AtStart
+  AtEnd
+  Both
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Body {
+  Shape(geom~ : String?, text~ : String, fill~ : Paint?, line~ : Paint?, media~ : String?)
+  Connector(geom~ : String?, start~ : End, end~ : End, arrow~ : Arrow, line~ : Paint?)
+  Picture(media~ : String?)
+  Group(children~ : Array[Item])
+  Chart(title~ : String?)
+  Graphic(uri~ : String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Box {
+  x : Int64
+  y : Int64
+  w : Int64
+  h : Int64
+}
+pub fn Box::ends(Self, flip_h~ : Bool, flip_v~ : Bool, rot~ : Int32) -> ((Int64, Int64), (Int64, Int64))
+pub fn Box::in_group(Self, group~ : Self, space~ : Self) -> Self?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Counts {
+  shapes : Int32
+  connectors : Int32
+  pictures : Int32
+  groups : Int32
+  charts : Int32
+  other : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct End {
+  shape : Int32?
+  site : Int32?
+  at : (Int64, Int64)?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Item {
+  id : Int32?
+  name : String
+  descr : String
+  anchor : Anchor?
+  box : Box?
+  rot : Int32
+  body : Body
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Paint {
+  NoPaint
+  Solid(rgb~ : String?, scheme~ : String?)
+  Other(kind~ : String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SheetDrawing {
+  items : Array[Item]
+}
+pub fn SheetDrawing::counts(Self) -> Counts
+pub fn SheetDrawing::media(Self) -> Array[String]
+
+// Type aliases
+
+// Traits

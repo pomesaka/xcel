@@ -44,6 +44,7 @@ test "sheets: 名前、位置、使っている範囲、種類、見え方、固
       "used_range": "A1:J8",
       "kind": "worksheet",
       "visibility": "visible",
+      "drawing": null,
       "freeze": { "rows": 1, "cols": 2 },
     },
     {
@@ -52,6 +53,7 @@ test "sheets: 名前、位置、使っている範囲、種類、見え方、固
       "used_range": null,
       "kind": "chart",
       "visibility": "visible",
+      "drawing": null,
     },
     {
       "name": "一覧",
@@ -59,6 +61,7 @@ test "sheets: 名前、位置、使っている範囲、種類、見え方、固
       "used_range": "A1:A3",
       "kind": "worksheet",
       "visibility": "hidden",
+      "drawing": null,
     },
     {
       "name": "記録",
@@ -66,6 +69,7 @@ test "sheets: 名前、位置、使っている範囲、種類、見え方、固
       "used_range": "A1",
       "kind": "worksheet",
       "visibility": "very_hidden",
+      "drawing": null,
     },
   ])
 }
