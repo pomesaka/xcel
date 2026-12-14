@@ -1828,3 +1828,59 @@ test "read: ハイパーリンクの部品の範囲にあるセルに link を�
     (Some(Json::string("A2")), None),
   ])
 }
+
+///|
+test "channels_report: チャネルとサーバーの一覧に、古い中身で動いているか（stale）を pid ごとに足す" {
+  let channels = @json.parse(
+    "[{\"root\": \"/w\", \"pid\": 11, \"listening\": true}, {\"root\": \"/v\", \"pid\": 12, \"listening\": false}]",
+  )
+  let servers : Array[@local.RunningServer] = [
+    { port: 4848, pid: 21, },
+    { port: 4850, pid: 22, },
+  ]
+  // 11 と 21 は古い、12 は新しい、22 は読めない
+  let stale = (pid : Int32) => {
+    match pid {
+      11 | 21 => Some(true)
+      12 => Some(false)
+      _ => None
+    }
+  }
+  let got = channels_report(channels, servers, stale)
+  assert_eq(
+    got.stringify(),
+    @json.parse(
+      "{\"channels\": [{\"root\": \"/w\", \"pid\": 11, \"listening\": true, \"stale\": true}, {\"root\": \"/v\", \"pid\": 12, \"listening\": false, \"stale\": false}], \"servers\": [{\"port\": 4848, \"pid\": 21, \"stale\": true}, {\"port\": 4850, \"pid\": 22, \"stale\": null}]}",
+    ).stringify(),
+  )
+}
+
+///|
+test "channels_report: サーバーの返事が一覧でなければ断る" {
+  let r = Some(channels_report(@json.parse("{}"), [], _ => None)) catch {
+    _ => None
+  }
+  assert_true(r is None)
+}
+
+///|
+test "stale_notice: 古い中身で動いているチャネルの知らせは、/mcp で reconnect する直し方を持つ" {
+  guard stale_notice() is Object(o) &&
+    o.get("method") is Some(String("notifications/claude/channel")) &&
+    o.get("params") is Some(Object(p)) &&
+    p.get("content") is Some(String(c)) else {
+    fail("知らせの形でない")
+  }
+  assert_true(c.contains("/mcp") && c.contains("reconnect"), msg=c)
+  // 受け方は、同じ版のチャネルが initialize で渡す instructions に載る（知らせと受け方がいつも組で届く）
+  guard p.get("meta") is Some(Object(m)) && m.get("kind") is Some(String(kind)) else {
+    fail("知らせに kind が無い")
+  }
+  let line = channel_instructions
+    .split("\n")
+    .find_first(l => l.contains("kind=\"\{kind}\""))
+  guard line is Some(l) else {
+    fail("instructions に kind=\"\{kind}\" の受け方が無い")
+  }
+  assert_true(l.contains("/mcp") && l.contains("reconnect"), msg=l.to_owned())
+}

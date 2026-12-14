@@ -259,7 +259,8 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
 
 スクリプトが通さないことは、手で確かめる。
 
-- `XCEL_CHANNEL_FORCE`を外すと、`xcel channels`の`listening`が`false`
+- `XCEL_CHANNEL_FORCE`を外すと、`xcel channels`の`channels`の`listening`が`false`
+- 入れたものの古さ（`xcel channels`の`stale`、チャネルの`kind: stale`の知らせ）: 本物の ~/.local と ~/.cache/xcel を避けるため、リポジトリの直下で`mise exec -- env HOME=<作業フォルダ>/home sh scripts/install.sh`を打ち、入れた`<作業フォルダ>/home/.local/bin/xcel-serve`と`xcel`を同じ`HOME`と空いた`XCEL_PORT`で起動する（トークンと`~/.cache/xcel/servers`の記録が作業フォルダの下に分かれる）。入れた本体は`<作業フォルダ>/home/.local/share/xcel/`の下の`xcel`、`xcel-serve`、`web.js`。中身の違う版は、本体に 1 バイト足したものを`.new`に書いて rename で置けば作れる（MoonBit の Mach-O は末尾に足しても起動する）。中身を変えない install.sh では`stale`は`false`のまま、xcel を置き換えるとチャネルが`true`で知らせが 1 件、web.js を置き換えるとサーバーが`true`
 - `xcel comments <book>`、`xcel reply <book> c1 本文`、`xcel resolve <book> c1`が通り、別のブックを渡すと断る
 - チャネルを kill した直後に送ると、`xcel channels`が空で、返事は`sessions: 0`と`unsent: true`（サーバーは落ちない）。サーバーを起動し直すと、チャネルは 2 秒ほどでつなぎ直す
 - 壊れた`<book>.xlsx.xcel.json`（`{"version":2}`）では、サーバーは起動を断り、ファイルを書き換えない

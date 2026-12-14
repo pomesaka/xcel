@@ -21,6 +21,10 @@ pub fn pid_alive(Int32) -> Bool
 
 pub fn port() -> Int32
 
+pub fn process_image(Int32) -> ProcessImage?
+
+pub fn process_stale(Int32) -> Bool?
+
 pub async fn read_token() -> String?
 
 pub async fn register_server(String, Int32) -> String
@@ -33,11 +37,19 @@ pub async fn running_servers_in(String, (Int32) -> Bool) -> Array[RunningServer]
 
 pub fn servers_dir() -> String?
 
+pub fn stale_since(ProcessImage) -> Bool?
+
 pub fn token_path() -> String?
 
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct ProcessImage {
+  path : String
+  started : Int64
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) struct RunningServer {
   port : Int32

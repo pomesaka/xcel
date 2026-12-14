@@ -532,7 +532,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 | `xcel comments <book>` | コメントの一覧。`{"book": 絶対パス, "comments": [...]}` |
 | `xcel reply <book> <コメントの id> <本文> [--changed <範囲>[,<範囲>…]]` | コメントに Claude の返事を書く。`{"comment": {...}}`を返す。返事の前に変えたセルがあれば`--changed`に範囲を渡す。`--`で始まる本文は、フラグの後に`--`を置いてから書く（`… --changed A1 -- --x の件`） |
 | `xcel resolve <book> <コメントの id> [--reopen]` | 解決済みにする。`--reopen`で未解決に戻す |
-| `xcel channels` | サーバーにつながっているチャネル（`root`、`pid`、`listening`） |
+| `xcel channels` | `{"channels": [...], "servers": [...]}`。`channels`はサーバーにつながっているチャネル（`root`、`pid`、`listening`、`stale`）、`servers`は動いている`xcel-serve`（`port`、`pid`、`stale`）。`stale`は、起動した後に xcel が入れ直され、古い中身で動いているか（`true`、`false`、読めなければ`null`）。例は`{"channels": [{"root": "/w/proj", "pid": 4211, "listening": true, "stale": false}], "servers": [{"port": 4848, "pid": 4102, "stale": true}]}`。一覧は配列でなく、この 2 つの鍵を持つオブジェクト。直し方は下の「届かないときに見ること」 |
 | `xcel channel [--root フォルダ]` | Claude Code のチャネルとして動く。`.mcp.json`から起動され、人は打たない |
 
 コメントは`{"id": "c1", "sheet", "range": "B3:C5", "thread": [{"by": "human"|"claude", "at": "2026-12-05T21:03:00+09:00", "text", "changed"?}], "resolved", "unsent", "waiting"}`。`changed`は Claude の返事だけが持つ、変えた範囲の並び`[{"sheet", "range"}]`で、無ければ鍵ごと無い。`unsent`は、人が送ったときに届け先のセッションが無かった印（返事を書くと外れる）。`waiting`は、最後が人の文で、届いていて、未解決のとき。人が解決済みのコメントに書き足すと、未解決に戻る。
@@ -598,14 +598,16 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 
 3. 別の端末で`xcel-serve <フォルダ>/<book>.xlsx`を起動し、出た URL をブラウザで開く
 4. そのフォルダで`claude --dangerously-load-development-channels server:xcel`を起動する。フォルダの信頼、`.mcp.json`のサーバーの承認、開発用のチャネルの警告の順に確認が出るので、全部承認する。`--channels server:xcel`は、許可のリストに無いので使えない
-5. Claude Code の`/mcp`で`xcel`がつながっていることを見る。`xcel channels`に、`listening: true`の行が 1 つ出る
+5. Claude Code の`/mcp`で`xcel`がつながっていることを見る。`xcel channels`の`channels`に、`listening: true`の行が 1 つ出る
 6. 画面でセルを選んでコメントを書き、「送る」を押す。セッションに`<channel source="xcel" kind="comment" …>`が届き、Claude が`xcel reply`で返事を書く。Bash の許可を聞かれたら承認する
 7. 画面のコメントに返事が出て、Claude が`xcel resolve`を打てば解決になる
 
 届かないときに見ること:
 
-- `xcel channels`が空: `xcel channels`を打つ`XCEL_PORT`が、そのブックのサーバーか（チャネルは 2 秒ごとに動いているサーバーを見直してつなぐ）、`/mcp`で`xcel`が失敗していないか
+- `xcel channels`の`channels`が空: `xcel channels`を打つ`XCEL_PORT`が、そのブックのサーバーか（チャネルは 2 秒ごとに動いているサーバーを見直してつなぐ）、`/mcp`で`xcel`が失敗していないか
 - `listening`が`false`: 旗を付けずに起動した。旗のあるセッションの子でないと判定したときは、`.mcp.json`の`env`に`XCEL_CHANNEL_FORCE: "1"`を入れる
+- `stale`が`true`のチャネル: 起動した後に xcel が入れ直され、チャネルは古い中身で動いている。`listening`が`true`でも、コメントを届けないことがある。そのセッションの Claude Code で`/mcp`を開き、`xcel`を選んで reconnect する。この版より後に起動したチャネルは、古くなるとセッションに`<channel source="xcel" kind="stale">`を 1 回送るので、受けた Claude は利用者に reconnect を頼む
+- `stale`が`true`のサーバー: 起動した後に xcel が入れ直され、サーバーと画面は古い中身で動いている（入れ直した後に画面が白くなるのも、これで起きる）。画面で保存していない変更があれば先に保存（⌘S か`xcel save`）してから、そのサーバーを止めて`xcel-serve <book.xlsx>`で起動し直し、画面を開き直す。保存していない変更は、起動し直すと消える
 - `listening`が`true`で届かない: 起動のときに、チャネルを登録しなかった知らせが出ていないかを見る。Claude Code の v2 の MCP クライアントは、版 2026-07-28 で接続したサーバーをチャネルとして登録しない。`xcel channel`はその版を返さないが、疑うときは`MCP_SDK_GENERATION=v1`か`MCP_PROTOCOL_NEGOTIATION=legacy`を付けて起動し直して比べる
 
 公式の文書に無く、実物で確かめていないこと:
