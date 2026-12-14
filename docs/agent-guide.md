@@ -16,7 +16,7 @@
 - 日付の表示の形式が付いたセルは、`value`（シリアル値）に加えて`date`（`yyyy-mm-dd`、時刻があれば`yyyy-mm-ddThh:mm:ss`）を出す
 - `text`は、表示の形式を当てた文字。Excel の画面に出る文字と同じになることを目指す
 - 式（`formula`、`dump`の式の欄）は Excel の画面に近い綴りで出す。ファイルの式に付く`_xlfn.` `_xlws.` `_xlpm.`の接頭辞を、大文字と小文字を問わず外す（文字列の定数`"…"`、引用したシート名`'…'`、構造化参照`[…]`の中は外さない）。`_xlfn.ANCHORARRAY(x)`は、x が参照なら Excel の画面と同じ`x#`で、`_xlfn.SINGLE(x)`は、x が参照か 1 つの関数の呼び出しなら`@x`で出す（ほかは接頭辞だけを外した`ANCHORARRAY(x)`と`SINGLE(x)`）。`LAMBDA`の省ける引数の宣言`_xlop.y`は、Excel の画面と同じ`[y]`で出す。構造化参照（Excel の表の名前と列の名前で指す`Sales[列]`）は、画面の`@`の綴り（`Sales[@列]`、`[@列]`）でも打てるが、ファイルの綴り（`Sales[[#This Row],[列]]`）で持って出す。知らない表と列は`#REF!`になる。`resave`はファイルの式を元の文字のまま書く。`set`で打った式は、空白を詰め、実装した関数の名前を大文字にした綴りで持つので、読み直すと打った文字と違うことがある（`=sum( a1 )`は`SUM(A1)`で出る）。実装していない関数の名前は、打った綴りかファイルの綴りのまま持つ
-- 読むコマンド（`sheets`、`read`、`table`、`cf`、`validations`、`find`、`check`）は、そのブックを開いている`xcel-serve`があれば、サーバーの今の値（人とエージェントが書いて保存していない値も入る）で答える。無ければファイルを読む。サーバーの見つけ方は「書く」と同じで、`XCEL_PORT`のサーバーが開いているブックの絶対パスと、渡した`<book>`の絶対パスを比べる。トークンが無い、つながらない、別のブックか`--demo`を開いているときは、断らずにファイルを読む。サーバーが見つかった後に通信が切れたときと、サーバーが断ったとき（シートが無いなど）は、ファイルを読まずに終了コード 1 と標準エラーの`{"error"}`。返事が object のコマンドは、どちらで読んだかを`"source"`（`"server"`か`"file"`）に出す。`sheets`（配列）と`table --as xwb`（xwb の要素）には出ない。`diff`と`dump`はいつもファイルを読む
+- 読むコマンド（`sheets`、`read`、`table`、`cf`、`validations`、`find`、`check`、`drawing`）は、そのブックを開いている`xcel-serve`があれば、サーバーの今の値（人とエージェントが書いて保存していない値も入る）で答える。無ければファイルを読む。サーバーの見つけ方は「書く」と同じで、`XCEL_PORT`のサーバーが開いているブックの絶対パスと、渡した`<book>`の絶対パスを比べる。トークンが無い、つながらない、別のブックか`--demo`を開いているときは、断らずにファイルを読む。サーバーが見つかった後に通信が切れたときと、サーバーが断ったとき（シートが無いなど）は、ファイルを読まずに終了コード 1 と標準エラーの`{"error"}`。返事が object のコマンドは、どちらで読んだかを`"source"`（`"server"`か`"file"`）に出す。`sheets`（配列）と`table --as xwb`（xwb の要素）には出ない。`diff`と`dump`はいつもファイルを読む
 - 式を評価するコマンド（`cf`、`validations`）は、上の読む先の値で評価する。ファイルを読むときは、計算の結果が保存されていない式と、Excel が揮発性とする関数（`TODAY`、`NOW`、`OFFSET`、`INDIRECT`、`RAND`など）を使う式とその下流を、先に xcel で計算する。条件付き書式と入力規則の式の`TODAY()`と`NOW()`は`--today yyyy-mm-dd`で固定でき（`NOW()`はその日の0時）、省くと手元の時刻帯の今日と今の時刻。サーバーで読むときは、サーバーを起動した日（`XCEL_TODAY`で決まる）で評価し、`--today`がその日と違えば断る。`NOW()`は、`XCEL_TODAY`を付けたサーバーではその日の 0 時、付けないサーバーでは起動した時刻で、`--today`と同じ日でもファイルで読んだ値（0 時）と違いうる
 - 値を読むコマンド（`read`、`table`、`diff`、`dump`）は、上の読む先の値を読む。ファイルを読むときは、ほかの道具で書いたファイルで、式のセルに計算の結果が保存されていなければ、xcel で計算した値で埋める。Excel が揮発性とする関数（`TODAY`、`NOW`、`OFFSET`、`INDIRECT`、`RAND`など）を使う式とその下流は、Excel と同じく、保存された値があっても計算し直す（`TODAY()`と`NOW()`は手元の今日と今の時刻）。ほかの保存された値は xcel の計算で上書きしない。`read`は、xcel が計算して値を変えたセルに`"computed": true`を付ける。ファイルでは、埋めたセルと計算し直して値の変わったセル。サーバーでは、開いてから xcel が計算して値の変わったセル（書き込みの下流も）で、行の挿入と削除、移動、並べ替えの後もセルについていく。定数を書いたセルには付かない。行の削除と移動を元に戻したセルは、計算し直さないので印が戻らない。xcel の計算は Excel に合わせているので、ほかの表計算で作ったブックでは、埋めた値が元の道具の値と違いうる
 
@@ -24,13 +24,14 @@
 
 | コマンド | 返すもの |
 |---|---|
-| `xcel sheets <book>` | シートの一覧の配列。`name`、`index`（0 から）、`used_range`（値か書式を持つセルを含む最小の範囲。無ければ`null`）、`kind`（`worksheet` `chart` `dialog` `macro`。知らない種類は関係の種類の名前）、`visibility`（`visible` `hidden` `very_hidden`）、固定があれば`freeze`（`{"rows": 1, "cols": 2}`）。`worksheet`でないシートはセルを読まず、空のシートとして返す |
+| `xcel sheets <book>` | シートの一覧の配列。`name`、`index`（0 から）、`used_range`（値か書式を持つセルを含む最小の範囲。無ければ`null`）、`kind`（`worksheet` `chart` `dialog` `macro`。知らない種類は関係の種類の名前）、`visibility`（`visible` `hidden` `very_hidden`）、固定があれば`freeze`（`{"rows": 1, "cols": 2}`）、`drawing`（図の種類ごとの数`{"shapes", "connectors", "pictures", "groups", "charts", "other"}`。グループの子も数える。図が無ければ`null`、図の部品が読めなければ`{"error": 理由}`）。`used_range`が`null`でも`drawing`があれば、図だけのシートで、中身は`xcel drawing`で読む。`worksheet`でないシートはセルを読まず、空のシートとして返す |
 | `xcel read <book> [--sheet S] [--range A1:Z99] [--with-empty-formulas]` | `{"sheet": 名前, "cells": [...], "merged": ["A6:C6", ...]}`。`cells`は値か式を持つセルを行の順に並べ、書式だけのセルは出さない。式の結果が空の文字列のセルも、既定では出さない（補助の列の式が中身を埋もれさせるため）。`--with-empty-formulas`で出す。各セルは`ref`、`value`、`type`（`number` `text` `bool` `error`、式だけで値が無ければ`empty`で`value`は`null`）、`text`（表示の形式が読めなければ General で出し、理由を`text_error`に入れる）、日付なら`date`、式があれば`formula`（先頭の`=`は付けない。共有の式も各セルの式に展開する）。Google スプレッドシートの書き出しが Excel に無い関数の式を包んだ`IFERROR(__xludf.DUMMYFUNCTION("元の式"),値)`のセルは、`google`に`{"formula": 元の式}`（`=`を付けない）を、配列の結果の左上でないセル（元の式が`"COMPUTED_VALUE"`）は`{"array_part": true}`を持つ。包みの式は計算し、値は書き出した値になる（`DUMMYFUNCTION`は Excel と同じく`#NAME?`を返す）。配列数式は、範囲の左上のセルが`formula`と`array`（範囲）を持つ。範囲へこぼれた式は、持ち主のセルが`formula`と`spill`（こぼした範囲）を持ち、範囲のほかのセルは値だけを持つ。xcel の保存は、範囲が 2 つ以上のセルか `#SPILL!` のこぼれる式に Excel の動的配列の印（`cm`）を付けるので、開き直してもこぼれる式のまま。結果が 1 つのセルのこぼれる式は、開き直すと普通の式になる。エラー値の`value`は`#N/A`などの文字。`merged`は範囲に掛かる結合。隠れた行と列のセルも`cells`に入る。`hidden_rows`と`hidden_cols`は範囲に掛かる隠れた行と列を続く範囲ごとの名前で並べ（`["5:9", "12"]`、`["B:D", "F"]`）、`filter`はシートのオートフィルター（下の「オートフィルター」の形。無ければ`null`）。`notes`は範囲に掛かる xlsx のメモ（Excel の「メモ」と「コメント」）を行の順に並べる（`{"ref", "kind": "memo"|"thread", "entries": [{"author", "at"?, "text"}]}`。thread の先頭が最初の書き込みで、後ろが返信、`at`は書いた日時）。メモは読むだけで、xcel からは書けない。xcel のコメント（`xcel comments`）とは別のもの。`link`は、xlsx のハイパーリンクの部品（Excel の「リンクの挿入」）が掛かるセルの行き先で、外の URL か相対パス（`notes/x.md`）、ブックの中なら`#Sheet2!A1`、両方なら`URL#場所`。値の文字の URL と HYPERLINK の式の行き先は付けない（値と式を読めば分かる）。ハイパーリンクは読むだけで、xcel からは書けない |
 | `xcel find <book> <文字> [--sheet S] [--formulas] [--case] [--whole]` | 文字を含むセル。`{"hits": [{"sheet", "at", "row", "col", "text", "input"}], "truncated"}`（`row`と`col`は 0 から）。`--sheet`を省けば全部のシートを、シートの順、シートの中は行の順に探す。既定は表示の文字（`text`）で探し、`--formulas`は数式バーの文字（`input`。式は`=`から、数は元の数、日付は`yyyy/mm/dd`。文字の先頭の`'`は探さない）で探す。大文字と小文字は ASCII の英字だけを同じに見て、`--case`で区別する。`--whole`はセル全体の一致。ワイルドカード（`*` `?`）は使わず、打った文字のまま探す。こぼれる式がこぼした先のセルは、`--formulas`では空。65,536 件で切り、`truncated`が`true`になる |
 | `xcel table <book> [--sheet S] [--header-rows N\|N:M] [--range …] [--key 見出し]` | シートを見出し付きの表として読む。下の「表の読み方」を見る |
 | `xcel table <book> … --as xwb` | 同じ表を、xwb のボードに貼る表の要素で出す。下の「xwb のボードに貼る」を見る |
 | `xcel cf <book> [--sheet S] [--range …] [--header-row N] [--rule P] [--today yyyy-mm-dd]` | 条件付き書式を評価した塗り。下の「条件付き書式の塗り」を見る |
 | `xcel cf <book> --rules [--sheet S]` | 条件付き書式の規則そのもの。`{"sheet", "x14", "rules": [...]}`。各規則は`priority`、`ranges`、`type`（`expression` `cell_is` `duplicate_values` `unique_values` `other`）と種類ごとの式、`stop_if_true`、`dxf`（ブックの書式の番号）と`format`（その中身）。`other`は`xlsx_type`（`dataBar`など）を持つ。`x14`はシートの拡張に規則があるか。書く形は下の「入力規則と条件付き書式の規則を変える」にある |
+| `xcel drawing <book> [--sheet S] [--out <dir>]` | 図（図形、つなぎ線、画像、グループ、グラフ）を構造として読む。下の「図を読む」を見る |
 | `xcel validations <book> [--sheet S] [--today yyyy-mm-dd]` | 入力規則。`{"sheet", "rules": [...]}`。各規則は`index`（0 から。書くときに規則を指す番号）、`ranges`、`type`（`any` `list` `whole` `decimal` `date` `time` `text_length` `custom`）、`allow_blank`、`show_dropdown`、`error_style`（`stop` `warning` `information`）、`show_prompt`、`show_error`、あれば`prompt`と`error`（`title`、`text`）。`list`は`source`（書かれた式）と`choices`（選択肢の値。別のシートの範囲や名前は展開する。空のセルは入れない）。比べる種類は`operator`と`formulas`。`custom`は`formula`。選択肢を展開できなければ`choices`の代わりに`choices_error`（理由） |
 
 画面の ⌘矢印（値の端へ動く）は、`GET /api/edge?name=S&at=B3&dir=up|down|left|right`で行き先を読む。返事は`{"at": "B10"}`。決まりは Excel の Ctrl+矢印と同じで、B3 と隣が両方とも値か式のあるセルなら値の続く最後へ、そうでなければ次に値のあるセルへ、無ければシートの端（1048576 行か XFD 列）へ動く。保存していない書き込みも見る。隠れた行と列は飛ばし、結合は左上の値を結合の全部のセルの値とみなす。`at`か`dir`を読めなければ 400。CLI に同じコマンドは無い
@@ -43,6 +44,24 @@
 - 開けるのはブックのフォルダの下だけ。`..`、絶対パス、`.`で始まる名前（隠しファイル）、フォルダの外を指す symlink は断る。ブックが下のフォルダにあると、上のフォルダの資料は開けない。人に開かせたい資料は、ブックと同じフォルダかその下に置き、そこからの相対パスを書く
 - `/files/`はトークンを求める。画面が`GET /api/book`の返事で受け取る cookie で送るので、URL にトークンは入らない
 - 開いた`.md`と`.html`の中のリンクと画像は、`/files/`からは開けない（sandbox の文書からの要求には cookie が付かない）。資料どうしを行き来させたいときは、ブックのセルにそれぞれのリンクを置く
+
+### 図を読む
+
+`drawing`は、シートの図（Excel の「図形」「画像」「グラフ」。xlsx の描画の部品）を、箱と線の構造として読む。描画（画像にすること）はしない。返すのは`{"sheets": [{"sheet", "objects": [...]}], "unplaced_media": [...], "source"}`。`--sheet`を省くと図のあるシートだけを並べ、`--sheet`で図の無いシートを指すと`objects`は空。
+
+- 座標は、どれもシートの左上からの EMU（914400 で 1 インチ、1 cm は 360000）。`box`と線の端の`at`は同じ座標なので、見比べて重なりと位置関係を決められる
+- 各図は`id`（部品の中の番号。線の結び先がこれを指す）、`name`、`descr`（代替の文字）、`kind`、`box`（`{"x", "y", "w", "h"}`。回す前の箱）、`rot`（`box`の中心の周りの時計回りの角度。度で、回していなければ`0`）。`box`は、位置が書いていない図と、xcel が子の位置を決めないグループ（位置の無いグループ、回したか反転したグループ）の子では`null`。根の図は`anchor`（`{"kind": "two_cell"|"one_cell"|"absolute", "from", "to"}`）を持ち、`from`と`to`は図の左上と右下のセル。`one_cell`の`to`は部品に書いてあるときだけ、`absolute`はどちらも`null`。列の幅から推した番地は出さない。グループの子は`anchor`を持たない
+- `kind`ごとの欄:
+  - `shape`（四角、角丸、矢印の図形など）: `geom`（形の名前。`rect`、`roundRect`など。自由な形は`null`）、`text`（図形の中の文字。段落と改行は`\n`）、`fill`と`line`（`{"type": "solid", "rgb": "4472C4", "scheme": "accent1"}`、`{"type": "none"}`、`{"type": "other", "kind": "gradFill"}`、指定が無ければ`null`。テーマの色は`rgb`に解くが、明るさを変えた色は`rgb`が`null`。テーマの塗りの型の 2 番より後を使う図形は`{"type": "other", "kind": "fillRef 3"}`）、`media`（塗りが画像なら画像の部品の名前）
+  - `connector`（つなぎ線）: `start`と`end`が`{"shape": 結んだ図の id, "site": 結び目の番号, "at": [x, y]}`、`arrow`（`none`、`start`、`end`、`both`。矢じりがどちらの端に付くか）、`geom`、`line`。Excel のつなぎ線の機能で図形に結んだ端だけが`shape`を持つ。結んでいない端は`shape`が`null`なので、`at`がどの図の`box`の上か辺の近くにあるかで、つながる先を自分で決める
+  - `picture`: `media`（`xl/media/image1.png`のような画像の部品の名前。外の URL を指す画像は`null`）
+  - `group`: `children`（同じ形の図の並び。子の`box`はシートの座標に直してある）
+  - `chart`: `title`（グラフの題。題のセルを指すなら、ファイルに控えた値。無ければ`null`）
+  - `graphic`: グラフでないもの（SmartArt など）。`uri`だけ
+- `unplaced_media`は、どの図も使っていない画像の部品（Excel の「セル内に配置」した画像、ヘッダーの画像など）。どのセルの画像かは読まない。決めるには全部のシートの図を読むので、ほかのシートの図の部品が読めなければ`null`にして、理由を`unplaced_media_error`に入れる（頼んだシートの答えは返す）
+- `--out <dir>`を付けると、図の画像と`unplaced_media`を、部品の名前の末尾（`image1.png`）でフォルダに書き出し、答えに`"files": {部品の名前: 書いたパス}`を足す（パスは`--out`に渡した形のまま。相対で渡せば、打ったフォルダからの相対）。フォルダは作らない。同じ名前のファイルが 1 つでもあれば何も書かずに断る（上書きしない）。サーバーが開いているブックでも、画像はファイルから読む
+- サーバーが開いているときは、保存していない行と列の挿入と削除、シートの名前の変更を当てた今の番地と名前で答える。`box`は部品に書いてある値のままで、行の挿入では動かない。サーバーで足したシートに図は無い
+- グラフのシート（`kind`が`chart`のシート）の図は読まない
 
 ### 表の読み方
 

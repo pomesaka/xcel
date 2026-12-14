@@ -478,6 +478,62 @@ jq -r '.console[]' <スクラッチ>/out-<版>/result.json | rg -v willReadFrequ
 kill <起動したときに控えた PID>
 ```
 
+## 図（xcel drawing と sheets の drawing）を CLI とサーバーで確かめる
+
+`xcel drawing`、`xcel sheets`の`drawing`、図の部品の読み方（`src/xlsx/drawing_read.mbt`、`src/drawing`、`src/view/drawing.mbt`）を変えたときに使う。画面は通さない。ブックは`make_book.py`が作る作り物で、期待値は`expected.ts`に XML から手で計算して書いてある。
+
+コマンドはリポジトリの直下で、1 つずつ打つ。値は作業のフォルダ（`XCEL_VERIFY_DIR`、既定`~/.claude/tmp/xcel-drawing-verify`）の決まった名前のファイル（`port`、`version`、`work/srv.pid`）で渡すので、シェルの変数を持ち越さなくてよい。xcel と xcel-serve は`HOME`を作業のフォルダの`home/`にして動かすので、実際の`~/.cache/xcel`のトークンとサーバーの記録に触れない。
+
+### 起動
+
+```sh
+.claude/skills/verify/drawing/prepare.sh          # 作業コピーを写して release でビルドし、work/ にブックを作り、空きポートを選ぶ。「prepared …」
+bun .claude/skills/verify/drawing/file_flow.ts    # サーバーを起動する前に流す（ファイルを読む答え）。最後の行が ALL PASS
+.claude/skills/verify/drawing/start.sh            # work/noalt.xlsx の複製 srv.xlsx を開く。「started pid=… port=…」が出れば使える
+```
+
+- `work/drawing.xlsx`: シート Draw（四角と文字とテーマの塗り、図形を結んだ矢印のつなぎ線、結んでいない反転した線、90 度回したつなぎ線、0.5 倍のグループの中に 10000 倍のグループ、回したグループ、`mc:AlternateContent`、画像、画像で塗った図形、グラフ、テーマの塗りの型 3 番）、Empty（図の部品なし）、Pics（Draw と同じ image1.png の画像）、Blank（図の無い空の部品）。どの図も使わない`xl/media/image3.png`を持つ
+- `work/noalt.xlsx`は`mc:AlternateContent`の図を抜いた同じブック。行と列の挿入と削除は、`mc:AlternateContent`の中の図があると「a drawing in mc:AlternateContent cannot be moved」で断り、高さ 0 の図（つなぎ線 D3→F3）の行の上への挿入は「a drawing of zero size cannot be moved by this edit」で断る（どちらも保存の決まり）。アンカーの動きはこのブックで確かめる
+- `work/broken.xlsx`は Draw の図の部品の XML を途中で切ったもの
+- 右下のアンカー（`to`）は、挿入の境に接していれば動かない。`S1→U5`の画像は 5 行目の前に足しても`to`が`U5`のまま
+
+### 状態の確認
+
+```sh
+.claude/skills/verify/drawing/status.sh
+```
+
+`OK pid=… port=… snap_version=…`が出れば操作してよい。PID が動いていない、ポートの持ち主が違う、`GET /api/book`が 200 でないときは`NG: …`。
+
+### 操作
+
+```sh
+bun .claude/skills/verify/drawing/server_flow.ts          # サーバー越しの drawing と sheets、CLI の insert-rows、HTTP の列の挿入とシートの名前の変更と追加の後の答え、--out
+.claude/skills/verify/drawing/stop.sh
+.claude/skills/verify/drawing/start.sh
+bun .claude/skills/verify/drawing/break_flow.ts           # 挿入の undo、図の行の削除、別のフォルダからの絶対パス、保存して止めた後のファイルの答え。最後にサーバーを止める
+.claude/skills/verify/drawing/start.sh broken.xlsx
+bun .claude/skills/verify/drawing/broken_server_flow.ts   # 図の部品が読めないブックを開いたサーバー
+.claude/skills/verify/drawing/stop.sh
+```
+
+- どの流れも`PASS`と`FAIL`を 1 行ずつ出し、最後の行が`ALL PASS`か`<n> FAILED`。`FAIL`の行には`got`と`want`が JSON で付く
+- `server_flow.ts`と`break_flow.ts`はサーバーの状態を変えるので、流し直すときは`stop.sh`と`start.sh`から
+- 期待値の`drawObjects(rowAt, rows, colAt, cols)`は、0 から数えた行`rowAt`の前に`rows`行、列`colAt`の前に`cols`列を足した後のアンカーを返す
+
+### 証拠
+
+- 流れの出力（PASS と FAIL の行、断りの`stderr`）を報告に貼る。書き出した画像は`$XCEL_VERIFY_DIR/work/out1`、`out3`、`srv-out`にあり、流れが元の部品（`work/orig-image*.png`）と`cmp`で比べる
+- サーバーのログは`$XCEL_VERIFY_DIR/work/serve.log`（1 行目にトークンが出るので写さない）。確かめた版は`$XCEL_VERIFY_DIR/version`
+
+### 片付け
+
+```sh
+.claude/skills/verify/drawing/stop.sh
+```
+
+`work/srv.pid`の PID だけを止める。ブック、書き出した画像、ログは`$XCEL_VERIFY_DIR`に残る。
+
 ## 外部の参照
 
 `[1]Sheet1!A1` のような外部のブックの参照（`xl/externalLinks/` の控えの値で読む）を変えたときに使う。

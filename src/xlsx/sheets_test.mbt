@@ -613,3 +613,49 @@ test "3D 参照の端をもう一方の端の向こうへ並べ替えて保存�
     msg=wb,
   )
 }
+
+///|
+test "drawing: シートの名前を変えた後は今の名前で図を読み、足したシートと並べ替えの後も取り違えない" {
+  let anchor = "<xdr:twoCellAnchor><xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>2</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>2</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"2\" name=\"a\"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr/></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>"
+  let parts = drawing_parts(anchor)
+  // (名前, 編集, 図を読むシートの名前, 図があるか)
+  let cases : Array[(String, Array[@core.SheetEdit], String, Bool)] = [
+    (
+      "名前を変えた後の今の名前",
+      [Rename(from="S", to="T")],
+      "T",
+      true,
+    ),
+    (
+      "名前を変えた後の前の名前",
+      [Rename(from="S", to="T")],
+      "S",
+      false,
+    ),
+    (
+      "前の名前で足したシート",
+      [Rename(from="S", to="T"), Add(name="S")],
+      "S",
+      false,
+    ),
+    (
+      "足して先頭へ並べ替えた後の元のシート",
+      [Add(name="N"), Move(name="N", from=1, to=0)],
+      "S",
+      true,
+    ),
+    (
+      "足して先頭へ並べ替えた後の足したシート",
+      [Add(name="N"), Move(name="N", from=1, to=0)],
+      "N",
+      false,
+    ),
+  ]
+  for c in cases {
+    let book = open_parts(parts)
+    for e in c.1 {
+      sheet_edit(book, e)
+    }
+    assert_eq(book.drawing(c.2) is Some(_), c.3, msg=c.0)
+  }
+}

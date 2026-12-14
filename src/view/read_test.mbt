@@ -18,6 +18,8 @@ fn plain_source(
     rule_extensions: _ => false,
     warnings: [],
     hyperlinks: _ => [],
+    drawing: _ => None,
+    unplaced_media: () => [],
   }
 }
 
@@ -61,6 +63,8 @@ test "ReadQuery の JSON は往復で同じ問いに戻る" {
     Cf(sheet=Some("S"), range=r, header_row=Some(0), rule=Some(3)),
     CfRules(sheet=Some("S")),
     Validations(sheet=None),
+    Drawing(sheet=None),
+    Drawing(sheet=Some("S")),
     Find(sheet=None, query={ ..find, look_in: Values, match_case: false, }),
     Find(sheet=Some("S"), query=find),
     Check(options=@view.CheckOptions::default()),
@@ -98,6 +102,10 @@ test "parse_read_query は知らない command、型の違う欄、読めない�
     ("command が無い", { "sheet": "S" }),
     ("知らない command", { "command": "bogus" }),
     ("sheet が文字でない", { "command": "read", "sheet": 1 }),
+    (
+      "drawing の sheet が文字でない",
+      { "command": "drawing", "sheet": 1 },
+    ),
     ("範囲が読めない", { "command": "read", "range": "A1:" }),
     ("真偽値でない", { "command": "read", "with_empty_formulas": "yes" }),
     ("rule が整数でない", { "command": "cf", "rule": 1.5 }),
@@ -142,6 +150,8 @@ test "source は object の答えに付き、sheets と table --as xwb には付
     (Check(options=@view.CheckOptions::default()), File, Some("file")),
     (table(false), Server, Some("server")),
     (table(true), Server, None),
+    (Drawing(sheet=None), Server, Some("server")),
+    (Drawing(sheet=None), File, Some("file")),
     (Sheets, Server, None),
   ]
   for c in cases {

@@ -189,7 +189,10 @@ fn rels_name(part : String) -> String {
 priv struct Rel {
   id : String
   kind : String
+  /// 部品の名前。external なら Target の値のまま（URL など）
   target : String
+  /// TargetMode="External"（パッケージの外を指す）
+  external : Bool
 }
 
 ///|
@@ -215,6 +218,7 @@ fn[P : PartSource] read_rels(
     out.push({
       id,
       kind,
+      external,
       target: if external {
         target
       } else {

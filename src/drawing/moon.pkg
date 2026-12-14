@@ -1,0 +1,8 @@
+import {
+  "pomesaka/xcel/src/core",
+  "moonbitlang/core/math",
+}
+
+import {
+  "moonbitlang/core/random",
+} for "test"

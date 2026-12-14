@@ -4,10 +4,13 @@ package "pomesaka/xcel/src/xlsx"
 import {
   "moonbitlang/core/debug",
   "pomesaka/xcel/src/core",
+  "pomesaka/xcel/src/drawing",
 }
 
 // Values
 pub fn blank_book() -> Bytes
+
+pub fn read_parts(BytesView, Array[String]) -> Array[(String, Bytes)] raise XlsxError
 
 // Errors
 pub(all) suberror XlsxError {
@@ -26,6 +29,7 @@ pub fn Book::check_line_edit(Self, String, @core.LineEdit) -> Unit raise XlsxErr
 pub fn Book::check_move(Self, @core.RangeMove) -> Unit raise XlsxError
 pub fn Book::check_sheet_edit(Self, @core.SheetEdit) -> Unit raise XlsxError
 pub fn Book::check_sort(Self, @core.RowOrder) -> Unit raise XlsxError
+pub fn Book::drawing(Self, String) -> @drawing.SheetDrawing? raise XlsxError
 pub fn Book::dxfs_read(Self) -> Int32
 pub fn Book::has_styles(Self) -> Bool
 pub fn Book::hyperlinks(Self, String) -> Array[Hyperlink] raise XlsxError
@@ -34,6 +38,7 @@ pub fn Book::open(BytesView) -> Self raise XlsxError
 pub fn Book::rule_extensions(Self, String) -> Bool raise XlsxError
 pub fn Book::save(Self, full_calc_on_load? : Bool) -> Bytes raise XlsxError
 pub fn Book::shared_formula(Self, Int32, @core.CellRef) -> SharedFormula?
+pub fn Book::unplaced_media(Self) -> Array[String] raise XlsxError
 pub fn Book::warnings(Self) -> Array[String]
 
 #derive(Eq, @debug.Debug)

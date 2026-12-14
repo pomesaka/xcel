@@ -65,5 +65,17 @@ fn State::read_source(self : State, written~ : Bool) -> @view.ReadSource {
     rule_extensions,
     warnings,
     hyperlinks: name => opened_links(self.opened, name),
+    drawing: name => {
+      match self.opened {
+        File(book~, ..) => book.drawing(name)
+        Built(_) => None
+      }
+    },
+    unplaced_media: () => {
+      match self.opened {
+        File(book~, ..) => book.unplaced_media()
+        Built(_) => []
+      }
+    },
   }
 }

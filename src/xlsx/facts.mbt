@@ -26,11 +26,13 @@ priv struct Facts {
   replayed : Map[String, ReplayedSheet]
   /// 開いたときのシートの名前ごとに、シートの外の部品（グラフ、ピボットのキャッシュ、表）がそのシートを指すときの断る理由
   outside : Map[String, XlsxError?]
+  /// 描画の部品ごとの、読んだ図（drawing_read.mbt。アンカーは開いたときの番地）
+  drawings : Map[String, Array[ReadAnchor]]
 }
 
 ///|
 fn Facts::new() -> Facts {
-  { parts: Map([]), outside: Map([]), replayed: Map([]), }
+  { parts: Map([]), outside: Map([]), replayed: Map([]), drawings: Map([]), }
 }
 
 ///|

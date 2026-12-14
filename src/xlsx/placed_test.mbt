@@ -339,6 +339,73 @@ test "スレッドのコメントの ref も動かし、消えたセルのもの
 }
 
 ///|
+test "drawing: 行と列の編集の後、図のアンカーは今の番地で、box は部品の xfrm のまま" {
+  let xdr = "xmlns:xdr=\"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\""
+  let mark = (tag : String, col : Int32, row : Int32) => {
+    "<xdr:\{tag}><xdr:col>\{col}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>\{row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:\{tag}>"
+  }
+  let shape = "<xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"2\" name=\"a\"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"1\" y=\"2\"/><a:ext cx=\"3\" cy=\"4\"/></a:xfrm></xdr:spPr></xdr:sp>"
+  let drawing = "<xdr:wsDr \{xdr}>" +
+    "<xdr:twoCellAnchor>\{mark("from", 4, 1)}\{mark("to", 6, 4)}\{shape}<xdr:clientData/></xdr:twoCellAnchor>" +
+    "<xdr:oneCellAnchor>\{mark("from", 0, 6)}<xdr:ext cx=\"1\" cy=\"1\"/>\{shape}<xdr:clientData/></xdr:oneCellAnchor>" +
+    "<xdr:absoluteAnchor><xdr:pos x=\"0\" y=\"0\"/><xdr:ext cx=\"1\" cy=\"1\"/>\{shape}<xdr:clientData/></xdr:absoluteAnchor>" +
+    "</xdr:wsDr>"
+  let cell = (a : String) => @core.CellRef::parse(a).unwrap()
+  // (名前, 編集, 3 つの図のアンカー)
+  let cases : Array[(String, Array[@core.LineEdit], Array[@drawing.Anchor])] = [
+    (
+      "編集なし",
+      [],
+      [
+        TwoCell(from=cell("E2"), to=cell("G5")),
+        OneCell(from=cell("A7"), to=None),
+        Absolute,
+      ],
+    ),
+    (
+      "図の上への行の挿入",
+      [rows_insert(0, 2)],
+      [
+        TwoCell(from=cell("E4"), to=cell("G7")),
+        OneCell(from=cell("A9"), to=None),
+        Absolute,
+      ],
+    ),
+    (
+      "図の中への行の挿入は、両端が動く図だけを伸ばす",
+      [rows_insert(2, 1)],
+      [
+        TwoCell(from=cell("E2"), to=cell("G6")),
+        OneCell(from=cell("A8"), to=None),
+        Absolute,
+      ],
+    ),
+    (
+      "列の挿入",
+      [Insert(axis=Cols, at=0, count=1, across=Whole)],
+      [
+        TwoCell(from=cell("F2"), to=cell("H5")),
+        OneCell(from=cell("B7"), to=None),
+        Absolute,
+      ],
+    ),
+  ]
+  for c in cases {
+    let book = @xlsx.Book::open(@testbook.build(placed_parts(drawing~)))
+    let calc = @calc.Calc::new(book.workbook, today=0)
+    for e in c.1 {
+      book.check_line_edit("S", e)
+      calc.edit_lines("S", e).unwrap() |> ignore
+    }
+    let items = book.drawing("S").unwrap().items
+    assert_eq(items.map(i => i.anchor.unwrap()), c.2, msg=c.0)
+    for i in items {
+      assert_eq(i.box, Some({ x: 1L, y: 2L, w: 3L, h: 4L, }), msg=c.0)
+    }
+  }
+}
+
+///|
 test "図の editAs と種類ごとに、動き方を変える" {
   let xdr = "xmlns:xdr=\"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing\""
   let mark = (tag : String, col : Int32, row : Int32) => {
@@ -515,6 +582,12 @@ test "乱数の行と列の編集を、確かめて当てて保存すると、�
     assert_eq(
       model_view(reopened.workbook),
       model_view(book.workbook),
+      msg="seed=\{seed} \{done.join(" ")}",
+    )
+    // 読む図のアンカー（記録した編集を当てた今の番地）は、保存した部品のアンカーと同じ
+    assert_eq(
+      book.drawing("S"),
+      reopened.drawing("S"),
       msg="seed=\{seed} \{done.join(" ")}",
     )
     // メモは、comment の ref、VML の行と列、スレッドのコメントの ref が同じセルを指す（消えたら 3 つとも消える）
