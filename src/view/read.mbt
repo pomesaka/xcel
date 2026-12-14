@@ -30,7 +30,8 @@ pub(all) enum ReadQuery {
   /// sheet を省けば全部のシート
   Find(sheet~ : String?, query~ : FindQuery)
   /// シートの図（`xcel drawing`）。sheet を省けば図のあるシートの全部
-  Drawing(sheet~ : String?)
+  /// graph が真なら、構成図として読んだ形（`--as graph`。@drawing.SheetDrawing::graph）
+  Drawing(sheet~ : String?, graph~ : Bool)
   /// 直さないと壊れたままのもの（循環参照、指す先の無い構造化参照）と、提案（options で選んだ規則）
   Check(options~ : CheckOptions)
 }
@@ -100,7 +101,7 @@ pub fn answer(query : ReadQuery, src : ReadSource) -> Json raise ReadError {
     CfRules(sheet~) => cf_rules_json(src, sheet)
     Validations(sheet~) => validations_json(src, sheet)
     Find(sheet~, query~) => find_json(src, sheet, query)
-    Drawing(sheet~) => drawing_json(src, sheet)
+    Drawing(sheet~, graph~) => drawing_json(src, sheet, graph)
     Check(options~) => {
       let o : Map[String, Json] = {
         "circular": circular_json((src.circular)()),
@@ -194,8 +195,9 @@ pub fn ReadQuery::to_json(self : ReadQuery) -> Json {
       put("sheet", sheet)
       "validations"
     }
-    Drawing(sheet~) => {
+    Drawing(sheet~, graph~) => {
       put("sheet", sheet)
+      o["graph"] = Json::boolean(graph)
       "drawing"
     }
     Find(sheet~, query~) => {
@@ -290,7 +292,7 @@ pub fn parse_read_query(j : Json) -> Result[ReadQuery, String] {
         )
       Some("cf_rules") => CfRules(sheet~)
       Some("validations") => Validations(sheet~)
-      Some("drawing") => Drawing(sheet~)
+      Some("drawing") => Drawing(sheet~, graph=flag("graph").or_fail())
       Some("find") => {
         guard o.get("find") is Some(Object(f)) else {
           raise Failure(

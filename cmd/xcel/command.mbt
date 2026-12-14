@@ -21,7 +21,7 @@ enum Command {
   New(path~ : String, sheets~ : Array[String])
   /// `xcel drawing`。答えは読むコマンドの Drawing と同じ道で作り（Command::query）、out があれば、答えの画像の部品を
   /// そのフォルダに書き出す（main の extract_media）
-  Drawing(path~ : String, sheet~ : String?, out~ : String?)
+  Drawing(path~ : String, sheet~ : String?, graph~ : Bool, out~ : String?)
 }
 
 ///|
@@ -29,7 +29,8 @@ enum Command {
 fn Command::query(self : Command) -> (String, @view.ReadQuery, Int32?)? {
   match self {
     Query(path~, query~, today~) => Some((path, query, today))
-    Drawing(path~, sheet~, ..) => Some((path, Drawing(sheet~), None))
+    Drawing(path~, sheet~, graph~, ..) =>
+      Some((path, Drawing(sheet~, graph~), None))
     _ => None
   }
 }
@@ -154,7 +155,7 @@ let commands : Array[CommandSpec] = [
   },
   {
     name: "drawing",
-    usage: "xcel drawing <book> [--sheet S] [--out <dir>]",
+    usage: "xcel drawing <book> [--sheet S] [--as graph] [--out <dir>]",
     summary: "図（図形、つなぎ線、画像、グループ、グラフ）を構造として読む。--out は画像をフォルダに書き出す",
     kind: OnFiles,
   },
@@ -637,9 +638,14 @@ fn parse_local(name : String, rest : Array[String]) -> Command raise UsageError 
       )
     }
     "drawing" => {
-      let (pos, flags) = parse_flags(rest, ["sheet", "out"])
+      let (pos, flags) = parse_flags(rest, ["sheet", "out", "as"])
       guard pos is [path] else { raise bad() }
-      Drawing(path~, sheet=flags.get("sheet"), out=flags.get("out"))
+      let graph = match flags.get("as") {
+        None => false
+        Some("graph") => true
+        Some(other) => raise UsageError("bad --as \{other}: only graph")
+      }
+      Drawing(path~, sheet=flags.get("sheet"), graph~, out=flags.get("out"))
     }
     "validations" => {
       let (pos, flags) = parse_flags(rest, ["sheet", "today"])
@@ -950,7 +956,8 @@ fn execute(
       // 画像の書き出し（drawing --out）は main がファイルを読み書きしてする
       let (path, query, today) = match command {
         Query(path~, query~, today~) => (path, query, today)
-        Drawing(path~, sheet~, ..) => (path, Drawing(sheet~), None)
+        Drawing(path~, sheet~, graph~, ..) =>
+          (path, Drawing(sheet~, graph~), None)
         _ => abort("Query か Drawing")
       }
       let now = today.map(d => d.to_double()).unwrap_or(now)
@@ -1181,4 +1188,25 @@ fn with_files(reply : Json, files : Array[(String, String)]) -> Json {
     Map::from_array(files.map(f => (f.0, Json::string(f.1)))),
   )
   Json::object(o)
+}
+
+///|
+/// `--as graph` をサーバーに聞いた答えが、構成図の形（シートが nodes を持つ）かを確かめる。graph の欄を知らない古い
+/// xcel-serve は、断らずに既定の形（objects）で答えるので、その答えを構成図として出さずに断る。
+fn check_graph_reply(reply : String) -> Unit raise UsageError {
+  let parsed : Json? = Some(@json.parse(reply)) catch { _ => None }
+  let ok = match parsed {
+    Some(Object(r)) =>
+      match r.get("sheets") {
+        Some(Array(sheets)) =>
+          sheets.all(s => s is Object(s) && s.get("nodes") is Some(Array(_)))
+        _ => false
+      }
+    _ => false
+  }
+  guard ok else {
+    raise UsageError(
+      "ブックを開いている xcel-serve が --as graph を知らない古い版で、構成図の形で答えなかった。xcel-serve を起動し直す",
+    )
+  }
 }

@@ -88,7 +88,7 @@ test "drawing: 種類ごとの図を、決めた形の JSON にする" {
     name => if name == "S" { Some(sample_drawing()) } else { None },
     media=["xl/media/image9.png"],
   )
-  let got = @view.answer(Drawing(sheet=None), src)
+  let got = @view.answer(Drawing(sheet=None, graph=false), src)
   let want : Json = {
     "sheets": [
       {
@@ -201,9 +201,9 @@ test "drawing: --sheet の有無、図の無いシート、空の部品、無い
     }
   }
   // 省くと図のあるシートだけ（空の部品の T と、部品の無い U は出ない）
-  assert_eq(sheets_of(Drawing(sheet=None)), [("S", 5)])
-  assert_eq(sheets_of(Drawing(sheet=Some("T"))), [("T", 0)])
-  assert_eq(sheets_of(Drawing(sheet=Some("U"))), [("U", 0)])
+  assert_eq(sheets_of(Drawing(sheet=None, graph=false)), [("S", 5)])
+  assert_eq(sheets_of(Drawing(sheet=Some("T"), graph=false)), [("T", 0)])
+  assert_eq(sheets_of(Drawing(sheet=Some("U"), graph=false)), [("U", 0)])
   let refused = (q : @view.ReadQuery, src : @view.ReadSource) => {
     try {
       @view.answer(q, src) |> ignore
@@ -212,15 +212,18 @@ test "drawing: --sheet の有無、図の無いシート、空の部品、無い
       @view.ReadError(m) => Some(m)
     }
   }
-  assert_true(refused(Drawing(sheet=Some("無い")), src) is Some(_))
+  assert_true(
+    refused(Drawing(sheet=Some("無い"), graph=false), src) is Some(_),
+  )
   let broken = drawing_source(_ => fail("壊れた部品"))
-  guard refused(Drawing(sheet=None), broken) is Some(m) else {
+  guard refused(Drawing(sheet=None, graph=false), broken) is Some(m) else {
     fail("断らない")
   }
   assert_true(m.contains("壊れた部品"), msg=m)
   // 使われない画像が決められなくても、頼まれたシートの答えは返し、決められなかった理由を添える
   let bad_media = { ..src, unplaced_media: () => fail("壊れた zip"), }
-  guard @view.answer(Drawing(sheet=Some("S")), bad_media) is Object(o) else {
+  guard @view.answer(Drawing(sheet=Some("S"), graph=false), bad_media)
+    is Object(o) else {
     fail("object でない")
   }
   assert_eq(o.get("unplaced_media"), Some(Json::null()))
@@ -272,7 +275,9 @@ test "drawing_reply_media: 答えの図とグループの子と使われない�
     media=["xl/media/image9.png", "xl/media/image1.png"],
   )
   assert_eq(
-    @view.drawing_reply_media(@view.answer(Drawing(sheet=None), src)),
+    @view.drawing_reply_media(
+      @view.answer(Drawing(sheet=None, graph=false), src),
+    ),
     Ok(["xl/media/image1.png", "xl/media/image9.png"]),
   )
   let bad : Array[(String, Json)] = [
@@ -300,5 +305,176 @@ test "drawing_reply_media: 答えの図とグループの子と使われない�
   assert_eq(
     @view.drawing_reply_media({ "sheets": [], "unplaced_media": null }),
     Ok([]),
+  )
+}
+
+///|
+test "drawing --as graph: シートごとに nodes、edges、junctions。距離は pt で小数 1 桁、座標は EMU、id の無い図は null" {
+  let pt = 12700L
+  let line = (
+    id : Int32?,
+    from : (Int64, Int64),
+    to : (Int64, Int64),
+    arrow : @drawing.Arrow,
+  ) => {
+    (
+      {
+        id,
+        name: "l",
+        descr: "",
+        anchor: None,
+        box: None,
+        rot: 0,
+        body: Connector(
+          geom=None,
+          start={ shape: None, site: None, at: Some(from), },
+          end={ shape: None, site: None, at: Some(to), },
+          arrow~,
+          line=None,
+        ),
+      } : @drawing.Item)
+  }
+  let pic : @drawing.Item = {
+    id: Some(2),
+    name: "図 2",
+    descr: "",
+    anchor: None,
+    box: Some({ x: 0L, y: 0L, w: 40L * pt, h: 40L * pt, }),
+    rot: 5400000,
+    body: Picture(media=Some("xl/media/image1.png")),
+  }
+  let label : @drawing.Item = {
+    id: Some(3),
+    name: "t",
+    descr: "",
+    anchor: None,
+    box: Some({ x: 0L, y: 41L * pt + pt / 2L, w: 40L * pt, h: 10L * pt, }),
+    rot: 0,
+    body: Shape(geom=None, text="Web", fill=None, line=None, media=None),
+  }
+  let d : @drawing.SheetDrawing = {
+    items: [
+      pic,
+      label,
+      line(Some(10), (40L * pt, 20L * pt), (100L * pt, 20L * pt), NoArrow),
+      // 0.05 pt ずれた継ぎ目。四捨五入で 0.1
+      line(None, (100L * pt + 635L, 20L * pt), (100L * pt, 200L * pt), AtEnd),
+      line(Some(12), (100L * pt, 200L * pt), (200L * pt, 200L * pt), NoArrow),
+      line(Some(13), (100L * pt, 200L * pt), (0L, 200L * pt), NoArrow),
+    ],
+  }
+  let src = drawing_source(name => if name == "S" { Some(d) } else { None })
+  let got = @view.answer(Drawing(sheet=Some("S"), graph=true), src)
+  guard got is Object(o) && o.get("sheets") is Some(Array([Object(s)])) else {
+    fail("形が違う: \{got.stringify()}")
+  }
+  assert_eq(s.get("sheet"), Some(Json::string("S")))
+  assert_eq(
+    s.get("nodes"),
+    Some(
+      Json::array([
+        {
+          "id": 2,
+          "kind": "picture",
+          "name": "図 2",
+          "descr": "",
+          "media": "xl/media/image1.png",
+          "box": { "x": 0, "y": 0, "w": 508000, "h": 508000 },
+          "rot": 90,
+          "parents": [],
+          "labels": [
+            {
+              "id": 3,
+              "text": "Web",
+              "distance": 1.5,
+              "side": "below",
+              "same_group": false,
+            },
+          ],
+        },
+        {
+          "id": 3,
+          "kind": "shape",
+          "name": "t",
+          "text": "Web",
+          "descr": "",
+          "geom": null,
+          "fill": null,
+          "line": null,
+          "media": null,
+          "box": { "x": 0, "y": 527050, "w": 508000, "h": 127000 },
+          "rot": 0,
+          "parents": [],
+        },
+      ]),
+    ),
+  )
+  assert_eq(
+    s.get("edges"),
+    Some(
+      Json::array([
+        {
+          "segments": [10, null],
+          "from": {
+            "at": [508000, 254000],
+            "glued": null,
+            "candidates": [
+              { "id": 2, "distance": 0, "inside": true },
+              { "id": 3, "distance": 21.5, "inside": false },
+            ],
+          },
+          "to": {
+            "at": [1270000, 2540000],
+            "glued": null,
+            "candidates": [],
+            "junction": 0,
+          },
+          "arrow": "end",
+          "inner_arrows": 0,
+          "gaps": [0.1],
+        },
+        {
+          "segments": [12],
+          "from": {
+            "at": [1270000, 2540000],
+            "glued": null,
+            "candidates": [],
+            "junction": 0,
+          },
+          "to": { "at": [2540000, 2540000], "glued": null, "candidates": [] },
+          "arrow": "none",
+          "inner_arrows": 0,
+          "gaps": [],
+        },
+        {
+          "segments": [13],
+          "from": {
+            "at": [1270000, 2540000],
+            "glued": null,
+            "candidates": [],
+            "junction": 0,
+          },
+          "to": { "at": [0, 2540000], "glued": null, "candidates": [] },
+          "arrow": "none",
+          "inner_arrows": 0,
+          "gaps": [],
+        },
+      ]),
+    ),
+  )
+  assert_eq(
+    s.get("junctions"),
+    Some(
+      Json::array([{ "at": [1270000, 2540000], "segments": [null, 12, 13] }]),
+    ),
+  )
+  // --out の画像の一覧は、nodes の media も読む
+  assert_eq(@view.drawing_reply_media(got), Ok(["xl/media/image1.png"]))
+  assert_true(
+    @view.drawing_reply_media({
+      "sheets": [{ "sheet": "S", "nodes": {} }],
+      "unplaced_media": [],
+    })
+    is Err(_),
   )
 }

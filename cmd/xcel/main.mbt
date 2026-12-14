@@ -53,6 +53,14 @@ async fn main {
       }
     }
     if answered is Some((out, code, to_stderr)) {
+      if code == 0 && command is Drawing(graph=true, ..) {
+        check_graph_reply(out) catch {
+          e => {
+            eprintln(error_json(e))
+            @env.exit(1)
+          }
+        }
+      }
       let out = if code == 0 && command is Drawing(out=Some(dir), ..) {
         extract_media(path, out, dir) catch {
           e => {

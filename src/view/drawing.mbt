@@ -4,7 +4,22 @@
 
 ///|
 /// `xcel drawing` の出力。sheet を省けば、図のあるシートだけを並べる。
-fn drawing_json(src : ReadSource, sheet : String?) -> Json raise ReadError {
+/// graph が真なら、図を構成図として読んだ形（graph_json）で並べる。
+fn drawing_json(
+  src : ReadSource,
+  sheet : String?,
+  graph : Bool,
+) -> Json raise ReadError {
+  let one = (name : String, d : @drawing.SheetDrawing) => {
+    if graph {
+      graph_json(name, d.graph())
+    } else {
+      {
+        "sheet": Json::string(name),
+        "objects": Json::array(d.items.map(item_json)),
+      }
+    }
+  }
   let names = match sheet {
     Some(_) => [sheet_named(src.book, sheet).name()]
     None => src.book.sheets().map(s => s.name())
@@ -20,12 +35,8 @@ fn drawing_json(src : ReadSource, sheet : String?) -> Json raise ReadError {
     match d {
       // --sheet を省いたときは、図の無い部品（Excel が図を全部消した後に残す空の部品）のシートを出さない
       Some(d) if sheet is Some(_) || !d.items.is_empty() =>
-        sheets.push({
-          "sheet": Json::string(name),
-          "objects": Json::array(d.items.map(item_json)),
-        })
-      _ if sheet is Some(_) =>
-        sheets.push({ "sheet": Json::string(name), "objects": Json::array([]) })
+        sheets.push(one(name, d))
+      _ if sheet is Some(_) => sheets.push(one(name, { items: [], }))
       _ => ()
     }
   }
@@ -79,8 +90,14 @@ pub fn drawing_reply_media(reply : Json) -> Result[Array[String], String] {
     return Err("sheets の無い答え")
   }
   for s in sheets {
-    guard s is Object(s) && s.get("objects") is Some(Array(objects)) else {
-      return Err("objects の無いシート")
+    // 部品の形（objects。グループの子は children）か、構成図の形（nodes。グループの子も平らに並ぶ）
+    let objects = match s {
+      Object(s) =>
+        match (s.get("objects"), s.get("nodes")) {
+          (Some(Array(o)), None) | (None, Some(Array(o))) => o
+          _ => return Err("objects か nodes の無いシート")
+        }
+      _ => return Err("シートが object でない")
     }
     match walk(objects, add) {
       Ok(_) => ()
@@ -128,10 +145,7 @@ fn drawing_counts_json(src : ReadSource, sheet : String) -> Json {
 ///|
 fn item_json(item : @drawing.Item) -> Json {
   let o : Map[String, Json] = {
-    "id": match item.id {
-      Some(n) => Json::number(n.to_double())
-      None => Json::null()
-    },
+    "id": opt_int(item.id),
     "name": Json::string(item.name),
     "descr": Json::string(item.descr),
   }
@@ -253,5 +267,103 @@ fn paint_json(p : @drawing.Paint?) -> Json {
       }
     Some(Other(kind~)) =>
       { "type": Json::string("other"), "kind": Json::string(kind) }
+  }
+}
+
+///|
+/// 距離（EMU）を pt の数にする。小数 1 桁。
+fn pt(v : Int64) -> Json {
+  Json::number(
+    (v.to_double() / @drawing.EMU_PER_PT.to_double() * 10.0).round() / 10.0,
+  )
+}
+
+///|
+fn opt_int(v : Int32?) -> Json {
+  match v {
+    Some(n) => Json::number(n.to_double())
+    None => Json::null()
+  }
+}
+
+///|
+fn point_json(p : (Int64, Int64)?) -> Json {
+  match p {
+    Some((x, y)) => Json::array([emu(x), emu(y)])
+    None => Json::null()
+  }
+}
+
+///|
+/// `xcel drawing --as graph` の 1 つのシート。形は docs/agent-guide.md の「図を構成図として読む」にある。
+fn graph_json(name : String, g : @drawing.Graph) -> Json {
+  // 図の欄は「図を読む」の形（item_json）のまま。グループの子は nodes に平らに並ぶので children は出さない
+  let node = (n : @drawing.Node) => {
+    guard item_json(n.item) is Object(o) else { abort("item_json は object") }
+    o.remove("children")
+    o["parents"] = Json::array(n.parents.map(opt_int))
+    if n.labels is Some(labels) {
+      o["labels"] = Json::array(
+        labels.map(l => {
+          "id": Json::number(l.id.to_double()),
+          "text": Json::string(l.text),
+          "distance": pt(l.distance),
+          "side": Json::string(
+            match l.side {
+              Below => "below"
+              Above => "above"
+              Left => "left"
+              Right => "right"
+              Over => "over"
+            },
+          ),
+          "same_group": Json::boolean(l.same_group),
+        }),
+      )
+    }
+    Json::object(o)
+  }
+  let path_end = (e : @drawing.PathEnd) => {
+    let o : Map[String, Json] = {
+      "at": point_json(e.at),
+      "glued": opt_int(e.glued),
+      "candidates": Json::array(
+        e.candidates.map(c => {
+          "id": Json::number(c.id.to_double()),
+          "distance": pt(c.distance),
+          "inside": Json::boolean(c.inside),
+        }),
+      ),
+    }
+    if e.junction is Some(j) {
+      o["junction"] = Json::number(j.to_double())
+    }
+    Json::object(o)
+  }
+  {
+    "sheet": Json::string(name),
+    "nodes": Json::array(g.nodes.map(node)),
+    "edges": Json::array(
+      g.edges.map(e => {
+        "segments": Json::array(e.segments.map(opt_int)),
+        "from": path_end(e.from),
+        "to": path_end(e.to),
+        "arrow": Json::string(
+          match e.arrow {
+            NoHead => "none"
+            AtTo => "end"
+            BothEnds => "both"
+          },
+        ),
+        "inner_arrows": Json::number(e.inner_arrows.to_double()),
+        "gaps": Json::array(e.gaps.map(pt)),
+      }),
+    ),
+    "junctions": Json::array(
+      g.junctions.map(j => {
+        "at": point_json(Some(j.at)),
+        "segments": Json::array(j.segments.map(opt_int)),
+      }),
+    ),
   }
 }

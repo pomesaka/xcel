@@ -7,6 +7,13 @@ import {
 }
 
 // Values
+pub const CANDIDATE_LIMIT : Int32 = 3
+
+pub const CANDIDATE_RADIUS : Int64 = 304800
+
+pub const EMU_PER_PT : Int64 = 12700
+
+pub const JOIN_TOLERANCE : Int64 = 12700
 
 // Errors
 
@@ -43,8 +50,16 @@ pub(all) struct Box {
   w : Int64
   h : Int64
 }
+pub fn Box::bounds(Self, rot~ : Int32) -> Self
 pub fn Box::ends(Self, flip_h~ : Bool, flip_v~ : Bool, rot~ : Int32) -> ((Int64, Int64), (Int64, Int64))
 pub fn Box::in_group(Self, group~ : Self, space~ : Self) -> Self?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Candidate {
+  id : Int32
+  distance : Int64
+  inside : Bool
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Counts {
@@ -57,10 +72,27 @@ pub(all) struct Counts {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct Edge {
+  segments : Array[Int32?]
+  from : PathEnd
+  to : PathEnd
+  arrow : PathArrow
+  inner_arrows : Int32
+  gaps : Array[Int64]
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct End {
   shape : Int32?
   site : Int32?
   at : (Int64, Int64)?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Graph {
+  nodes : Array[Node]
+  edges : Array[Edge]
+  junctions : Array[Junction]
 }
 
 #derive(Eq, @debug.Debug)
@@ -75,6 +107,28 @@ pub(all) struct Item {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct Junction {
+  at : (Int64, Int64)
+  segments : Array[Int32?]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Label {
+  id : Int32
+  text : String
+  distance : Int64
+  side : Side
+  same_group : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Node {
+  item : Item
+  parents : Array[Int32?]
+  labels : Array[Label]?
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Paint {
   NoPaint
   Solid(rgb~ : String?, scheme~ : String?)
@@ -82,11 +136,36 @@ pub(all) enum Paint {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum PathArrow {
+  NoHead
+  AtTo
+  BothEnds
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PathEnd {
+  at : (Int64, Int64)?
+  glued : Int32?
+  candidates : Array[Candidate]
+  junction : Int32?
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct SheetDrawing {
   items : Array[Item]
 }
 pub fn SheetDrawing::counts(Self) -> Counts
+pub fn SheetDrawing::graph(Self) -> Graph
 pub fn SheetDrawing::media(Self) -> Array[String]
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Side {
+  Below
+  Above
+  Left
+  Right
+  Over
+}
 
 // Type aliases
 
