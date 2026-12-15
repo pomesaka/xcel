@@ -389,6 +389,7 @@ test "drawing --as graph: シートごとに nodes、edges、junctions。距離�
               "distance": 1.5,
               "side": "below",
               "same_group": false,
+              "marker": false,
             },
           ],
         },
@@ -419,8 +420,8 @@ test "drawing --as graph: シートごとに nodes、edges、junctions。距離�
             "at": [508000, 254000],
             "glued": null,
             "candidates": [
-              { "id": 2, "distance": 0, "inside": true },
-              { "id": 3, "distance": 21.5, "inside": false },
+              { "id": 2, "distance": 0, "inside": true, "marker": false },
+              { "id": 3, "distance": 21.5, "inside": false, "marker": false },
             ],
           },
           "to": {

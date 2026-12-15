@@ -57,6 +57,8 @@ pub(all) struct Label {
   side : Side
   /// 図と同じグループ（すぐ外のグループが同じ）に入っているか
   same_group : Bool
+  /// 手順の番号らしい図か（is_marker）
+  marker : Bool
 }
 
 ///|
@@ -117,6 +119,8 @@ pub(all) struct Candidate {
   distance : Int64
   /// 点が箱の中（辺の上を含む）か
   inside : Bool
+  /// 手順の番号らしい図か（is_marker）
+  marker : Bool
 }
 
 ///|
@@ -265,11 +269,41 @@ fn text_of(body : Body) -> String {
 }
 
 ///|
-/// 候補と見出しに使う図（平らな並びの位置、id、軸に沿った箱）。グループと、id か box の無い図は使わない。
+/// 候補と見出しに使う図（平らな並びの位置、id、軸に沿った箱、手順の番号らしいか）。グループと、id か box の無い図は使わない。
 priv struct Target {
   index : Int32
   id : Int32
   bounds : Box
+  marker : Bool
+}
+
+///|
+/// 手順の番号を書いた図形らしいか。文字が、数字（0〜9、全角の０〜９）1〜2 字か丸の付いた数字（①〜⑳、㉑〜㊿、❶〜❿、➀〜➓）1 字に、
+/// 括弧と点（( ) （ ） . ．）を添えただけで、全部で 4 字まで（「2」「(3)」「10.」「⑤」）。並びは変えず、印だけを付ける。
+/// 番号でない短い文字（「A」「DB」）は、名前のことがあるので入れない（名前を番号と見て飛ばさせるより、番号を残す方が害が小さい）。
+pub fn is_marker(body : Body) -> Bool {
+  guard body is Shape(text~, ..) else { return false }
+  let mut digits = 0
+  let mut circled = 0
+  let mut len = 0
+  for c in text.trim() {
+    len += 1
+    match c {
+      '0'..<='9' | '０'..<='９' => digits += 1
+      '\u2460'..<='\u2473'
+      | '\u3251'..<='\u325F'
+      | '\u32B1'..<='\u32BF'
+      | '\u2776'..<='\u277F'
+      | '\u2780'..<='\u2793' => circled += 1
+      '(' | ')' | '（' | '）' | '.' | '．' => ()
+      _ => return false
+    }
+  }
+  len <= 4 &&
+  (
+    (digits >= 1 && digits <= 2 && circled == 0) ||
+    (circled == 1 && digits == 0)
+  )
 }
 
 ///|
@@ -345,7 +379,12 @@ pub fn SheetDrawing::graph(self : SheetDrawing) -> Graph {
       _ => {
         node_index.push(i)
         if f.item.id is Some(id) && f.item.box is Some(b) {
-          targets.push({ index: i, id, bounds: b.bounds(rot=f.item.rot), })
+          targets.push({
+            index: i,
+            id,
+            bounds: b.bounds(rot=f.item.rot),
+            marker: is_marker(f.item.body),
+          })
         }
       }
     }
@@ -375,9 +414,15 @@ fn candidates_at(
     let measured = match (p, targets.search_by(t => t.id == id)) {
       (Some(p), Some(i)) => {
         let (d, inside) = point_distance(p, targets[i].bounds)
-        { id, distance: d, inside, }
+        { id, distance: d, inside, marker: targets[i].marker, }
       }
-      _ => { id, distance: 0L, inside: true, }
+      (_, found) =>
+        {
+          id,
+          distance: 0L,
+          inside: true,
+          marker: found.map(i => targets[i].marker).unwrap_or(false),
+        }
     }
     out.push(measured)
   }
@@ -386,7 +431,7 @@ fn candidates_at(
     .filter(t => glued != Some(t.id))
     .map(t => {
       let (d, inside) = point_distance(p, t.bounds)
-      (t.index, { id: t.id, distance: d, inside, })
+      (t.index, { id: t.id, distance: d, inside, marker: t.marker, })
     })
     .filter(c => c.1.distance <= CANDIDATE_RADIUS)
   found.sort_by((a, b) => {
@@ -676,6 +721,7 @@ fn labels_of(
       text: text_of(flat[t.index].item.body),
       distance: d,
       side: side_of(me, t.bounds),
+      marker: t.marker,
       same_group: !f.parents.is_empty() &&
       f.parents.last() == flat[t.index].parents.last(),
     })

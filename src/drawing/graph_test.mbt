@@ -81,7 +81,12 @@ test "graph: 枠の中のアイコンから折れ線で別のアイコンへ。�
   // 枠の辺は 24 pt より遠いので候補に入らない
   assert_eq(e.from.candidates.map(c => c.id), [2])
   assert_eq(e.to.candidates.map(c => c.id), [4])
-  assert_eq(e.from.candidates[0], { id: 2, distance: 0L, inside: true, })
+  assert_eq(e.from.candidates[0], {
+    id: 2,
+    distance: 0L,
+    inside: true,
+    marker: false,
+  })
   assert_eq(g.junctions, [])
   guard g.nodes.search_by(n => n.item.id == Some(2)) is Some(i) else {
     fail("無い")
@@ -296,7 +301,9 @@ test "graph: 端の点の片方でも無い線分はつながず 1 本の経路�
   assert_eq(seg_ids(edges), [[Some(1)], [Some(2)]])
   assert_eq(edges[1].to.at, None)
   assert_eq(edges[1].to.glued, Some(7))
-  assert_eq(edges[1].to.candidates, [{ id: 7, distance: 0L, inside: true, }])
+  assert_eq(edges[1].to.candidates, [
+    { id: 7, distance: 0L, inside: true, marker: false, },
+  ])
 }
 
 ///|
@@ -420,15 +427,31 @@ test "graph: 端の候補は、外なら箱まで、中なら一番近い辺ま�
   let unit = r / 4L
   let sq = g_shape(1, g_box(0L, 0L, unit * 2L, unit * 2L))
   let cases : Array[(String, (Int64, Int64), Array[@drawing.Candidate])] = [
-    ("外の正面", (-unit, unit), [{ id: 1, distance: unit, inside: false, }]),
+    (
+      "外の正面",
+      (-unit, unit),
+      [{ id: 1, distance: unit, inside: false, marker: false, }],
+    ),
     (
       "外の角の斜め",
       (-unit / 5L * 3L, -unit / 5L * 4L),
-      [{ id: 1, distance: unit / 5L * 5L, inside: false, }],
+      [{ id: 1, distance: unit / 5L * 5L, inside: false, marker: false, }],
     ),
-    ("辺の上", (0L, unit), [{ id: 1, distance: 0L, inside: true, }]),
-    ("中", (unit / 2L, unit), [{ id: 1, distance: unit / 2L, inside: true, }]),
-    ("半径ちょうど", (-r, unit), [{ id: 1, distance: r, inside: false, }]),
+    (
+      "辺の上",
+      (0L, unit),
+      [{ id: 1, distance: 0L, inside: true, marker: false, }],
+    ),
+    (
+      "中",
+      (unit / 2L, unit),
+      [{ id: 1, distance: unit / 2L, inside: true, marker: false, }],
+    ),
+    (
+      "半径ちょうど",
+      (-r, unit),
+      [{ id: 1, distance: r, inside: false, marker: false, }],
+    ),
     ("半径を 1 超える", (-r - 1L, unit), []),
   ]
   for c in cases {
@@ -451,7 +474,7 @@ test "graph: 端の候補は、外なら箱まで、中なら一番近い辺ま�
     rot=5400000,
   )
   assert_eq(cands([wide], (unit * 5L, unit)), [
-    { id: 1, distance: unit, inside: true, },
+    { id: 1, distance: unit, inside: true, marker: false, },
   ])
   // 数: 違う距離で limit + 1 個なら近い順に limit 個。同じ距離なら部品の順
   let row = Array::makei(limit + 1, i => {
@@ -493,7 +516,12 @@ test "graph: 端の候補は、外なら箱まで、中なら一番近い辺ま�
     [20 + limit, ..Array::makei(limit - 1, i => 20 + i)],
   )
   // 結んだ図も、測れれば実際の距離（図を動かして線が追いついていなくても 0 と言わない）
-  assert_eq(e.candidates[0], { id: 20 + limit, distance: r, inside: false, })
+  assert_eq(e.candidates[0], {
+    id: 20 + limit,
+    distance: r,
+    inside: false,
+    marker: false,
+  })
 }
 
 ///|
@@ -624,10 +652,12 @@ test "graph: 枠の辺に乗る線は、枠とアイコンの両方が候補に�
   ]
   guard g_edges(items) is [e] else { fail("経路が 1 本でない") }
   assert_eq(e.to.candidates, [
-    { id: 1, distance: 0L, inside: true, },
-    { id: 2, distance: 20L * pt, inside: true, },
+    { id: 1, distance: 0L, inside: true, marker: false, },
+    { id: 2, distance: 20L * pt, inside: true, marker: false, },
   ])
-  assert_eq(e.from.candidates, [{ id: 3, distance: 0L, inside: true, }])
+  assert_eq(e.from.candidates, [
+    { id: 3, distance: 0L, inside: true, marker: false, },
+  ])
 }
 
 ///|
@@ -727,4 +757,58 @@ test "graph: 線分の並びと向きを入れ替えても、経路の線分の�
     all.sort()
     assert_eq(all, Array::makei(n, i => i + 1))
   }
+}
+
+///|
+test "is_marker: 数字 1〜2 字か丸の付いた数字 1 字に、括弧と点を添えただけの、4 字までの図形の文字" {
+  let cases : Array[(String, Bool)] = [
+    ("2", true),
+    ("12", true),
+    (" 8\n", true),
+    ("(3)", true),
+    ("10.", true),
+    ("（１）", true),
+    ("⑤", true),
+    ("⑳", true),
+    ("❶", true),
+    ("123", false),
+    ("(12).", false),
+    ("①②", false),
+    ("1①", false),
+    ("A", false),
+    ("DB", false),
+    ("2a", false),
+    ("()", false),
+    ("", false),
+    ("ステップ1", false),
+  ]
+  for c in cases {
+    assert_eq(
+      @drawing.is_marker(
+        Shape(geom=Some("ellipse"), text=c.0, fill=None, line=None, media=None),
+      ),
+      c.1,
+      msg=c.0,
+    )
+  }
+  // 図形でなければ番号と見ない
+  assert_eq(@drawing.is_marker(Picture(media=None)), false)
+}
+
+///|
+test "graph: 手順の番号らしい図形は、並びを変えずに marker を付ける（端の候補と見出しの候補）" {
+  let pt = @drawing.EMU_PER_PT
+  let items = [
+    // アイコンと、その左上に重なる番号の丸、下の見出し
+    g_pic(1, g_box(100L * pt, 100L * pt, 40L * pt, 40L * pt)),
+    g_shape(2, g_box(90L * pt, 90L * pt, 15L * pt, 15L * pt), text="2"),
+    g_shape(3, g_box(95L * pt, 145L * pt, 50L * pt, 15L * pt), text="Web"),
+    // 番号の丸の中で終わる線。アイコンは 10 pt 離れる
+    g_line(10, (0L, 95L * pt), (95L * pt, 95L * pt)),
+  ]
+  let g = ({ items, } : @drawing.SheetDrawing).graph()
+  guard g.edges is [e] else { fail("経路が 1 本でない") }
+  assert_eq(e.to.candidates.map(c => (c.id, c.marker)), [(2, true), (1, false)])
+  guard g.nodes[0].labels is Some(labels) else { fail("見出しが無い") }
+  assert_eq(labels.map(l => (l.text, l.marker)), [("2", true), ("Web", false)])
 }
