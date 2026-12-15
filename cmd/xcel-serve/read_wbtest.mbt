@@ -170,7 +170,9 @@ test "POST /api/read: drawing は、行の挿入とシートの名前の変更�
     let (status, j) = read_reply(
       s,
       e,
-      @view.ReadQuery::Drawing(sheet=Some(sheet)).to_json().stringify(),
+      @view.ReadQuery::Drawing(sheet=Some(sheet), graph=false)
+      .to_json()
+      .stringify(),
     )
     assert_eq(status, 200, msg=j.stringify())
     guard j is Object(o) &&

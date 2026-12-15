@@ -1122,7 +1122,7 @@ pub(all) enum ReadQuery {
   CfRules(sheet~ : String?)
   Validations(sheet~ : String?)
   Find(sheet~ : String?, query~ : FindQuery)
-  Drawing(sheet~ : String?)
+  Drawing(sheet~ : String?, graph~ : Bool)
   Check(options~ : CheckOptions)
 }
 pub fn ReadQuery::reads_values(Self) -> Bool

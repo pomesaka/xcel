@@ -489,12 +489,14 @@ kill <起動したときに控えた PID>
 ```sh
 .claude/skills/verify/drawing/prepare.sh          # 作業コピーを写して release でビルドし、work/ にブックを作り、空きポートを選ぶ。「prepared …」
 bun .claude/skills/verify/drawing/file_flow.ts    # サーバーを起動する前に流す（ファイルを読む答え）。最後の行が ALL PASS
+bun .claude/skills/verify/drawing/graph_flow.ts   # 同じく、--as graph のファイルを読む答え（graph.xlsx）
 .claude/skills/verify/drawing/start.sh            # work/noalt.xlsx の複製 srv.xlsx を開く。「started pid=… port=…」が出れば使える
 ```
 
 - `work/drawing.xlsx`: シート Draw（四角と文字とテーマの塗り、図形を結んだ矢印のつなぎ線、結んでいない反転した線、90 度回したつなぎ線、0.5 倍のグループの中に 10000 倍のグループ、回したグループ、`mc:AlternateContent`、画像、画像で塗った図形、グラフ、テーマの塗りの型 3 番）、Empty（図の部品なし）、Pics（Draw と同じ image1.png の画像）、Blank（図の無い空の部品）。どの図も使わない`xl/media/image3.png`を持つ
 - `work/noalt.xlsx`は`mc:AlternateContent`の図を抜いた同じブック。行と列の挿入と削除は、`mc:AlternateContent`の中の図があると「a drawing in mc:AlternateContent cannot be moved」で断り、高さ 0 の図（つなぎ線 D3→F3）の行の上への挿入は「a drawing of zero size cannot be moved by this edit」で断る（どちらも保存の決まり）。アンカーの動きはこのブックで確かめる
 - `work/broken.xlsx`は Draw の図の部品の XML を途中で切ったもの
+- `work/graph.xlsx`（`make_graph_book.py`）: シート Net は構成図。枠の四角「VPC」の中にアイコンの画像（`図 43`など、descr は空）とすぐ下の文字（Web、DB。DB は画像と倍率 1 のグループの中）、結んでいない 3 本の折れ線（継ぎ目を 0.5 pt ずらし、最後の線分の tailEnd だけに矢じり）、枠の辺の上で終わる線、T 字の分かれ、stCxn で結んだ線、文字の無い四角。Plain は文字の四角 1 つ、Empty は図の部品なし。`--as graph`の期待値は`graph_expected.ts`に XML の pt から手で計算して書いてある
 - 右下のアンカー（`to`）は、挿入の境に接していれば動かない。`S1→U5`の画像は 5 行目の前に足しても`to`が`U5`のまま
 
 ### 状態の確認
@@ -514,6 +516,9 @@ bun .claude/skills/verify/drawing/server_flow.ts          # サーバー越し�
 bun .claude/skills/verify/drawing/break_flow.ts           # 挿入の undo、図の行の削除、別のフォルダからの絶対パス、保存して止めた後のファイルの答え。最後にサーバーを止める
 .claude/skills/verify/drawing/start.sh broken.xlsx
 bun .claude/skills/verify/drawing/broken_server_flow.ts   # 図の部品が読めないブックを開いたサーバー
+.claude/skills/verify/drawing/stop.sh
+.claude/skills/verify/drawing/start.sh graph.xlsx
+bun .claude/skills/verify/drawing/graph_server_flow.ts    # --as graph をサーバー越しに。行の挿入とシートの名前の変更の後、--out
 .claude/skills/verify/drawing/stop.sh
 ```
 

@@ -43,12 +43,19 @@ fn picture_book() -> Bytes {
 }
 
 ///|
-test "parse_cli: drawing はブックのパスと --sheet と --out を読み、ほかは断る" {
+test "parse_cli: drawing はブックのパスと --sheet と --as graph と --out を読み、ほかは断る" {
   let ok : Array[(Array[String], Command)] = [
-    (["drawing", "b.xlsx"], Drawing(path="b.xlsx", sheet=None, out=None)),
+    (
+      ["drawing", "b.xlsx"],
+      Drawing(path="b.xlsx", sheet=None, graph=false, out=None),
+    ),
     (
       ["drawing", "b.xlsx", "--sheet", "S", "--out", "d"],
-      Drawing(path="b.xlsx", sheet=Some("S"), out=Some("d")),
+      Drawing(path="b.xlsx", sheet=Some("S"), graph=false, out=Some("d")),
+    ),
+    (
+      ["drawing", "b.xlsx", "--as", "graph", "--out", "d"],
+      Drawing(path="b.xlsx", sheet=None, graph=true, out=Some("d")),
     ),
   ]
   for c in ok {
@@ -61,6 +68,8 @@ test "parse_cli: drawing はブックのパスと --sheet と --out を読み、
     ["drawing", "b", "--sheet"],
     ["drawing", "b", "--range", "A1"],
     ["drawing", "b", "-o", "d"],
+    ["drawing", "b", "--as", "xwb"],
+    ["drawing", "b", "--as"],
   ]
   for args in bad {
     let _ = local_args(args) catch { UsageError(_) => continue }
@@ -103,6 +112,42 @@ test "drawing: ファイルを読む答えは source が file で、使われな
     _ => false
   }
   assert_true(refused)
+}
+
+///|
+test "drawing --as graph: ファイルから読んだ図を構成図の形で答え、--out の画像の一覧も nodes から読む" {
+  let book = picture_book()
+  let out = execute(local_args(["drawing", "b.xlsx", "--as", "graph"]), _ =>
+    book)
+  let got = @json.parse(out.stdout)
+  assert_eq(got, {
+    "sheets": [
+      {
+        "sheet": "S",
+        "nodes": [
+          {
+            "id": 2,
+            "kind": "picture",
+            "name": "図 1",
+            "descr": "写真",
+            "anchor": { "kind": "two_cell", "from": "B2", "to": "D4" },
+            "media": "xl/media/image1.png",
+            "box": { "x": 0, "y": 0, "w": 10, "h": 20 },
+            "rot": 0,
+            "parents": [],
+            "labels": [],
+          },
+        ],
+        "edges": [],
+        "junctions": [],
+      },
+    ],
+    "unplaced_media": ["xl/media/image2.png"],
+    "source": "file",
+  })
+  assert_eq(media_targets(got, "d").map(t => t.0), [
+    "xl/media/image1.png", "xl/media/image2.png",
+  ])
 }
 
 ///|
@@ -189,4 +234,20 @@ async test "extract_media: 画像をフォルダに書き、files を足す。1 
   assert_false(@fs.exists("\{dir}/image1.png"))
   let missing = "\{base}/無い"
   assert_true(refusal(missing).contains(missing))
+}
+
+///|
+test "check_graph_reply: 構成図の形でない答え（graph を知らない古い xcel-serve の objects の形）は断る" {
+  check_graph_reply(
+    "{\"sheets\":[{\"sheet\":\"S\",\"nodes\":[],\"edges\":[],\"junctions\":[]}],\"source\":\"server\"}",
+  )
+  check_graph_reply("{\"sheets\":[],\"source\":\"server\"}")
+  let bad = [
+    "{\"sheets\":[{\"sheet\":\"S\",\"objects\":[]}],\"source\":\"server\"}", "{\"source\":\"server\"}",
+    "読めない",
+  ]
+  for r in bad {
+    let _ = check_graph_reply(r) catch { UsageError(_) => continue }
+    fail("断らない: \{r}")
+  }
 }
