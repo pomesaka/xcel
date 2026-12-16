@@ -59,6 +59,7 @@ pub(all) struct Candidate {
   id : Int32
   distance : Int64
   inside : Bool
+  marker : Bool
 }
 
 #derive(Eq, @debug.Debug)
@@ -119,6 +120,7 @@ pub(all) struct Label {
   distance : Int64
   side : Side
   same_group : Bool
+  marker : Bool
 }
 
 #derive(Eq, @debug.Debug)

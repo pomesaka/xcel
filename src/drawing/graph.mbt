@@ -19,7 +19,8 @@ pub const JOIN_TOLERANCE : Int64 = 12700L
 pub const CANDIDATE_RADIUS : Int64 = 304800L
 
 ///|
-/// 候補の数の上限。近い順に、これだけ並べる。
+/// 候補の数の上限。近い順に、印（marker）の無い候補がこれだけになるまで並べる。印の付いた候補は数えない
+/// （番号の丸が枠を取り、本当の図が切り捨てられないように）。
 pub const CANDIDATE_LIMIT : Int32 = 3
 
 ///|
@@ -41,7 +42,7 @@ pub(all) struct Node {
   item : Item
   /// 入っているグループの id。外から内の順
   parents : Array[Int32?]
-  /// 見出しの候補。近い順に CANDIDATE_LIMIT まで。見出しを探すのは画像と文字の無い図形だけで、ほかは None
+  /// 見出しの候補。近い順に、印の無いものが CANDIDATE_LIMIT 個まで。見出しを探すのは画像と文字の無い図形だけで、ほかは None
   labels : Array[Label]?
 }
 
@@ -57,6 +58,8 @@ pub(all) struct Label {
   side : Side
   /// 図と同じグループ（すぐ外のグループが同じ）に入っているか
   same_group : Bool
+  /// 手順の番号らしい図か（is_marker）
+  marker : Bool
 }
 
 ///|
@@ -102,7 +105,7 @@ pub(all) struct PathEnd {
   at : (Int64, Int64)?
   /// つなぎ線が結んだ図（stCxn か endCxn）の id
   glued : Int32?
-  /// 近い図の候補。結んだ図があれば距離 0 で先頭。近い順に CANDIDATE_LIMIT まで
+  /// 近い図の候補。結んだ図があれば距離 0 で先頭。近い順に、印の無いものが CANDIDATE_LIMIT 個まで
   candidates : Array[Candidate]
   /// 端が junction に当たれば、その番号（Graph の junctions の位置）
   junction : Int32?
@@ -117,6 +120,8 @@ pub(all) struct Candidate {
   distance : Int64
   /// 点が箱の中（辺の上を含む）か
   inside : Bool
+  /// 手順の番号らしい図か（is_marker）
+  marker : Bool
 }
 
 ///|
@@ -265,11 +270,73 @@ fn text_of(body : Body) -> String {
 }
 
 ///|
-/// 候補と見出しに使う図（平らな並びの位置、id、軸に沿った箱）。グループと、id か box の無い図は使わない。
+/// 候補と見出しに使う図（平らな並びの位置、id、軸に沿った箱、手順の番号らしいか）。グループと、id か box の無い図は使わない。
 priv struct Target {
   index : Int32
   id : Int32
   bounds : Box
+  marker : Bool
+}
+
+///|
+/// 手順の番号を書いた図形らしいか。文字（前後の空白を除く）が「開き括弧、番号、閉じ括弧、点」の順の形で、番号のほかは省ける。
+/// 番号は数字（0〜9、全角の０〜９）1〜2 字か、丸の付いた数字（①〜⑳、㉑〜㊿、❶〜❿、➀〜➓）1 字。開き括弧を書いたら閉じ括弧も要る
+/// （「2」「(3)」「3)」「10.」「（１）」「⑤」）。全部で 4 字まで。並びは変えず、印だけを付ける。
+/// 番号でない短い文字（「A」「DB」）と、「1.2」のような点が中にある文字は、名前や値のことがあるので入れない
+/// （名前を番号と見て飛ばさせるより、番号を残す方が害が小さい）。
+fn is_marker(body : Body) -> Bool {
+  guard body is Shape(text~, ..) else { return false }
+  let cs : Array[Char] = text.trim().iter().collect()
+  guard cs.length() <= 4 else { return false }
+  let mut i = 0
+  let opened = cs.get(i) is Some('(' | '（')
+  if opened {
+    i += 1
+  }
+  let mut digits = 0
+  while cs.get(i) is Some('0'..<='9' | '０'..<='９') {
+    digits += 1
+    i += 1
+  }
+  if digits == 0 &&
+    cs.get(i)
+    is Some(
+      '\u2460'..<='\u2473'
+      | '\u3251'..<='\u325F'
+      | '\u32B1'..<='\u32BF'
+      | '\u2776'..<='\u277F'
+      | '\u2780'..<='\u2793',
+    ) {
+    digits = 1
+    i += 1
+  } else if digits > 2 || digits == 0 {
+    return false
+  }
+  if cs.get(i) is Some(')' | '）') {
+    i += 1
+  } else if opened {
+    return false
+  }
+  if cs.get(i) is Some('.' | '．') {
+    i += 1
+  }
+  i == cs.length()
+}
+
+///|
+/// 近い順に並べた候補から取る数。印の無いものが CANDIDATE_LIMIT 個になった所まで取り、印の付いたものは数えない。
+/// used は、先に入れた印の無い候補の数（結んだ図）。
+fn take_count(marks : Array[Bool], used~ : Int32 = 0) -> Int32 {
+  let mut unmarked = used
+  for n, m in marks {
+    if unmarked >= CANDIDATE_LIMIT {
+      return n
+    }
+    if !m {
+      unmarked += 1
+    }
+  }
+  marks.length()
 }
 
 ///|
@@ -327,6 +394,8 @@ pub fn SheetDrawing::graph(self : SheetDrawing) -> Graph {
   let targets : Array[Target] = []
   let node_index : Array[Int32] = []
   let segments : Array[Segment] = []
+  // 番号らしい図の id。box の無い図も入れる（結んだ図は位置が分からなくても印を引く）
+  let marked : Array[Int32] = []
   for i, f in flat {
     match f.item.body {
       Connector(start~, end~, arrow~, ..) =>
@@ -344,15 +413,23 @@ pub fn SheetDrawing::graph(self : SheetDrawing) -> Graph {
       Group(..) => node_index.push(i)
       _ => {
         node_index.push(i)
+        if f.item.id is Some(id) && is_marker(f.item.body) {
+          marked.push(id)
+        }
         if f.item.id is Some(id) && f.item.box is Some(b) {
-          targets.push({ index: i, id, bounds: b.bounds(rot=f.item.rot), })
+          targets.push({
+            index: i,
+            id,
+            bounds: b.bounds(rot=f.item.rot),
+            marker: is_marker(f.item.body),
+          })
         }
       }
     }
   }
   let (links, junctions) = join_tips(segments)
   let edges = walk_paths(segments, links).map(p => {
-    edge_of(p, segments, links, targets)
+    edge_of(p, segments, links, targets, marked)
   })
   let nodes = node_index.map(i => {
     item: flat[i].item,
@@ -367,17 +444,19 @@ pub fn SheetDrawing::graph(self : SheetDrawing) -> Graph {
 /// （図を動かした後に線が追いついていない部品で、離れているのに 0 と言わない）。
 fn candidates_at(
   targets : Array[Target],
+  marked : Array[Int32],
   p : (Int64, Int64)?,
   glued : Int32?,
 ) -> Array[Candidate] {
   let out : Array[Candidate] = []
   if glued is Some(id) {
+    let marker = marked.contains(id)
     let measured = match (p, targets.search_by(t => t.id == id)) {
       (Some(p), Some(i)) => {
         let (d, inside) = point_distance(p, targets[i].bounds)
-        { id, distance: d, inside, }
+        { id, distance: d, inside, marker, }
       }
-      _ => { id, distance: 0L, inside: true, }
+      _ => { id, distance: 0L, inside: true, marker, }
     }
     out.push(measured)
   }
@@ -386,7 +465,7 @@ fn candidates_at(
     .filter(t => glued != Some(t.id))
     .map(t => {
       let (d, inside) = point_distance(p, t.bounds)
-      (t.index, { id: t.id, distance: d, inside, })
+      (t.index, { id: t.id, distance: d, inside, marker: t.marker, })
     })
     .filter(c => c.1.distance <= CANDIDATE_RADIUS)
   found.sort_by((a, b) => {
@@ -397,10 +476,8 @@ fn candidates_at(
       a.0.compare(b.0)
     }
   })
-  for c in found {
-    if out.length() >= CANDIDATE_LIMIT {
-      break
-    }
+  let used = out.filter(c => !c.marker).length()
+  for c in found[:take_count(found.map(c => c.1.marker), used~)] {
     out.push(c.1)
   }
   out
@@ -579,6 +656,7 @@ fn edge_of(
   segments : Array[Segment],
   links : Map[Int32, Link],
   targets : Array[Target],
+  marked : Array[Int32],
 ) -> Edge {
   let enter = (st : (Int32, Bool)) => ({ segment: st.0, at_end: st.1, } : Tip)
   let leave = (st : (Int32, Bool)) => ({ segment: st.0, at_end: !st.1, } : Tip)
@@ -599,7 +677,7 @@ fn edge_of(
     {
       at: e.at,
       glued: e.shape,
-      candidates: candidates_at(targets, e.at, e.shape),
+      candidates: candidates_at(targets, marked, e.at, e.shape),
       junction: match links.get(t.key()) {
         Some(AtJunction(n)) => Some(n)
         _ => None
@@ -666,16 +744,14 @@ fn labels_of(
     }
   })
   let labels : Array[Label] = []
-  for c in found {
-    if labels.length() >= CANDIDATE_LIMIT {
-      break
-    }
+  for c in found[:take_count(found.map(c => c.0.marker))] {
     let (t, d) = c
     labels.push({
       id: t.id,
       text: text_of(flat[t.index].item.body),
       distance: d,
       side: side_of(me, t.bounds),
+      marker: t.marker,
       same_group: !f.parents.is_empty() &&
       f.parents.last() == flat[t.index].parents.last(),
     })

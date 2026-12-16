@@ -318,6 +318,7 @@ fn graph_json(name : String, g : @drawing.Graph) -> Json {
             },
           ),
           "same_group": Json::boolean(l.same_group),
+          "marker": Json::boolean(l.marker),
         }),
       )
     }
@@ -332,6 +333,7 @@ fn graph_json(name : String, g : @drawing.Graph) -> Json {
           "id": Json::number(c.id.to_double()),
           "distance": pt(c.distance),
           "inside": Json::boolean(c.inside),
+          "marker": Json::boolean(c.marker),
         }),
       ),
     }
