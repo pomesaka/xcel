@@ -274,6 +274,26 @@ pub fn TextLayout::of(
 }
 
 ///|
+/// 行ごとの、一番多い描く行の数（fit_row_lines）。測るセルのある行だけが入る。
+pub fn TextLayout::row_lines(
+  self : TextLayout,
+  measure : (String) -> Double,
+) -> Map[Int32, Int32] {
+  let by_row : Map[Int32, Array[(String, Bool, Double, (String) -> Double)]] = Map([],
+  )
+  for c in self.cells {
+    by_row
+    .get_or_init(c.at.row, () => [])
+    .push((c.text, c.wrap, c.avail_px, measure))
+  }
+  let out : Map[Int32, Int32] = Map([])
+  for p in by_row {
+    out[p.0] = fit_row_lines(p.1)
+  }
+  out
+}
+
+///|
 /// rows の行を中身に合わせる範囲。行ごとに layout のその行のセルから一番多い描く行の数を数え、fit_row_span にする。
 /// written は今書かれた高さ（ポイント。既定なら None）、measure は文字の幅。rows は昇順で重ならない。
 pub fn fit_row_spans(
@@ -282,17 +302,8 @@ pub fn fit_row_spans(
   written : (Int32) -> Double?,
   measure : (String) -> Double,
 ) -> Array[SizeSpan] {
-  let by_row : Map[Int32, Array[(String, Bool, Double, (String) -> Double)]] = Map([],
-  )
-  for c in layout.cells {
-    match by_row.get(c.at.row) {
-      Some(list) => list.push((c.text, c.wrap, c.avail_px, measure))
-      None => by_row[c.at.row] = [(c.text, c.wrap, c.avail_px, measure)]
-    }
-  }
-  rows.map(r => {
-    fit_row_span(r, fit_row_lines(by_row.get(r).unwrap_or([])), written(r))
-  })
+  let lines = layout.row_lines(measure)
+  rows.map(r => fit_row_span(r, lines.get(r).unwrap_or(0), written(r)))
 }
 
 ///|

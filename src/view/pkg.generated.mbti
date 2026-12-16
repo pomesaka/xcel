@@ -131,7 +131,7 @@ pub fn fit_row_spans(TextLayout, Array[Int32], (Int32) -> Double?, (String) -> D
 
 pub fn fit_rows(@core.Workbook, @core.Sheet, Int32, Int32, (String) -> Double) -> Array[SizeSpan]
 
-pub fn fix_edits(@core.Workbook, Array[CheckRule], sheet? : String, range? : @core.Range) -> Result[FixPlan, String]
+pub fn fix_edits(@core.Workbook, Array[CheckRule], sheet? : String, range? : @core.Range, limits? : LayoutLimits) -> Result[FixPlan, String]
 
 pub let font_px : Double
 
@@ -593,6 +593,7 @@ pub(all) struct CheckOptions {
   rules : Array[CheckRule]
   no_rules : Array[CheckRule]
   limit : Int32
+  limits : LayoutLimits
 }
 pub fn CheckOptions::default() -> Self
 pub fn CheckOptions::selected(Self) -> Array[CheckRule]
@@ -613,6 +614,11 @@ pub(all) enum CheckRule {
   ItalicOrUnderline
   HeavyBorders
   LowContrast
+  ColumnTooWide
+  TooManyLines
+  RowHeightOff
+  TextClipped
+  WrapBottomAligned
 }
 pub fn CheckRule::all() -> Array[Self]
 pub fn CheckRule::parse(String) -> Self?
@@ -744,6 +750,15 @@ pub(all) struct FitBody {
 }
 pub fn FitBody::to_json(Self) -> @json.Json
 
+#derive(Eq, Hash, @debug.Debug)
+pub(all) enum FixAt {
+  Cell(@core.CellRef)
+  Col(Int32)
+  Row(Int32)
+}
+pub fn FixAt::parse(String) -> Self?
+pub fn FixAt::to_a1(Self) -> String
+
 #derive(Eq, @debug.Debug)
 pub(all) struct FixBody {
   sheet : String?
@@ -751,6 +766,7 @@ pub(all) struct FixBody {
   range : @core.Range?
   dry_run : Bool
   base : Int32?
+  limits : LayoutLimits
 }
 pub fn FixBody::to_json(Self) -> @json.Json
 
@@ -758,7 +774,10 @@ pub fn FixBody::to_json(Self) -> @json.Json
 pub(all) enum FixEdit {
   Format(sheet~ : String, at~ : @core.CellRef, patch~ : @core.FormatPatch, border~ : @core.BorderPatch?)
   Value(sheet~ : String, write~ : CellWrite)
+  ColWidth(sheet~ : String, col~ : Int32, before~ : Double?, after~ : Double)
+  FitRowHeight(sheet~ : String, row~ : Int32, before~ : @core.RowHeight?, after~ : @core.RowHeight?)
 }
+pub fn FixEdit::target(Self) -> (String, FixAt)
 
 #derive(Eq, @debug.Debug)
 pub(all) enum FixFailed {
@@ -802,6 +821,7 @@ pub(all) enum Fixability {
   Fixes
   FixesValues
   Proposes
+  Cannot
 }
 pub fn Fixability::name(Self) -> String
 
@@ -809,7 +829,7 @@ pub fn Fixability::name(Self) -> String
 pub(all) struct Fixed {
   rules : Array[CheckRule]
   sheet : String
-  at : @core.CellRef
+  at : FixAt
   change : FixedChange
 }
 pub fn Fixed::of_edit(Array[CheckRule], FixEdit, styles? : (Int32, Int32)) -> Self
@@ -819,7 +839,9 @@ pub fn Fixed::to_json(Self) -> @json.Json
 #derive(Eq, @debug.Debug)
 pub(all) enum FixedChange {
   Value(before~ : Entry?, after~ : Entry)
-  Format(num_fmt~ : @core.NumFmtSpec?, italic~ : Bool?, border~ : BorderFix?, styles~ : (Int32, Int32)?)
+  Format(num_fmt~ : @core.NumFmtSpec?, italic~ : Bool?, border~ : BorderFix?, wrap~ : Bool?, vertical~ : @core.VAlign?, styles~ : (Int32, Int32)?)
+  Width(before~ : Double?, after~ : Double)
+  Height(before~ : @core.RowHeight?, after~ : @core.RowHeight?)
 }
 
 #derive(Eq, @debug.Debug)
@@ -986,6 +1008,15 @@ pub(all) struct LaidCell {
   wrap : Bool
   avail_px : Double
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LayoutLimits {
+  max_col_chars : Int32
+  max_lines : Int32
+  height_slack_lines : Int32
+}
+pub fn LayoutLimits::default() -> Self
+pub fn LayoutLimits::max_col_width(Self) -> Double
 
 #derive(Eq, @debug.Debug)
 pub(all) enum LineOp {
@@ -1317,6 +1348,7 @@ pub(all) struct RuleSpec {
 pub(all) enum RuleUnit {
   Sheet
   Column
+  Row
   Cell
 }
 pub fn RuleUnit::name(Self) -> String
@@ -1579,6 +1611,11 @@ pub(all) enum Suggestion {
   ItalicOrUnderline(SheetHits)
   HeavyBorders(SheetHits)
   LowContrast(SheetHits)
+  ColumnTooWide(sheet~ : String, col~ : Int32, width~ : Double, limit~ : Double)
+  TooManyLines(sheet~ : String, at~ : @core.CellRef, lines~ : Int32)
+  RowHeightOff(sheet~ : String, row~ : Int32, height~ : Double?, fit~ : Double?)
+  TextClipped(sheet~ : String, at~ : @core.CellRef)
+  WrapBottomAligned(sheet~ : String, row~ : Int32, count~ : Int32, samples~ : Array[@core.Range])
 }
 pub fn Suggestion::rule(Self) -> CheckRule
 pub fn Suggestion::to_json(Self) -> @json.Json
@@ -1623,6 +1660,7 @@ pub(all) struct TextLayout {
   cells : Array[LaidCell]
 }
 pub fn TextLayout::of(@core.Workbook, @core.Sheet, within? : @core.Range) -> Self
+pub fn TextLayout::row_lines(Self, (String) -> Double) -> Map[Int32, Int32]
 
 #derive(Eq, @debug.Debug)
 pub(all) enum TextPart {

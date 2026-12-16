@@ -85,7 +85,7 @@ fn fix_change(
     fixed: fixed.map(f => {
       rules: [],
       sheet: f.0,
-      at: sample_cell(f.1),
+      at: Cell(sample_cell(f.1)),
       change: if f.2 {
         Value(before=Some(Value(Text(" x"))), after=Value(Text("x")))
       } else {
@@ -93,6 +93,8 @@ fn fix_change(
           num_fmt=Some(Code("#,##0")),
           italic=None,
           border=None,
+          wrap=None,
+          vertical=None,
           styles=None,
         )
       },

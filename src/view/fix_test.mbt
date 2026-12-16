@@ -12,10 +12,7 @@ fn fixed_brief(plan : @view.FixPlan) -> Array[String] {
     o.remove("rules")
     o.remove("sheet")
     o.remove("at")
-    let at = match e.1 {
-      Value(write~, ..) => write.at.to_a1()
-      Format(at~, ..) => at.to_a1()
-    }
+    let at = e.1.target().1.to_a1()
     let style = match e.1 {
       Value(write~, ..) =>
         match write.style {
@@ -23,7 +20,7 @@ fn fixed_brief(plan : @view.FixPlan) -> Array[String] {
           Some(Typed(Builtin(n))) => " style=\{n}"
           _ => ""
         }
-      Format(..) => ""
+      _ => ""
     }
     "\{rules} \{at} \{Json::object(o).stringify()}\{style}"
   })
@@ -298,10 +295,8 @@ test "sheet と range: sheet を省けば全部のシート、range はその中
   ])
   let at = (p : @view.FixPlan) => {
     p.edits.map(e => {
-      match e.1 {
-        Value(sheet~, write~) => sheet + "!" + write.at.to_a1()
-        Format(sheet~, at~, ..) => sheet + "!" + at.to_a1()
-      }
+      let (sheet, at) = e.1.target()
+      sheet + "!" + at.to_a1()
     })
   }
   assert_eq(at(fix_of(wb, [PaddingSpaces])), ["S!A1", "S!C3", "T!A1"])

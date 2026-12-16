@@ -140,7 +140,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 |---|---|
 | `xcel diff <a> <b> --key 見出し [--sheet S] [--header-rows N\|N:M]` | キーの欄の値で行を対応させた差分。版の上がった WBS はこれで読む。下の「キーで比べた差分」を見る |
 | `xcel diff <a> <b>` | キーの無い比べ方。`{"added_sheets", "removed_sheets", "cells": [{"sheet", "ref", "before", "after"}]}`。シートは名前で対応させ（大文字と小文字は区別しない）、同じ位置のセルを比べる。表示の形式だけが変わったセルも出す。`--sheet`と`--header-rows`は`--key`と一緒にだけ使える |
-| `xcel check <book> [--profile report\|data] [--rule a,b] [--no-rule c,d] [--limit N]` | 直さないと壊れたままのものと、規則で選んだ提案を出す。壊れたままのものは循環参照、指す先の無い構造化参照、開いたときに読めなかった部品で、`{"circular": [{"sheet", "at"}], "broken_refs": [{"sheet", "at", "formula", "reason"}], "warnings": [文], "suggestions": [...], "summary": {規則: 件数}, "suggestions_truncated"}`。提案は下の「check の提案」を見る。`broken_refs`は、値が`#REF!`になる構造化参照を持つ式で、知らない表（`Nope[a]`）、知らない列（`Sales[zz]`）、見出しか集計の行の無い表の`#Headers`と`#Totals`、表の外で表の名前を省いた形（`[a]`）。名前の定義の式なら`sheet`と`at`の代わりに`name`が入る。表のデータの行の外で使った`[@列]`は`#VALUE!`で、表の中へ動かせば値が出るので入れない（列が知らない名前なら`#REF!`として入れる）。`broken_refs`が 1 件でもあれば終了コード 1。`warnings`には、読めずにモデルに入れなかった表（`the table xl/tables/table1.xml is not read: 理由`。その表の名前を使う式は表が無いものとして計算し、その表に掛かる行と列の編集は断る）、表の範囲の外に出るために読まなかった表のオートフィルター（表は読み、絞り込みで隠れた行を`SUBTOTAL`が手で隠した行として扱う）と、読めなかったテーマの色が入る。`warnings`だけでは終了コードを 1 にしない。`read`と同じ読む先で、式が値を読む参照でつないで自分に戻る式を全部出す（`OFFSET(A2,-1,0)`の基準や`ROW(A2)`のように位置だけを使う参照では循環にしない。`IF`の通らない枝の参照は循環にする）。無ければ`[]`。見つけたら出力を標準出力に出して終了コード 1。循環の式の値は、前の計算の値のまま（無ければ 0）で、正しくない |
+| `xcel check <book> [--profile report\|data] [--rule a,b] [--no-rule c,d] [--limit N] [--max-col-chars N] [--max-lines N] [--height-slack N]` | 直さないと壊れたままのものと、規則で選んだ提案を出す。壊れたままのものは循環参照、指す先の無い構造化参照、開いたときに読めなかった部品で、`{"circular": [{"sheet", "at"}], "broken_refs": [{"sheet", "at", "formula", "reason"}], "warnings": [文], "suggestions": [...], "summary": {規則: 件数}, "suggestions_truncated"}`。提案は下の「check の提案」を見る。`broken_refs`は、値が`#REF!`になる構造化参照を持つ式で、知らない表（`Nope[a]`）、知らない列（`Sales[zz]`）、見出しか集計の行の無い表の`#Headers`と`#Totals`、表の外で表の名前を省いた形（`[a]`）。名前の定義の式なら`sheet`と`at`の代わりに`name`が入る。表のデータの行の外で使った`[@列]`は`#VALUE!`で、表の中へ動かせば値が出るので入れない（列が知らない名前なら`#REF!`として入れる）。`broken_refs`が 1 件でもあれば終了コード 1。`warnings`には、読めずにモデルに入れなかった表（`the table xl/tables/table1.xml is not read: 理由`。その表の名前を使う式は表が無いものとして計算し、その表に掛かる行と列の編集は断る）、表の範囲の外に出るために読まなかった表のオートフィルター（表は読み、絞り込みで隠れた行を`SUBTOTAL`が手で隠した行として扱う）と、読めなかったテーマの色が入る。`warnings`だけでは終了コードを 1 にしない。`read`と同じ読む先で、式が値を読む参照でつないで自分に戻る式を全部出す（`OFFSET(A2,-1,0)`の基準や`ROW(A2)`のように位置だけを使う参照では循環にしない。`IF`の通らない枝の参照は循環にする）。無ければ`[]`。見つけたら出力を標準出力に出して終了コード 1。循環の式の値は、前の計算の値のまま（無ければ 0）で、正しくない |
 | `xcel dump <book>` | ブック全体を、1セル1行のテキストで出す（`シート名!A1<TAB>表示の文字<TAB>=式`）。式の無いセルは3つめの欄を持たない。配列数式は`{=式}`。欄の中の`\` タブ 改行 復帰は`\\` `\t` `\n` `\r`に逃がす。値も式も無いセルは出さないが、式の結果が空の文字列のセルは出す。出力は決定的で、jj や Git の差分で読むのに使う |
 
 ### check の提案
@@ -148,8 +148,8 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 `check`の`suggestions`は、壊れてはいないが、たぶん間違いか読みにくいもの。提案は終了コードを変えない。
 
 - 当てる規則は、表の型（`--profile`。人が読む表は`report`、機械に渡す表は`data`、付けなければ`default`）の既定の組に`--rule`を足し、`--no-rule`を引いた組。`default`は式の 2 つの規則だけで、書き方の提案は出ない（取引先のブックで`check`を打っても、書き方を直す話にならない）。`data`は見た目の規則（表示の形式、単位、斜体、罫線、色）を除く。規則の名前と既定の型は`xcel rules`（JSON。`--profile`でその型の既定の組に絞る）で引く。知らない規則の名前と型は、終了コード 1 と標準エラーの`{"error"}`
-- 1 件の形は規則の単位（下の表の「単位」）で決まる。`cell`は`{"rule", "sheet", "at", "fix", …}`。`sheet`は`{"rule", "sheet", "count", "samples", "fix"}`で、1 シートに 1 件（`count`は当たったセルか行と列の数、`samples`は最初の 5 つの範囲）。`column`は`{"rule", "sheet", "at": "C:C", "count", "samples", "fix"}`で、1 列に 1 件（`samples`は縦に続いたセルをまとめた範囲）。並びはシートの順で、シートの中はシートの単位、列の単位（列の順）、セル（行、列の順）、どれも規則の順
-- `fix`は直し方の種類。`"propose"`は案だけ（どう直すかはブックの意味で決まるので、書き手が決める）。`"fix"`は表示の形式、斜体、罫線のような書式だけで直せる、`"fix-values"`はセルの値を書き換えて直す（式が読む値が変わる）。`"fix"`と`"fix-values"`の規則は、下の「check の提案を直す」の`xcel fix`で直す
+- 1 件の形は規則の単位（下の表の「単位」）で決まる。`cell`は`{"rule", "sheet", "at", "fix", …}`。`sheet`は`{"rule", "sheet", "count", "samples", "fix"}`で、1 シートに 1 件（`count`は当たったセルか行と列の数、`samples`は最初の 5 つの範囲）。`column`は`{"rule", "sheet", "at": "C:C", "count", "samples", "fix"}`で、1 列に 1 件（`samples`は縦に続いたセルをまとめた範囲。`column-too-wide`は`count`と`samples`の代わりに`width`と`limit`）。`row`は`{"rule", "sheet", "at": "5:5", "fix", …}`で、1 行に 1 件。並びはシートの順で、シートの中はシートの単位、列の単位（列の順）、行とセル（行の順。同じ行では行の単位がセルの前、セルは列の順）、どれも規則の順
+- `fix`は直し方の種類。`"propose"`は案だけ（どう直すかはブックの意味で決まるので、書き手が決める）。`"fix"`は表示の形式、斜体、罫線のような書式だけで直せる、`"fix-values"`はセルの値を書き換えて直す（式が読む値が変わる）。`"none"`は直し方を出さない（`note`に書き手が取る手を書く）。`"fix"`と`"fix-values"`の規則は、下の「check の提案を直す」の`xcel fix`で直す
 - `summary`は当てた規則ごとの件数（上限で切る前。0 件も出る）。1 つの規則で出すのは`--limit`件（既定 100）までで、切ったら`suggestions_truncated`が真。件数の多いブックは、`summary`を見てから`--rule`で絞る
 - `inconsistent-formula`: 上と下（か左と右）の式が、上の式を写した形で同じなのに、このセルだけ違う。`expected`は上（か左）の式をこのセルへ写した式、`formula`は今の式（どちらも`=`を付けない）。配列数式、こぼれる式、表の計算列のセル、列か行の端のセル、上と下がセルの参照も名前も無い式（`=1+2`）のときは出さない。どちらが正しいかはブックの意味で決まるので、直さない
 - `omits-adjacent`: 集計の関数（SUM、AVERAGE、COUNT、COUNTA、MIN、MAX、PRODUCT、SUBTOTAL、AGGREGATE）の範囲が 1 列か 1 行で、その端のすぐ外のセル（`adjacent`）が数。外が文字、空、エラー、真偽値、日付の書式の数、小計の式、この式を読む式、同じ式のほかの範囲が含むセルなら出さない。隣の式を写すと範囲が動く集計（B1 が`SUM(A1:A3)`、B2 が`SUM(A2:A4)`の動く窓）は、並びの端の式も出さない。名前、範囲の和`(A1:A3,C1)`、OFFSET のような評価するまで指す先の決まらない参照を並べた集計と、条件付きの集計（SUMIF など）、SUMPRODUCT は見ない
@@ -165,6 +165,12 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - `italic-or-underline`: 値か式のあるセルの斜体。下線はまだ見ない
 - `heavy-borders`: 太い線（中、太、二重、中の破線、斜めの破線）の辺のあるセルと、値のあるセルが 20 以上でその 9 割以上が 4 辺とも線の格子なら、その値のあるセル
 - `low-contrast`: 値か式のあるセルで、文字の色と塗りの色のコントラスト比（WCAG）が 3:1 より小さい。自動の文字は黒、塗りの無いセルは白として比べる。テーマや番号の色を解けないセルと、模様の塗りのセルは見ない
+- 列の幅と行の高さと折り返しの規則（下の 5 つ）は、`row-height … fit`と同じく、セルの表示の文字の幅を見積もって数える（隠した行と列、結合の中のセルは見ない）。閾値は`--max-col-chars N`（既定 30）、`--max-lines N`（既定 2）、`--height-slack N`（既定 1。0 から）で変える
+- `column-too-wide`: 文字のある列の幅（`width`。`col-width`と同じ文字の幅）が、全角`--max-col-chars`字の幅（`limit`）を超える。列の数の表示がそれより広ければ、数が収まる幅を`limit`にする（数は折り返さず`###`になる）。文字の無い列は出さない
+- `too-many-lines`: 折り返すセルの描く行の数（`lines`）が`--max-lines`を超える。直し方は文の意味で決まるので出さない（`fix`は`"none"`、`note`に手を書く）
+- `row-height-off`: 文字のある行で、書かれた高さ（`height`。ポイント、`null`は既定の高さ）と、`row-height … fit`が書く高さ（`fit`。`null`は既定の高さ）のずれが`--height-slack`行分を超える。見積もりは画面の測りより広めで 1 行多く数えることがあるので、既定では 1 行のずれを出さない
+- `text-clipped`: 折り返さない文字のセルが列に収まらず、はみ出す先（左と標準の揃えは右、右揃えは左、中央は両側）の空のセルを越える前に値のあるセルに当たって、途中で切れて見える。はみ出す先が空で文字が見えるセル（A1 の長い題）と数（`###`で見せる）は出さない
+- `wrap-bottom-aligned`: 2 行以上に描くセルのある行で、それより行の少ない、縦の揃えが下（既定）のセル。`count`はそのセルの数、`samples`は横に続いたセルの最初の 5 つの範囲
 
 規則の一覧（`xcel rules --markdown`と同じ。食い違えば scripts/check.sh が落ちる）:
 
@@ -185,6 +191,12 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 | `italic-or-underline` | sheet | fix |  | ○ |  |
 | `heavy-borders` | sheet | fix |  | ○ |  |
 | `low-contrast` | sheet | propose |  | ○ |  |
+| `column-too-wide` | column | fix |  | ○ |  |
+| `too-many-lines` | cell | none |  | ○ |  |
+| `row-height-off` | row | fix |  | ○ |  |
+| `text-clipped` | cell | fix |  | ○ |  |
+| `wrap-bottom-aligned` | row | fix |  | ○ |  |
+
 
 <!-- rules:end -->
 
@@ -244,7 +256,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 | `xcel set <book> [--sheet S] --cells '<JSON>'` と `--cells -` | 複数のセルに 1 回で書く。JSON は番地と入力のオブジェクト（`{"A1": "=B1", "B2": "'12", "C3": ""}`。入力は 1 セルの `set` に打つ文字と同じで、数も `"12"` のように文字で書き、`""` で消す）。`-` なら同じ JSON を標準入力から読む（UTF-8 で渡す。先頭の BOM は落とす。読めなければ`--cells -: 標準入力を UTF-8 で読めない`で、サーバーにつなぐ前に断る）。空の文字は`{}`と同じく`--cells が空`で断る。1 回の呼び出しは 1 回の書き込みで、版は 1 つだけ上がり、画面のエージェントの変更の一覧でも 1 行になる。1 回に 65,536 セルまで。同じセルを 2 回書く JSON（`"a1"` と `"A1"` も同じセル）は断る。番地と入力の引数、`--key`、`--column`、`--header-rows` とは一緒に使えない。返事は 1 セルの `set` と同じ |
 | `xcel set <book> [--sheet S] --key 見出し=値 --column 見出し [--header-rows N\|N:M] <入力>` | キーの欄がその値の行の、`--column` の欄のセルに書く。見出しとキーの探し方は `xcel table --key` と同じ（見出しの全体か、一意な最下段の見出し。値は `table` が出す文字で比べる）。サーバーが書くときに番地を決めるので、読んだ後に人が行を足しても、書くときの行に当たる。当たる行が無いか 2 つ以上あるとき、欄が複数の列にまたがるときは断る。返事は番地で書いたときと同じで、書いた番地は `written[].at` にある |
 | `xcel format <book> [--sheet S] <範囲> [--num-fmt 書式] [--bold\|--no-bold] [--fill #RRGGBB\|none] [--align general\|left\|center\|right] [--valign top\|center\|bottom] [--wrap\|--no-wrap] [--border bottom\|top\|left\|right\|outside\|all\|none [--line thin\|medium]]` | 範囲（`B2:D4` か `B2`）の全部のセルの書式を変える。下の「書式を変える」を見る |
-| `xcel fix <book> [--sheet S] --rule a[,b] [--range A1:H20] [--dry-run]` | check の名指した規則の当たるセルを直す。下の「check の提案を直す」を見る |
+| `xcel fix <book> [--sheet S] --rule a[,b] [--range A1:H20] [--max-col-chars N] [--height-slack N] [--dry-run]` | check の名指した規則の当たるセルを直す。下の「check の提案を直す」を見る |
 | `xcel add-sheet <book> <名前>` | 空のシートを末尾に足す。下の「シートの足し、名前の変更、削除」を見る |
 | `xcel rename-sheet <book> <シート> <新しい名前>` | シートの名前を変え、ブック中の式と名前の定義のシートの名前も書き換える |
 | `xcel delete-sheet <book> <シート>` | シートを消す。ほかの式でこのシートを指す参照は `#REF!` になる |
@@ -325,13 +337,19 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
   - `missing-thousands-separator`: 形式を`#,##0`にする。小数は、General なら見えている桁の`0`、`0`と`#`と`.`だけの形式なら今の小数の部分（`0.00`は`#,##0.00`）。ほかの形式（通貨、文字、節の分かれた形式、`000000`のように 0 で桁を埋める形式、指数で見せている数）は直さず`skipped`に`complex-format`で入れる
   - `italic-or-underline`: 斜体を外す
   - `heavy-borders`: 太い線の辺を同じ色の細い線にする。格子と見たシートは、値のあるセルの左右の線と、その左右の隣のセルの向かいの辺を消し、横の線だけの表にする
-- 返事は`{"version", "sheet"?, "dry_run", "fixed", "skipped", "failed", "renamed"?}`。`fixed`は当てた直し（`--dry-run`なら当てる直し）で、並びはシートの順、番地の順。1 件は`{"rules", "sheet", "at", …}`で、値の直しは`before`と`after`（`set`の`written`と同じ`{"value": …}`の形）、書式の直しは替えた所（`num_fmt`、`italic`、`border`: 辺ごとに`"thin"`か`"erase"`）と、当てたときだけ`style_before`と`style_after`。`sheet`は直した最初のシート
+  - `column-too-wide`: 列の幅を`check`の`limit`にし、その幅に収まらなくなる文字のセルだけ折り返し、2 行以上になった行の高さを中身に合わせる。`--range`と交わる列は、列の全部のセルを直す。上限は`--max-col-chars`で変える
+  - `row-height-off`の当たる行は`--height-slack`で変える（`check`と同じ閾値を渡す）
+  - `row-height-off`: 行の高さを`row-height … fit`と同じ高さにする（1 行なら既定の高さ）
+  - `text-clipped`: そのセルを折り返し、その行の高さを中身に合わせる
+  - `wrap-bottom-aligned`: 当たったセルを上揃えにする
+  - 行の高さと縦の揃えは、同じ`fix`で直す列の幅と折り返しを当てた後の行の数で決める。書式、列の幅、行の高さ、値の順に当てるので、`padding-spaces`や`number-as-text`と一緒に名指すと、行の高さは値を直す前の文字で数える。値の直しを先に当ててから、段 C の規則を名指す
+- 返事は`{"version", "sheet"?, "dry_run", "fixed", "skipped", "failed", "renamed"?}`。`fixed`は当てた直し（`--dry-run`なら当てる直し）で、並びはシートの順、番地の順。1 件は`{"rules", "sheet", "at", …}`で、`at`はセル（`C7`）か列（`E:E`）か行（`5:5`）。値の直しは`before`と`after`（`set`の`written`と同じ`{"value": …}`の形）、書式の直しは替えた所（`num_fmt`、`italic`、`border`: 辺ごとに`"thin"`か`"erase"`、`wrap`、`vertical`）と、当てたときだけ`style_before`と`style_after`。列の幅の直しは`before`（`null`は既定の幅）と`after`、行の高さの直しは`before`と`after`が`{"height", "fit"}`（`row-height`の返事の`before`と同じ。`height`の`null`は既定の高さ）。列と行の大きさは、`before`を`col-width`と`row-height`に渡せば戻る。`sheet`は直した最初のシート
 - `skipped`は直さないと決めたセル（`{"rule", "sheet", "at", "why"}`。`why`は`complex-format`か`unreadable-format`）で、終了コードは 0 のまま。`failed`は当てようとして書けなかったもの（`{"sheet", "at"?, "why"}`。`set`の`skipped`と同じ理由か、シートが断った文）で、1 件でもあれば終了コード 1。版は当てる前に上げるので、`failed`だけのときも 1 つ上がる
 - 表の見出しのセルを直して列の名前が変わると、`renamed`に`set`と同じ形で入る
 - 直すものが無いか`--dry-run`なら、版を上げない。直した後に同じ規則で`check`すると、そのセルは当たらない
 - 値の直しは、`set`と同じくエージェントの変更の一覧に載る。書式の直しは`xcel format`と同じく載らない。書式を戻すには、`fixed`の`style_before`と`style_after`を`POST /api/format`の`restore`（上の「書式を変える」）に渡す
 - styles.xml の無いブックで書式の直しを含むと 409 で、値も直さない
-- HTTP の`POST /api/fix`は`{"sheet"?, "rules": [名前], "range"?, "dry_run"?, "base"?}`を受ける
+- HTTP の`POST /api/fix`は`{"sheet"?, "rules": [名前], "range"?, "dry_run"?, "base"?, "max_col_chars"?, "height_slack"?}`を受ける（閾値は`check`の本文と同じ欄。`max_lines`は直しに効かないので 400）
 
 ## シートの足し、名前の変更、削除、並べ替え
 
@@ -415,7 +433,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 行は`3`か`3:8`（1 から数える）、列は`C`か`C:F`で渡す。1 回に 65,536 本まで。大きさは 10 進の数だけを受ける
 - 行の高さは 2 種類ある。手で決めた高さ（xlsx の`customHeight="1"`の付いた`ht`）と、中身に合わせた高さ（`customHeight`の無い`ht`。Excel が書くか、画面が改行に合わせて伸ばしたか、`fit`で書いた）。`xcel row-height`に数を渡すと、手で決めた高さを書く
 - `xcel row-height <book> [--sheet S] <行>[:<行>] fit`は、行の高さを中身に合わせる（Excel の「行の高さの自動調整」）。行ごとに、その行の全部の列のセル（文字か表示の文字があるもの。隠した列と結合の中は除く）から、描く行の数の一番多いものを数える。折り返すセルは列の幅で分けた行と改行の数、折り返さないセルは 1 行。2 行からは中身に合わせた高さ（1 行ごとに 10.5 ポイントと上下の余白）、1 行までは既定の高さにする。手で決めた高さの行も変える。隠した行は変えない。字の幅は画面と同じ字形を測れないので、画面の測りより狭くならないように見積もる。画面の「高さを中身に合わせる」より 1 行高くなることがある
-- `xcel col-width <book> [--sheet S] <列>[:<列>] fit`は、列の幅を中身に合わせる（Excel の「列の幅の自動調整」）。列ごとに、その列のセル（文字か表示の文字があるもの。隠した行と結合の中は除く）の表示の文字を改行で段に分け、一番広い段に左右の余白を足した幅にする。折り返すセルも段の幅で測る。文字の無い列と隠した列は変えない。字の幅は行と同じ見積もりで、画面の「幅を中身に合わせる」より広くなることがある
+- `xcel col-width <book> [--sheet S] <列>[:<列>] fit`は、列の幅を中身に合わせる（Excel の「列の幅の自動調整」）。列ごとに、その列のセル（文字か表示の文字があるもの。隠した行と結合の中は除く）の表示の文字を改行で段に分け、一番広い段に左右の余白を足した幅にする。折り返すセルも段の幅で測る。文字の無い列と隠した列は変えない。字の幅は行と同じ見積もりで、画面の「幅を中身に合わせる」より広くなることがある。長い文の列を`fit`すると全角 30 字の幅を超えて読みにくくなるので、`xcel check --profile report`の`column-too-wide`を見て、`xcel fix --rule column-too-wide`で幅、折り返し、行の高さを 1 つの版で直す
 - 返事は `{"version", "sheet", "axis": "rows"|"cols", "at": 0 から数えた行か列, "count", "size", "before": [{"at", "count", "height" か "width", "expect", "fit"?}], "skipped": [{"at", "count", "height" か "width", "why"}]}`。`before`は変える前の大きさを、同じ大きさと種類が続く範囲にまとめたもの（`null`は既定）。項目の`expect`は書いた後の大きさで、`fit`は前の高さが中身に合わせた高さだったときだけ`true`。何も変わらなければ版は上がらない。範囲が 2 つ以上の本文（下の範囲の並び）では、`at`、`count`、`size`を付けず、`before`と`skipped`は全部の範囲の分を本文の順につなぐ
 - 元に戻すは、`before`を範囲の並び（`{"sheet", "heights" か "widths": before}`）にして HTTP の口へ 1 回で送る。`expect`の付いた範囲は、今の大きさが`expect`と違う行か列（書いた後にほかで変えたもの）を書かず、`skipped`に`"why": "changed"`と今の大きさを返す
 - 大きさの変更は`xcel changes`に入らない

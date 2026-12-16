@@ -38,6 +38,20 @@ pub(all) enum Suggestion {
   ItalicOrUnderline(SheetHits)
   HeavyBorders(SheetHits)
   LowContrast(SheetHits)
+  /// 文字のある列の幅（width）が上限（limit。全角 max_col_chars 字の幅）を超える。どちらも文字の幅が単位
+  ColumnTooWide(sheet~ : String, col~ : Int32, width~ : Double, limit~ : Double)
+  /// 折り返すセルを lines 行に描く
+  TooManyLines(sheet~ : String, at~ : @core.CellRef, lines~ : Int32)
+  /// 書かれた高さ（height）と中身の高さ（fit）がずれる。どちらもポイントで、None は既定の高さ
+  RowHeightOff(sheet~ : String, row~ : Int32, height~ : Double?, fit~ : Double?)
+  TextClipped(sheet~ : String, at~ : @core.CellRef)
+  /// 行 row の、下に揃ったセル。count はセルの数、samples は横に続いたセルの最初の 5 つの範囲
+  WrapBottomAligned(
+    sheet~ : String,
+    row~ : Int32,
+    count~ : Int32,
+    samples~ : Array[@core.Range],
+  )
 }
 
 ///|
@@ -77,14 +91,24 @@ pub fn Suggestion::rule(self : Suggestion) -> CheckRule {
     ItalicOrUnderline(_) => ItalicOrUnderline
     HeavyBorders(_) => HeavyBorders
     LowContrast(_) => LowContrast
+    ColumnTooWide(..) => ColumnTooWide
+    TooManyLines(..) => TooManyLines
+    RowHeightOff(..) => RowHeightOff
+    TextClipped(..) => TextClipped
+    WrapBottomAligned(..) => WrapBottomAligned
   }
 }
 
 ///|
-/// シートの中の並びの位置（行、列）。シートの単位は頭、列の単位はその次で列の順、セルは番地。
+/// シートの中の並びの位置（行、列）。シートの単位は頭、列の単位はその次で列の順、セルは番地、行の単位はその行のセルの前。
 fn Suggestion::position(self : Suggestion) -> (Int32, Int32) {
   match self {
-    InconsistentFormula(at~, ..) | OmitsAdjacent(at~, ..) => (at.row, at.col)
+    InconsistentFormula(at~, ..)
+    | OmitsAdjacent(at~, ..)
+    | TooManyLines(at~, ..)
+    | TextClipped(at~, ..) => (at.row, at.col)
+    RowHeightOff(row~, ..) | WrapBottomAligned(row~, ..) => (row, -1)
+    ColumnTooWide(col~, ..) => (-1, col)
     NumberAsText(h)
     | PaddingSpaces(h)
     | LeadingDecimalPoint(h)
@@ -137,6 +161,42 @@ pub fn Suggestion::to_json(self : Suggestion) -> Json {
       h.put_json(o)
       o["unit"] = Json::string(unit)
     }
+    ColumnTooWide(sheet~, col~, width~, limit~) => {
+      o["sheet"] = Json::string(sheet)
+      o["at"] = Json::string(FixAt::Col(col).to_a1())
+      o["width"] = Json::number(width)
+      o["limit"] = Json::number(limit)
+    }
+    TooManyLines(sheet~, at~, lines~) => {
+      o["sheet"] = Json::string(sheet)
+      o["at"] = Json::string(at.to_a1())
+      o["lines"] = Json::number(lines.to_double())
+      o["note"] = Json::string(
+        "文を短くするか、補足の列か外の資料へ移す",
+      )
+    }
+    RowHeightOff(sheet~, row~, height~, fit~) => {
+      let size = (h : Double?) => {
+        match h {
+          Some(v) => Json::number(v)
+          None => Json::null()
+        }
+      }
+      o["sheet"] = Json::string(sheet)
+      o["at"] = Json::string(FixAt::Row(row).to_a1())
+      o["height"] = size(height)
+      o["fit"] = size(fit)
+    }
+    TextClipped(sheet~, at~) => {
+      o["sheet"] = Json::string(sheet)
+      o["at"] = Json::string(at.to_a1())
+    }
+    WrapBottomAligned(sheet~, row~, count~, samples~) => {
+      o["sheet"] = Json::string(sheet)
+      o["at"] = Json::string(FixAt::Row(row).to_a1())
+      o["count"] = Json::number(count.to_double())
+      o["samples"] = Json::array(samples.map(r => Json::string(r.to_a1())))
+    }
   }
   o["fix"] = Json::string(spec.fix.name())
   Json::object(o)
@@ -183,11 +243,13 @@ pub fn suggestions(
       found.append(omits_adjacent(book, sheet))
     }
     found.append(sheet_suggestions(book, sheet, rules))
+    found.append(
+      layout_suggestions(book, sheet, rules, options.limits, estimate_px),
+    )
     // 行、列、規則の順（シートの単位と列の単位は頭）
-    let rule_order = CheckRule::all()
     found.sort_by_key(s => {
       let (row, col) = s.position()
-      (row, col, rule_order.search(s.rule()).unwrap_or(0))
+      (row, col, s.rule().rank())
     })
     all.append(found)
   }

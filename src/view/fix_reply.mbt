@@ -18,6 +18,51 @@ pub(all) struct BorderFix {
 }
 
 ///|
+/// 直し 1 件が指す所。JSON の at は `C7`、`E:E`、`5:5`。
+/// WHY NOT 列を先頭のセル（E1）で表す: E1 の書式の直しと同じ at になり、読み手が列の幅の直しかセルの直しかを見分けられない。
+#derive(Eq, Hash, Debug)
+pub(all) enum FixAt {
+  Cell(@core.CellRef)
+  /// 0 から数えた列
+  Col(Int32)
+  /// 0 から数えた行
+  Row(Int32)
+}
+
+///|
+pub fn FixAt::to_a1(self : FixAt) -> String {
+  match self {
+    Cell(at) => at.to_a1()
+    Col(c) => {
+      let l = @core.col_to_letters(c)
+      "\{l}:\{l}"
+    }
+    Row(r) => "\{r + 1}:\{r + 1}"
+  }
+}
+
+///|
+/// to_a1 の逆。列と行は両端が同じ綴り（`E:E`、`5:5`）だけを受ける。
+pub fn FixAt::parse(s : String) -> FixAt? {
+  if @core.CellRef::parse(s) is Some(at) {
+    return Some(Cell(at))
+  }
+  guard s.split(":").collect() is [a, b] && a == b else { return None }
+  if @core.letters_to_col(a) is Some(c) && c >= 0 && c < @core.MAX_COLS {
+    return Some(Col(c))
+  }
+  guard a.length() > 0 && a.iter().all(ch => ch >= '0' && ch <= '9') else {
+    return None
+  }
+  let n = @string.parse_int(a, radix=10) catch { _ => return None }
+  if n >= 1 && n <= @core.MAX_ROWS {
+    Some(Row(n - 1))
+  } else {
+    None
+  }
+}
+
+///|
 /// 直し 1 件で変えたもの。
 #derive(Eq, Debug)
 pub(all) enum FixedChange {
@@ -29,8 +74,14 @@ pub(all) enum FixedChange {
     num_fmt~ : @core.NumFmtSpec?,
     italic~ : Bool?,
     border~ : BorderFix?,
+    wrap~ : Bool?,
+    vertical~ : @core.VAlign?,
     styles~ : (Int32, Int32)?,
   )
+  /// 列の幅（文字の幅）。before の None は既定の幅
+  Width(before~ : Double?, after~ : Double)
+  /// 行の高さ。None は既定の高さ
+  Height(before~ : @core.RowHeight?, after~ : @core.RowHeight?)
 }
 
 ///|
@@ -39,7 +90,7 @@ pub(all) enum FixedChange {
 pub(all) struct Fixed {
   rules : Array[CheckRule]
   sheet : String
-  at : @core.CellRef
+  at : FixAt
   change : FixedChange
 }
 
@@ -55,9 +106,13 @@ pub fn Fixed::of_edit(
       {
         rules,
         sheet,
-        at: write.at,
+        at: Cell(write.at),
         change: Value(before=write.expect, after=write.entry),
       }
+    ColWidth(sheet~, col~, before~, after~) =>
+      { rules, sheet, at: Col(col), change: Width(before~, after~), }
+    FitRowHeight(sheet~, row~, before~, after~) =>
+      { rules, sheet, at: Row(row), change: Height(before~, after~), }
     Format(sheet~, at~, patch~, border~) => {
       let side = (p : @core.SidePatch?) => {
         match p {
@@ -69,10 +124,12 @@ pub fn Fixed::of_edit(
       {
         rules,
         sheet,
-        at,
+        at: Cell(at),
         change: Format(
           num_fmt=patch.num_fmt,
           italic=patch.italic,
+          wrap=patch.wrap,
+          vertical=patch.vertical,
           border=border.map(b => {
             left: side(b.left),
             right: side(b.right),
@@ -95,7 +152,26 @@ pub fn Fixed::to_json(self : Fixed) -> Json {
     "sheet": Json::string(self.sheet),
     "at": Json::string(self.at.to_a1()),
   }
+  let height = (h : @core.RowHeight?) => {
+    let (size, fit) = match h {
+      Some(Custom(v)) => (Json::number(v), false)
+      Some(Fitted(v)) => (Json::number(v), true)
+      None => (Json::null(), false)
+    }
+    Json::object({ "height": size, "fit": Json::boolean(fit) })
+  }
   match self.change {
+    Width(before~, after~) => {
+      o["before"] = match before {
+        Some(w) => Json::number(w)
+        None => Json::null()
+      }
+      o["after"] = Json::number(after)
+    }
+    Height(before~, after~) => {
+      o["before"] = height(before)
+      o["after"] = height(after)
+    }
     Value(before~, after~) => {
       o["before"] = match before {
         Some(e) => e.to_json()
@@ -103,7 +179,13 @@ pub fn Fixed::to_json(self : Fixed) -> Json {
       }
       o["after"] = after.to_json()
     }
-    Format(num_fmt~, italic~, border~, styles~) => {
+    Format(num_fmt~, italic~, border~, wrap~, vertical~, styles~) => {
+      if wrap is Some(w) {
+        o["wrap"] = Json::boolean(w)
+      }
+      if vertical is Some(v) {
+        o["vertical"] = Json::string(v.to_attr())
+      }
       match num_fmt {
         Some(Code(c)) => o["num_fmt"] = Json::string(c)
         Some(Builtin(n)) => o["num_fmt"] = Json::number(n.to_double())
@@ -137,7 +219,7 @@ pub fn Fixed::to_json(self : Fixed) -> Json {
 }
 
 ///|
-/// Fixed::to_json の形から。after があれば値の直し、無ければ書式の直し。
+/// Fixed::to_json の形から。at が列なら幅、行なら高さの直し。セルなら、after があれば値の直し、無ければ書式の直し。
 pub fn Fixed::of_json(j : Json) -> Result[Fixed, String] {
   guard j is Object(o) else {
     return Err("fixed の項目がオブジェクトでない")
@@ -155,80 +237,135 @@ pub fn Fixed::of_json(j : Json) -> Result[Fixed, String] {
   guard o.get("sheet") is Some(String(sheet)) else {
     return Err("fixed に sheet が無い")
   }
-  guard o.get("at") is Some(String(a)) && @core.CellRef::parse(a) is Some(at) else {
+  guard o.get("at") is Some(String(a)) && FixAt::parse(a) is Some(at) else {
     return Err("fixed の at が番地でない")
   }
-  let change = match o.get("after") {
-    Some(a) => {
-      let after = match entry_of_json(a) {
-        Ok(e) => e
-        Err(m) => return Err("fixed の after: " + m)
-      }
+  let height = (k : String) => {
+    guard o.get(k) is Some(Object(h)) else {
+      return Err("fixed の \{k} が高さでない")
+    }
+    match (h.get("height"), h.get("fit")) {
+      (Some(Null), Some(False)) => Ok(None)
+      (Some(Number(v, ..)), Some(False)) => Ok(Some(@core.RowHeight::Custom(v)))
+      (Some(Number(v, ..)), Some(True)) => Ok(Some(@core.RowHeight::Fitted(v)))
+      _ => Err("fixed の \{k} が高さでない")
+    }
+  }
+  let change = match (at, o.get("after")) {
+    (Col(_), Some(Number(after, ..))) => {
       let before = match o.get("before") {
         Some(Null) => None
-        Some(b) =>
-          match entry_of_json(b) {
-            Ok(e) => Some(e)
-            Err(m) => return Err("fixed の before: " + m)
-          }
-        None => return Err("fixed に before が無い")
+        Some(Number(w, ..)) => Some(w)
+        _ => return Err("fixed の before が幅でない")
       }
-      FixedChange::Value(before~, after~)
+      FixedChange::Width(before~, after~)
     }
-    None => {
-      let num_fmt = match o.get("num_fmt") {
-        None => None
-        Some(String(c)) => Some(@core.NumFmtSpec::Code(c))
-        Some(Number(n, ..)) => Some(@core.NumFmtSpec::Builtin(n.to_int()))
-        Some(_) => return Err("fixed の num_fmt を読めない")
+    (Col(_), _) => return Err("fixed の after が幅でない")
+    (Row(_), _) => {
+      let before = match height("before") {
+        Ok(h) => h
+        Err(m) => return Err(m)
       }
-      let italic = match o.get("italic") {
-        None => None
-        Some(True) => Some(true)
-        Some(False) => Some(false)
-        Some(_) => return Err("fixed の italic が真偽でない")
+      let after = match height("after") {
+        Ok(h) => h
+        Err(m) => return Err(m)
       }
-      let border = match o.get("border") {
-        None => None
-        Some(Object(b)) => {
-          let side = (name : String) => {
-            match b.get(name) {
-              None => Ok(None)
-              Some(String("erase")) => Ok(Some(SideFix::Erase))
-              Some(String(s)) if @core.LineStyle::parse(s) is Some(style) =>
-                Ok(Some(SideFix::Line(style)))
-              Some(_) => Err("fixed の border の \{name} を読めない")
-            }
+      FixedChange::Height(before~, after~)
+    }
+    (Cell(_), after) =>
+      match after {
+        Some(a) => {
+          let after = match entry_of_json(a) {
+            Ok(e) => e
+            Err(m) => return Err("fixed の after: " + m)
           }
-          let left = match side("left") {
-            Ok(s) => s
-            Err(m) => return Err(m)
+          let before = match o.get("before") {
+            Some(Null) => None
+            Some(b) =>
+              match entry_of_json(b) {
+                Ok(e) => Some(e)
+                Err(m) => return Err("fixed の before: " + m)
+              }
+            None => return Err("fixed に before が無い")
           }
-          let right = match side("right") {
-            Ok(s) => s
-            Err(m) => return Err(m)
-          }
-          let top = match side("top") {
-            Ok(s) => s
-            Err(m) => return Err(m)
-          }
-          let bottom = match side("bottom") {
-            Ok(s) => s
-            Err(m) => return Err(m)
-          }
-          Some({ left, right, top, bottom, })
+          FixedChange::Value(before~, after~)
         }
-        Some(_) => return Err("fixed の border がオブジェクトでない")
+        None => {
+          let num_fmt = match o.get("num_fmt") {
+            None => None
+            Some(String(c)) => Some(@core.NumFmtSpec::Code(c))
+            Some(Number(n, ..)) => Some(@core.NumFmtSpec::Builtin(n.to_int()))
+            Some(_) => return Err("fixed の num_fmt を読めない")
+          }
+          let italic = match o.get("italic") {
+            None => None
+            Some(True) => Some(true)
+            Some(False) => Some(false)
+            Some(_) => return Err("fixed の italic が真偽でない")
+          }
+          let border = match o.get("border") {
+            None => None
+            Some(Object(b)) => {
+              let side = (name : String) => {
+                match b.get(name) {
+                  None => Ok(None)
+                  Some(String("erase")) => Ok(Some(SideFix::Erase))
+                  Some(String(s)) if @core.LineStyle::parse(s) is Some(style) =>
+                    Ok(Some(SideFix::Line(style)))
+                  Some(_) => Err("fixed の border の \{name} を読めない")
+                }
+              }
+              let left = match side("left") {
+                Ok(s) => s
+                Err(m) => return Err(m)
+              }
+              let right = match side("right") {
+                Ok(s) => s
+                Err(m) => return Err(m)
+              }
+              let top = match side("top") {
+                Ok(s) => s
+                Err(m) => return Err(m)
+              }
+              let bottom = match side("bottom") {
+                Ok(s) => s
+                Err(m) => return Err(m)
+              }
+              Some({ left, right, top, bottom, })
+            }
+            Some(_) =>
+              return Err("fixed の border がオブジェクトでない")
+          }
+          let styles = match (o.get("style_before"), o.get("style_after")) {
+            (None, None) => None
+            (Some(Number(b, ..)), Some(Number(a, ..))) =>
+              Some((b.to_int(), a.to_int()))
+            _ =>
+              return Err(
+                "fixed の style_before と style_after を読めない",
+              )
+          }
+          let wrap = match o.get("wrap") {
+            None => None
+            Some(True) => Some(true)
+            Some(False) => Some(false)
+            Some(_) => return Err("fixed の wrap が真偽でない")
+          }
+          let vertical = match o.get("vertical") {
+            None => None
+            Some(String(v)) if @core.VAlign::parse(v) is Some(va) => Some(va)
+            Some(_) => return Err("fixed の vertical を読めない")
+          }
+          FixedChange::Format(
+            num_fmt~,
+            italic~,
+            border~,
+            wrap~,
+            vertical~,
+            styles~,
+          )
+        }
       }
-      let styles = match (o.get("style_before"), o.get("style_after")) {
-        (None, None) => None
-        (Some(Number(b, ..)), Some(Number(a, ..))) =>
-          Some((b.to_int(), a.to_int()))
-        _ =>
-          return Err("fixed の style_before と style_after を読めない")
-      }
-      FixedChange::Format(num_fmt~, italic~, border~, styles~)
-    }
   }
   Ok({ rules, sheet, at, change, })
 }

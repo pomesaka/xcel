@@ -173,7 +173,7 @@ let commands : Array[CommandSpec] = [
   },
   {
     name: "check",
-    usage: "xcel check <book> [--profile report|data|default] [--rule a,b] [--no-rule c,d] [--limit N]",
+    usage: "xcel check <book> [--profile report|data|default] [--rule a,b] [--no-rule c,d] [--limit N] [--max-col-chars N] [--max-lines N] [--height-slack N]",
     summary: "直さないと壊れたままのもの（循環参照、指す先の無い構造化参照）と、規則で選んだ提案",
     kind: OnFiles,
   },
@@ -209,7 +209,7 @@ let commands : Array[CommandSpec] = [
   },
   {
     name: "fix",
-    usage: "xcel fix <book> [--sheet S] --rule a[,b] [--range A1:H20] [--dry-run]",
+    usage: "xcel fix <book> [--sheet S] --rule a[,b] [--range A1:H20] [--max-col-chars N] [--height-slack N] [--dry-run]",
     summary: "動いている xcel-serve を通して、check の名指した規則の当たるセルを直す（直せる規則だけ。値と書式を 1 つの版で）。--dry-run は直す中身だけを返す",
     kind: ThroughServer,
   },
@@ -684,7 +684,7 @@ fn parse_local(name : String, rest : Array[String]) -> Command raise UsageError 
     }
     "check" => {
       let (pos, flags) = parse_flags(rest, [
-        "profile", "rule", "no-rule", "limit",
+        "profile", "rule", "no-rule", "limit", "max-col-chars", "max-lines", "height-slack",
       ])
       guard pos is [path] else { raise bad() }
       let d = @view.CheckOptions::default()
@@ -696,6 +696,7 @@ fn parse_local(name : String, rest : Array[String]) -> Command raise UsageError 
         .get("limit")
         .map(s => parse_count("limit", s))
         .unwrap_or(d.limit),
+        limits: layout_limits(flags),
       }
       Query(path~, query=Check(options~), today=None)
     }
@@ -909,6 +910,28 @@ fn parse_rules(s : String?) -> Array[@view.CheckRule] raise UsageError {
   match @view.parse_rule_names(names) {
     Ok(r) => r
     Err(e) => raise UsageError(e)
+  }
+}
+
+///|
+/// check と fix の段 C の閾値の引数（--max-col-chars、--max-lines、--height-slack）。無い引数は既定の値。
+/// --height-slack は 0（ずれを許さない）から受ける。
+fn layout_limits(flags : Flags) -> @view.LayoutLimits raise UsageError {
+  let d = @view.LayoutLimits::default()
+  let slack = match flags.get("height-slack") {
+    Some(s) => parse_index("height-slack", s)
+    None => d.height_slack_lines
+  }
+  {
+    max_col_chars: flags
+    .get("max-col-chars")
+    .map(s => parse_count("max-col-chars", s))
+    .unwrap_or(d.max_col_chars),
+    max_lines: flags
+    .get("max-lines")
+    .map(s => parse_count("max-lines", s))
+    .unwrap_or(d.max_lines),
+    height_slack_lines: slack,
   }
 }
 

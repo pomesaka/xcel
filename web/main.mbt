@@ -1857,10 +1857,16 @@ fn on_change_event(app : App, e : @view.ChangeEvent) -> Unit {
     Hidden(r) => on_layout_and_values(app, r.sheet)
     AutoFilter(r) => on_layout_and_values(app, r.sheet)
     Merge(r) => on_layout_and_values(app, r.sheet)
-    // xcel fix は値と書式を 1 つの版で、いくつかのシートにまたがって変える（大きさは変えない）。塊を取り直し、
-    // 打つ先のセルの中身と書式も読み直す
-    Fix(_) => {
+    // xcel fix は値と書式と列の幅と行の高さを 1 つの版で、いくつかのシートにまたがって変える。塊を取り直し、
+    // 打つ先のセルの中身と書式も読み直す。開いているシートの大きさを変えたら、並びも読み直す
+    Fix(r) => {
       refetch_chunks(app)
+      if app.sheet is Some(sv) &&
+        r.fixed
+        .iter()
+        .any(f => f.sheet == sv.name && f.change is (Width(..) | Height(..))) {
+        reload_layout(app, sv.name)
+      }
       if app.is_editing() {
         load_format(app)
       } else {

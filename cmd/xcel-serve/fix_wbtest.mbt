@@ -104,6 +104,7 @@ test "POST /api/fix: dry_run は版もブックも書式の表も変えず、続
 test "POST /api/fix: 断るときは何も変えない" {
   let cases : Array[(String, String, Int32)] = [
     ("直せない規則", "{\"rules\":[\"merged-cells\"]}", 400),
+    ("直し方を出さない規則", "{\"rules\":[\"too-many-lines\"]}", 400),
     ("知らない規則", "{\"rules\":[\"nope\"]}", 400),
     ("空の規則", "{\"rules\":[]}", 400),
     (
@@ -181,4 +182,91 @@ test "POST /api/fix: シートをまたいで表示の形式と罫線を直し�
   let (status, _, _) = parts_of(handle_format(s, e, restore), e)
   assert_eq(status, 200)
   assert_eq(shown(s, "Zeta", "F1"), "12345")
+}
+
+///|
+/// 段 C の直しのテストのブック。Zeta の G 列は幅 120 で長い文字（G1）、H3 は右に値のある長い文字、9 行目は手で決めた
+/// 高さ 80 の 1 行の行、J5 は 3 行に折り返す文字で、隣の K5 は下揃え。
+fn layout_state() -> State {
+  let s = write_state()
+  let at = (a : String) => @core.CellRef::parse(a).unwrap()
+  let put = (a : String, cell : @core.Cell) => {
+    s.calc.set_cell("Zeta", at(a), cell) |> ignore
+  }
+  let zen = (n : Int32) => String::make(n, 'あ')
+  let wrap = s.book.styles
+    .with_format(0, { ..@core.FormatPatch::none(), wrap: Some(true), })
+    .unwrap()
+  put("G1", @core.Cell::new(Text(zen(40))))
+  put("H3", @core.Cell::new(Text(zen(8))))
+  put("I3", @core.Cell::new(Text("x")))
+  put("G9", @core.Cell::new(Text("y")))
+  put("J5", @core.Cell::new(Text(zen(15)), style=wrap.value))
+  put("K5", @core.Cell::new(Text("z")))
+  let sheet = s.book.sheet("Zeta").unwrap()
+  sheet
+  .set_sizes([
+    ColumnWidth(min=6, max=6, width=Some(120.0)),
+    RowHeight(first=8, last=8, height=Some(Custom(80.0))),
+  ])
+  .unwrap()
+  s
+}
+
+///|
+/// 段 C の直せる 4 規則の check の件数（report の閾値は既定）。
+fn layout_left(s : State) -> Array[Int32] {
+  let options : @view.CheckOptions = {
+    ..@view.CheckOptions::default(),
+    profile: Report,
+  }
+  let found = @view.suggestions(s.book, options)
+  ["column-too-wide", "row-height-off", "text-clipped", "wrap-bottom-aligned"].map(n => {
+      found.summary
+      .iter()
+      .find_first(p => p.0.spec().name == n)
+      .map(p => p.1)
+      .unwrap_or(-1)
+    },
+  )
+}
+
+///|
+test "POST /api/fix: 段 C の 4 規則を 1 つの版で直すと、check に残らず、2 回目は何も直さない" {
+  let s = layout_state()
+  let e = Edits::new()
+  assert_eq(layout_left(s).map(n => n > 0), [true, true, true, true])
+  let body = "{\"sheet\":\"Zeta\",\"rules\":[\"column-too-wide\",\"row-height-off\",\"text-clipped\",\"wrap-bottom-aligned\"]"
+  let (status, dry, changed) = fix_send(s, e, body + ",\"dry_run\":true}")
+  assert_eq(
+    (status, changed, e.version.now),
+    (200, false, 0),
+    msg=dry.stringify(),
+  )
+  let (status, reply, changed) = fix_send(s, e, body + "}")
+  assert_eq(
+    (status, changed, e.version.now),
+    (200, true, 1),
+    msg=reply.stringify(),
+  )
+  assert_eq(get(reply, "failed"), [])
+  // dry_run の返事は、当てた返事と同じ直し（高さは折り返しを当てた後で数えた値）
+  assert_eq(fixed_ats(reply), fixed_ats(dry))
+  // 1 行目と 3 行目は、G1 と H3 を折り返すと 2 行になるので、同じ行の下揃えのセルも上揃えにする
+  assert_eq(fixed_ats(reply), [
+    "wrap-bottom-aligned A1", "wrap-bottom-aligned B1", "wrap-bottom-aligned C1",
+    "column-too-wide G1", "text-clipped H3", "wrap-bottom-aligned I3", "wrap-bottom-aligned K5",
+    "column-too-wide G:G", "column-too-wide 1:1", "text-clipped 3:3", "row-height-off 5:5",
+    "row-height-off 9:9",
+  ])
+  assert_eq(layout_left(s), [0, 0, 0, 0])
+  let sheet = s.book.sheet("Zeta").unwrap()
+  assert_eq(
+    sheet.custom_column_width(6),
+    Some(@view.LayoutLimits::default().max_col_width()),
+  )
+  assert_eq(sheet.row_height_kind(8), None)
+  let (status, again, changed) = fix_send(s, e, body + "}")
+  assert_eq((status, changed, e.version.now), (200, false, 1))
+  assert_eq(get(again, "fixed"), [])
 }

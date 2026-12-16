@@ -17,8 +17,8 @@ fn wrote_cells(
     Fix(r) =>
       r.fixed.filter_map(f => {
         match f.change {
-          Value(before=Some(before), after~) if f.sheet == sheet =>
-            Some((f.at, before, after))
+          Value(before=Some(before), after~) if f.sheet == sheet &&
+            f.at is Cell(at) => Some((at, before, after))
           _ => None
         }
       })

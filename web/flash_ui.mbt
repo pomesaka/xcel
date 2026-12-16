@@ -134,10 +134,11 @@ fn changed_of_event(change : @view.Change, now : String?) -> Changed? {
       (
         sheet,
         r.fixed.filter_map(f => {
-          if f.sheet == sheet {
-            Some(cell(f.at))
-          } else {
-            None
+          guard f.sheet == sheet else { return None }
+          match f.at {
+            Cell(at) => Some(cell(at))
+            Col(c) => Some(line_range(Cols, c, 1, None))
+            Row(row) => Some(line_range(Rows, row, 1, None))
           }
         }),
         After("を直した"),

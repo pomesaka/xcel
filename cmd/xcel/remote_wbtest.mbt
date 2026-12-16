@@ -211,14 +211,21 @@ test "parse_remote: set、changes、save の引数" {
     ), // --sheet を省いた fix は全部のシートを直すので、最初のシートで埋めない
     (
       ["fix", "b.xlsx", "--rule", "number-as-text,padding-spaces"],
-      "b.xlsx POST /api/fix {\"rules\":[\"number-as-text\",\"padding-spaces\"],\"dry_run\":false}",
+      "b.xlsx POST /api/fix {\"rules\":[\"number-as-text\",\"padding-spaces\"],\"dry_run\":false,\"max_col_chars\":30,\"height_slack\":1}",
     ),
     (
       [
         "fix", "b.xlsx", "--sheet", "S", "--rule", "heavy-borders", "--range", "a1:c3",
         "--dry-run",
       ],
-      "b.xlsx POST /api/fix {\"rules\":[\"heavy-borders\"],\"dry_run\":true,\"sheet\":\"S\",\"range\":\"A1:C3\"}",
+      "b.xlsx POST /api/fix {\"rules\":[\"heavy-borders\"],\"dry_run\":true,\"sheet\":\"S\",\"range\":\"A1:C3\",\"max_col_chars\":30,\"height_slack\":1}",
+    ),
+    (
+      [
+        "fix", "b.xlsx", "--rule", "column-too-wide,row-height-off", "--max-col-chars",
+        "10",
+      ],
+      "b.xlsx POST /api/fix {\"rules\":[\"column-too-wide\",\"row-height-off\"],\"dry_run\":false,\"max_col_chars\":10,\"height_slack\":1}",
     ),
   ]
   for c in ok {
@@ -248,6 +255,10 @@ test "parse_remote: 引数の誤りを断る" {
     // fix は --rule が要り、直せない規則と知らない規則、--sheet の無い --range、--profile を断る
     ["fix", "b"],
     ["fix", "b", "--rule", "omits-adjacent"],
+    ["fix", "b", "--rule", "too-many-lines"],
+    // too-many-lines は直さないので、fix に --max-lines の使い道は無い
+    ["fix", "b", "--rule", "column-too-wide", "--max-lines", "3"],
+    ["fix", "b", "--rule", "column-too-wide", "--max-col-chars", "0"],
     ["fix", "b", "--rule", "no-such-rule"],
     ["fix", "b", "--rule", "heavy-borders", "--range", "A1:B2"],
     ["fix", "b", "--rule", "heavy-borders", "--profile", "report"],
