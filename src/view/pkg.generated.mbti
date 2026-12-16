@@ -277,6 +277,8 @@ pub fn row_height_of_px(Double) -> Double
 
 pub fn row_number_json(Int32) -> @json.Json
 
+pub fn row_px(Double) -> Double
+
 pub fn rows_json(Array[(Int32, Int32, Bool)]) -> @json.Json
 
 pub fn rows_of_json(@json.Json) -> Result[Array[(Int32, Int32, Bool)], String]
@@ -296,6 +298,24 @@ pub fn sheet_named(@core.Workbook, String?) -> @core.Sheet raise ReadError
 pub fn sheet_op_name(SheetOp) -> String
 
 pub fn shift_name(@core.CellShift) -> String
+
+pub let shot_default_scale : Int32
+
+pub let shot_hash_key : String
+
+pub let shot_max_px : Int32
+
+pub let shot_max_scale : Int32
+
+pub let shot_min_scale : Int32
+
+pub let shot_pad_after : Int32
+
+pub let shot_pad_before : Int32
+
+pub let shot_page_path : String
+
+pub fn shot_plan(SheetShape, @core.Range?, Int32) -> Result[(@core.Range, Int32, Int32), String]
 
 pub fn size_json(Double?) -> @json.Json
 
@@ -1276,6 +1296,7 @@ pub(all) enum Route {
   Comment(CommentOp)
   Channel
   Channels
+  Shot(ShotOp)
 }
 pub fn Route::parse(Method, String) -> Self?
 pub fn Route::path(Self) -> String
@@ -1445,9 +1466,58 @@ pub(all) struct SheetShape {
   filter : @json.Json
   chunk : (Int32, Int32)
 }
+pub fn SheetShape::col_px_list(Self, Int32) -> Array[Double]
+pub fn SheetShape::drawn_range(Self) -> @core.Range
 pub fn SheetShape::of_json(@json.Json) -> Result[Self, String]
 pub fn SheetShape::of_sheet(@core.Sheet) -> Self
+pub fn SheetShape::row_px_list(Self, Int32) -> Array[Double]
 pub fn SheetShape::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ShotOp {
+  Start
+  Spec
+  Done
+  Result
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ShotOutcome {
+  Png(String)
+  Failed(String)
+}
+pub fn ShotOutcome::of_json(@json.Json) -> Result[Self, String]
+pub fn ShotOutcome::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ShotPoll {
+  Pending
+  Finished(ShotOutcome)
+  Gone
+}
+pub fn ShotPoll::of_json(@json.Json) -> Result[Self, String]
+pub fn ShotPoll::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ShotRequest {
+  sheet : String?
+  range : String?
+  scale : Int32
+}
+pub fn ShotRequest::of_json(@json.Json) -> Result[Self, String]
+pub fn ShotRequest::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ShotSpec {
+  id : String
+  sheet : String
+  range : String
+  width : Int32
+  height : Int32
+  scale : Int32
+}
+pub fn ShotSpec::of_json(@json.Json) -> Result[Self, String]
+pub fn ShotSpec::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SideFix {

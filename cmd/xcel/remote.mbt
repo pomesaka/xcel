@@ -1153,9 +1153,10 @@ async fn send(
   server : Server,
   route : @view.Route,
   body : Json?,
+  query~ : Array[(String, String)] = [],
 ) -> (Int32, Json) {
   let start = "xcel-serve を起動し直してから打つ"
-  let path = route.path()
+  let path = route.url(query)
   let (head, reply) = try {
     match (route.verb(), body) {
       (Get, _) =>

@@ -37,6 +37,8 @@ pub async fn running_servers_in(String, (Int32) -> Bool) -> Array[RunningServer]
 
 pub fn servers_dir() -> String?
 
+pub fn shot_profile_dir() -> String?
+
 pub fn stale_since(ProcessImage) -> Bool?
 
 pub fn token_path() -> String?

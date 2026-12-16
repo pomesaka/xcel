@@ -184,6 +184,12 @@ pub fn servers_dir() -> String? {
 }
 
 ///|
+/// xcel shot が起動する Chrome の使い捨てのプロファイル。~/.cache/xcel/shot-<このプロセスの PID>。HOME が無ければ None。
+pub fn shot_profile_dir() -> String? {
+  cache_dir().map(d => d + "/shot-\{own_pid()}")
+}
+
+///|
 /// dir に、port で待つこのプロセスの記録を書き、そのパスを返す。サーバーは終わるときにこれを消す。
 /// 同じポートの古い記録（止まったサーバーの残り）は上書きする。ポートは同時に 1 つのプロセスしか待てない。
 pub async fn register_server(dir : String, port : Int32) -> String {

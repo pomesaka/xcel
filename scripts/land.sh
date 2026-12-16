@@ -126,6 +126,13 @@ if changed src/url cmd/xcel cmd/xcel-serve; then
     stop channel "チャネルの確かめ（scripts/channel-e2e.py）が通らなかったので main は動かしていない"
   fi
 fi
+# xcel shot の口、CLI、撮影のページの流れを変えたときは、本物の xcel-serve と CLI を偽の Chrome でつないで確かめる
+if changed src/view cmd/xcel cmd/xcel-serve cmd/local web; then
+  moon build --target native --release >/dev/null
+  if ! python3 -I scripts/shot-e2e.py >&2; then
+    stop shot "xcel shot の確かめ（scripts/shot-e2e.py）が通らなかったので main は動かしていない"
+  fi
+fi
 # main を動かす直前に、動かす先（@）が、この land の作ったマージのままかを確かめる。同時の land はロックが
 # 防ぐが、ロックを通らない jj（検査の中の jj、手で打った jj）で作業コピーか main が動くと、衝突のコミットや
 # 空のコミットへ main を動かしてしまう。マージは change_id で比べる（検査の moon info が .mbti を書き換えて

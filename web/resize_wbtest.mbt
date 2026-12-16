@@ -99,7 +99,7 @@ test "col_width_of_px と row_height_of_px: 画面の換算に戻すと同じピ
   }
   for px in 8..<=545 {
     let p = px.to_double()
-    assert_eq(row_px(@view.row_height_of_px(p)), p, msg="行 \{px}")
+    assert_eq(@view.row_px(@view.row_height_of_px(p)), p, msg="行 \{px}")
   }
   // (名前, 換算, 期待)
   let cases : Array[(String, Double, Double)] = [

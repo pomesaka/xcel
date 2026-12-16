@@ -440,36 +440,12 @@ fn SheetView::of_shape(
     16384,
     @cmp.maximum(@cmp.maximum(shape.cols, reach.col + 1) + extra_cols, min_cols),
   )
-  let def_w = shape.default_col_width.unwrap_or(@view.default_col_width)
-  let heights = Array::make(n_rows, row_px(shape.default_row_height))
+  let heights = shape.row_px_list(n_rows)
   let row_heights : Map[Int32, Double] = Map([])
   for p in shape.row_heights {
     row_heights[p.0] = p.1
-    if p.0 < n_rows {
-      heights[p.0] = row_px(p.1)
-    }
   }
-  for r in shape.hidden_rows {
-    if r < n_rows {
-      heights[r] = 0.0
-    }
-  }
-  let widths = Array::make(n_cols, @view.col_px(def_w))
-  for p in shape.col_widths {
-    let w = @view.col_px(p.2)
-    for c in p.0..<=p.1 {
-      if c < n_cols {
-        widths[c] = w
-      }
-    }
-  }
-  for p in shape.hidden_cols {
-    for c in p.0..<=p.1 {
-      if c < n_cols {
-        widths[c] = 0.0
-      }
-    }
-  }
+  let widths = shape.col_px_list(n_cols)
   let merges = shape.merges.map(m => {
     r0: m.start.row,
     c0: m.start.col,
@@ -1185,22 +1161,15 @@ fn request_chunks(
       @cmp.minimum(n_rows, r1 + sv.chunk_rows / 2),
     ),
   ]
+  // (列の範囲, draw の draw_block に渡す cmin)。左からはみ出してくる文字の分は chunks_for が広げる
   let cr = [
-    (0, sv.freeze_cols),
-    (@cmp.maximum(sv.freeze_cols, c0 - sv.lookback()), @cmp.minimum(n_cols, c1)),
+    (0, sv.freeze_cols, 0),
+    (@cmp.maximum(sv.freeze_cols, c0), @cmp.minimum(n_cols, c1), sv.freeze_cols),
   ]
   let want = []
   for a in rr {
     for b in cr {
-      for k in chunks_in_view(a.0, a.1, b.0, b.1, sv.chunk_rows, sv.chunk_cols) {
-        want.push(k)
-      }
-    }
-  }
-  // 見える結合の左上のセルは、別の塊にあることがある
-  for m in sv.merges {
-    if m.r1 >= r0 && m.r0 < r1 && m.c1 >= c0 && m.c0 < c1 {
-      want.push((m.r0 / sv.chunk_rows, m.c0 / sv.chunk_cols))
+      want.append(chunks_for(sv, a.0, a.1, b.0, b.1, b.2))
     }
   }
   sv.tick += 1
@@ -1217,6 +1186,35 @@ fn request_chunks(
       fetch_chunk(app, sv, k, fn(_) { () })
     }
   }
+}
+
+///|
+/// 行 [r0, r1) と列 [c0, c1) を描くのに要る塊。列は左からはみ出してくる文字の分（lookback）を左へ広げ、cmin より
+/// 左へは広げない。cmin は、同じ範囲を描く draw_block に渡す cmin（文字がはみ出してよい左端）と同じ値を渡す。
+/// 範囲にかかる結合の左上のセルは別の塊にあることがあるので、その塊も入れる。
+/// 画面（request_chunks）と撮影のページ（shot.mbt）が通る。
+fn chunks_for(
+  sv : SheetView,
+  r0 : Int32,
+  r1 : Int32,
+  c0 : Int32,
+  c1 : Int32,
+  cmin : Int32,
+) -> Array[(Int32, Int32)] {
+  if r0 >= r1 || c0 >= c1 {
+    return []
+  }
+  let from_c = @cmp.minimum(c0, @cmp.maximum(cmin, c0 - sv.lookback()))
+  let want = chunks_in_view(r0, r1, from_c, c1, sv.chunk_rows, sv.chunk_cols)
+  for m in sv.merges {
+    if m.r1 >= r0 && m.r0 < r1 && m.c1 >= c0 && m.c0 < c1 {
+      let k = (m.r0 / sv.chunk_rows, m.c0 / sv.chunk_cols)
+      if !want.contains(k) {
+        want.push(k)
+      }
+    }
+  }
+  want
 }
 
 ///|
@@ -1482,6 +1480,11 @@ fn open_sheet(app : App, i : Int32) -> Unit {
 
 ///|
 fn main {
+  // 撮影のページ（xcel shot）は、格子を 1 回描いて返すだけの別の入口
+  if page_path() == @view.shot_page_path {
+    shot_main()
+    return
+  }
   let app : App = {
     token: hash_param("k"),
     ctx: canvas_ctx(),

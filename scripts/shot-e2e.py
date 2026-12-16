@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""xcel shot を、本物の xcel-serve と CLI を偽の Chrome でつないで、端から端まで確かめる。
+
+    python3 -I scripts/shot-e2e.py
+
+偽の Chrome（XCEL_CHROME に置く Python）は、渡された URL の #t= の印の id で、撮影のページと同じ口を叩く。
+本物の Chrome で画面と同じに描けるかは、.claude/skills/verify/SKILL.md の「xcel shot を確かめる」で手で見る。
+
+1. 撮れる: 終了コード 0、標準出力の 6 欄、--out のバイト列が偽の Chrome が送った PNG、Chrome の引数にトークンが無く
+   印の id がある、使い捨てのプロファイルが消えている
+2. 印の口: 印で書く口、SSE、/api/book、別のシートの形、印の作成、結果の口は 401。結果を返した後は撮るシートの形も 401。
+   トークンで /api/shot/spec は 401
+3. 撮影のページが {error} を返す: すぐに 1 で終わり、その理由が文に入る
+4. Chrome が撮る前に終わる: すぐに 1 で終わり、終了コードと標準エラーの末尾が文に入る。プロファイルが消えている
+5. 断り: サーバーが無い、XCEL_CHROME が無いパス、大きすぎる範囲（Chrome を起動しない）
+
+前提: moon build --target native --release を済ませてある。HOME を一時のフォルダにするので、手元のトークンに触らない。
+失敗すれば、どの段で何が違ったかを出して終了コード 1。
+"""
+
+import base64
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BIN = os.path.join(ROOT, "_build", "native", "release", "build", "cmd")
+SERVE = os.path.join(BIN, "xcel-serve", "xcel-serve.exe")
+CLI = os.path.join(BIN, "xcel", "xcel.exe")
+TIMEOUT = 10.0
+# 1×1 の PNG
+PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+)
+
+# 偽の Chrome。最後の引数の URL から port と印の id を読み、FAKE_MODE で振る舞いを変える。
+# 調べたことは FAKE_OUT の JSON に書く。撮った後は、本物と同じく止められるまで動き続ける
+FAKE_CHROME = r'''
+import json, os, sys, time, urllib.request, urllib.error, base64
+url = sys.argv[-1]
+base, frag = url.split("#", 1)
+origin = base[: base.index("/shot")]
+shot_id = frag.split("=", 1)[1]
+out = {"argv": sys.argv[1:], "codes": {}}
+def call(method, path, body=None):
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(origin + path, data=data, method=method)
+    req.add_header("x-xcel-token", shot_id)
+    if data is not None:
+        req.add_header("content-type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+def save():
+    with open(os.environ["FAKE_OUT"], "w") as f:
+        json.dump(out, f)
+mode = os.environ["FAKE_MODE"]
+if mode == "exit":
+    sys.stderr.write("前の行\n偽の Chrome が落ちた\n")
+    save()
+    sys.exit(3)
+status, body = call("GET", "/api/shot/spec")
+out["codes"]["spec"] = status
+spec = json.loads(body)
+out["spec"] = spec
+name = urllib.parse.quote(spec["sheet"])
+out["codes"]["sheet"] = call("GET", "/api/sheet?name=" + name)[0]
+out["codes"]["cells"] = call("GET", "/api/cells?name=" + name + "&r=0&c=0")[0]
+out["codes"]["other_sheet"] = call("GET", "/api/sheet?name=nope")[0]
+out["codes"]["no_name_sheet"] = call("GET", "/api/sheet")[0]
+out["codes"]["book"] = call("GET", "/api/book")[0]
+out["codes"]["set"] = call("POST", "/api/set", {"sheet": spec["sheet"], "cells": [{"at": "A1", "value": 1}]})[0]
+out["codes"]["events"] = call("GET", "/api/events")[0]
+out["codes"]["start"] = call("POST", "/api/shot", {"scale": 1})[0]
+out["codes"]["result"] = call("GET", "/api/shot/result?id=" + shot_id)[0]
+if mode == "error":
+    out["codes"]["done"] = call("POST", "/api/shot/done", {"error": "偽のページの失敗"})[0]
+else:
+    out["codes"]["done"] = call("POST", "/api/shot/done", {"png": os.environ["FAKE_PNG"]})[0]
+out["codes"]["sheet_after_done"] = call("GET", "/api/sheet?name=" + name)[0]
+out["codes"]["done_again"] = call("POST", "/api/shot/done", {"error": "2 回目"})[0]
+save()
+while True:
+    time.sleep(1)
+'''
+
+
+class Failed(Exception):
+    pass
+
+
+def check(cond, what):
+    if not cond:
+        raise Failed(what)
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def run(work):
+    home = os.path.join(work, "home")
+    root = os.path.join(work, "project")
+    os.makedirs(home)
+    os.makedirs(root)
+    book = os.path.join(root, "book.xlsx")
+    subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "make-check-book.py"), book], check=True)
+    book = os.path.realpath(book)
+    fake = os.path.join(work, "fake-chrome")
+    with open(fake, "w") as f:
+        f.write("#!%s -I\nimport urllib.parse\n%s" % (sys.executable, FAKE_CHROME))
+    os.chmod(fake, 0o755)
+    fake_out = os.path.join(work, "fake.json")
+    port = free_port()
+    env = dict(os.environ, HOME=home, XCEL_PORT=str(port), XCEL_CHROME=fake, FAKE_OUT=fake_out,
+               FAKE_PNG=base64.b64encode(PNG).decode())
+    cache = os.path.join(home, ".cache", "xcel")
+    serve = subprocess.Popen([SERVE, book], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env)
+    try:
+        first = serve.stdout.readline().decode()
+        m = re.search(r"#k=(\S+)", first)
+        check(m, "xcel-serve の 1 行目に URL が無い: %r" % first)
+        token = m.group(1)
+
+        def shot(args, mode="ok", extra=None):
+            if os.path.exists(fake_out):
+                os.remove(fake_out)
+            e = dict(env, FAKE_MODE=mode, **(extra or {}))
+            t0 = time.time()
+            p = subprocess.run([CLI, "shot", book] + args, cwd=root, env=e, capture_output=True, text=True,
+                               timeout=60)
+            return p.returncode, p.stdout, p.stderr, time.time() - t0
+
+        def fake_report():
+            check(os.path.exists(fake_out), "偽の Chrome が調べたことを書いていない")
+            with open(fake_out) as f:
+                return json.load(f)
+
+        def profiles():
+            return [n for n in os.listdir(cache) if n.startswith("shot-")]
+
+        # 1. 撮れる
+        out_png = os.path.join(work, "out.png")
+        code, out, err, _ = shot(["--range", "A1:B2", "--scale", "1", "--out", out_png])
+        check(code == 0, "撮れない（%d）: %s" % (code, err))
+        j = json.loads(out)
+        check(sorted(j) == ["height", "out", "range", "scale", "sheet", "width"], "標準出力の欄: %s" % j)
+        check(j["range"] == "A1:B2" and j["scale"] == 1, "範囲か倍率が違う: %s" % j)
+        with open(out_png, "rb") as f:
+            check(f.read() == PNG, "--out のバイト列が送った PNG と違う")
+        r = fake_report()
+        check(r["spec"]["width"] == j["width"] and r["spec"]["height"] == j["height"], "spec と出力の大きさが違う")
+        check(not any(token in a for a in r["argv"]), "Chrome の引数にトークンがある")
+        check(r["argv"][-1].endswith("/shot#t=" + r["spec"]["id"]), "Chrome の URL に印の id が無い: %s" % r["argv"][-1])
+        check(profiles() == [], "使い捨てのプロファイルが残った: %s" % profiles())
+
+        # 2. 印の口
+        want = {"spec": 200, "sheet": 200, "cells": 200, "other_sheet": 401, "no_name_sheet": 401, "book": 401,
+                "set": 401, "events": 401, "start": 401, "result": 401, "done": 200, "sheet_after_done": 401,
+                "done_again": 401}
+        check(r["codes"] == want, "印の口の状態の番号: %s" % r["codes"])
+        import urllib.request
+        import urllib.error
+        req = urllib.request.Request("http://127.0.0.1:%d/api/shot/spec" % port)
+        req.add_header("x-xcel-token", token)
+        try:
+            urllib.request.urlopen(req, timeout=TIMEOUT)
+            check(False, "トークンで /api/shot/spec が通った")
+        except urllib.error.HTTPError as e:
+            check(e.code == 401, "トークンの /api/shot/spec が %d" % e.code)
+
+        # 3. 撮影のページが {error} を返す
+        code, _, err, took = shot(["--out", out_png], mode="error")
+        check(code == 1 and "偽のページの失敗" in err, "ページの失敗の理由が出ない（%d）: %s" % (code, err))
+        check(took < TIMEOUT, "ページの失敗で %.1f 秒待った" % took)
+
+        # 4. Chrome が撮る前に終わる
+        code, _, err, took = shot(["--out", out_png], mode="exit")
+        check(code == 1 and "終了コード 3" in err and "偽の Chrome が落ちた" in err,
+              "Chrome の終了の理由が出ない（%d）: %s" % (code, err))
+        check(took < TIMEOUT, "Chrome の終了で %.1f 秒待った" % took)
+        check(profiles() == [], "Chrome が終わった後にプロファイルが残った: %s" % profiles())
+
+        # 5. 断り
+        code, _, err, _ = shot(["--out", out_png], extra={"XCEL_PORT": str(free_port())})
+        check(code == 1 and "起動してから打つ" in err, "サーバーが無いのに断らない（%d）: %s" % (code, err))
+        code, _, err, _ = shot(["--out", out_png], extra={"XCEL_CHROME": os.path.join(work, "nope")})
+        check(code == 1 and "XCEL_CHROME" in err, "XCEL_CHROME が無いパスで断らない（%d）: %s" % (code, err))
+        code, _, err, _ = shot(["--range", "A1:XFD1", "--out", out_png])
+        check(code == 1 and "大きすぎる" in err, "大きすぎる範囲を断らない（%d）: %s" % (code, err))
+        check(not os.path.exists(fake_out), "大きすぎる範囲で Chrome を起動した")
+    finally:
+        serve.terminate()
+        serve.wait(timeout=TIMEOUT)
+
+
+def main():
+    for p in (SERVE, CLI):
+        if not os.path.exists(p):
+            print("%s が無い。moon build --target native --release を先に打つ" % p, file=sys.stderr)
+            return 1
+    work = tempfile.mkdtemp(prefix="xcel-shot-e2e-")
+    try:
+        run(work)
+    except Failed as e:
+        print("shot-e2e: " + str(e), file=sys.stderr)
+        return 1
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    print("shot-e2e: ok")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

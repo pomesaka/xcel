@@ -80,6 +80,8 @@ pub(all) enum Route {
   Comment(CommentOp)
   Channel
   Channels
+  /// xcel shot の撮影（shot.mbt）
+  Shot(ShotOp)
 }
 
 ///|
@@ -135,6 +137,10 @@ pub let routes : ReadOnlyArray[Route] = [
   Comment(Resolve),
   Channel,
   Channels,
+  Shot(Start),
+  Shot(Spec),
+  Shot(Done),
+  Shot(Result),
 ]
 
 ///|
@@ -186,6 +192,10 @@ pub fn Route::path(self : Route) -> String {
     Comment(Resolve) => "/api/comment/resolve"
     Channel => "/api/channel"
     Channels => "/api/channels"
+    Shot(Start) => "/api/shot"
+    Shot(Spec) => "/api/shot/spec"
+    Shot(Done) => "/api/shot/done"
+    Shot(Result) => "/api/shot/result"
   }
 }
 
@@ -208,7 +218,9 @@ pub fn Route::verb(self : Route) -> Method {
     | AgentChanges
     | Comments
     | Channel
-    | Channels => Get
+    | Channels
+    | Shot(Spec)
+    | Shot(Result) => Get
     Read
     | ChangesClear
     | AgentChangesClear
@@ -227,7 +239,9 @@ pub fn Route::verb(self : Route) -> Method {
     | Hidden(_)
     | Lines(_)
     | ShiftCells(_)
-    | Comment(_) => Post
+    | Comment(_)
+    | Shot(Start)
+    | Shot(Done) => Post
   }
 }
 
