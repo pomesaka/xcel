@@ -117,6 +117,8 @@ pub fn find_cells(@core.Workbook, @core.Sheet, FindQuery, (@core.CellRef) -> Boo
 
 pub fn first_row_with_value(@core.Workbook, @core.Sheet, @core.Range) -> Int32?
 
+pub let fit_col_slack_px : Double
+
 pub fn fit_col_spans(Array[(Int32, Double)]) -> Array[SizeSpan]
 
 pub fn fit_col_width(Double) -> Double?

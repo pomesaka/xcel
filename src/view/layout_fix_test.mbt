@@ -57,15 +57,16 @@ test "row-height-off、text-clipped、wrap-bottom-aligned の直し" {
       [("B1", Text(zen(6)), plain()), ("C1", Text("x"), plain())],
       _ => (),
       [TextClipped],
-      ["text-clipped B:B {\"before\":null,\"after\":9.4296875}"],
+      ["text-clipped B:B {\"before\":null,\"after\":10.4296875}"],
     ),
     (
+      // 上限（max_col_width）にも書体の違いの余りが入る（全角 30 字の 330 ピクセルに 12 を足した 342 ピクセル）
       "上限まで広げても収まらないセルは、上限まで広げて折り返し、行の高さを合わせる",
       [("B1", Text(zen(40)), plain()), ("C1", Text("x"), plain())],
       _ => (),
       [TextClipped],
       [
-        "text-clipped B1 {\"wrap\":true}", "text-clipped B:B {\"before\":null,\"after\":47.14453125}",
+        "text-clipped B1 {\"wrap\":true}", "text-clipped B:B {\"before\":null,\"after\":48.14453125}",
         "text-clipped 1:1 {\"before\":{\"height\":null,\"fit\":false},\"after\":{\"height\":25.5,\"fit\":true}}",
       ],
     ),
@@ -80,7 +81,7 @@ test "row-height-off、text-clipped、wrap-bottom-aligned の直し" {
       ],
       _ => (),
       [TextClipped],
-      ["text-clipped B:B {\"before\":null,\"after\":15.71484375}"],
+      ["text-clipped B:B {\"before\":null,\"after\":16.71484375}"],
     ),
     (
       "広げた列に前から折り返すセルがあれば、その行の高さも合わせる",
@@ -93,7 +94,7 @@ test "row-height-off、text-clipped、wrap-bottom-aligned の直し" {
       s => row_height(s, 2, Some(Fitted(36.0))),
       [TextClipped],
       [
-        "text-clipped B:B {\"before\":null,\"after\":9.4296875}", "text-clipped 2:2 {\"before\":{\"height\":36,\"fit\":true},\"after\":{\"height\":25.5,\"fit\":true}}",
+        "text-clipped B:B {\"before\":null,\"after\":10.4296875}", "text-clipped 2:2 {\"before\":{\"height\":36,\"fit\":true},\"after\":{\"height\":25.5,\"fit\":true}}",
       ],
     ),
     (
@@ -123,7 +124,7 @@ test "row-height-off、text-clipped、wrap-bottom-aligned の直し" {
       [RowHeightOff, TextClipped, WrapBottomAligned],
       [
         "text-clipped,wrap-bottom-aligned B1 {\"wrap\":true,\"vertical\":\"top\"}",
-        "wrap-bottom-aligned C1 {\"vertical\":\"top\"}", "text-clipped B:B {\"before\":null,\"after\":47.14453125}",
+        "wrap-bottom-aligned C1 {\"vertical\":\"top\"}", "text-clipped B:B {\"before\":null,\"after\":48.14453125}",
         "row-height-off,text-clipped 1:1 {\"before\":{\"height\":null,\"fit\":false},\"after\":{\"height\":36,\"fit\":true}}",
       ],
     ),
