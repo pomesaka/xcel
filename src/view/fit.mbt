@@ -159,27 +159,43 @@ pub fn fit_row_span(row : Int32, lines : Int32, written : Double?) -> SizeSpan {
 }
 
 ///|
-/// 文字列を画面の書体（font_px の Hiragino Sans、太字と斜体を含む）で描いた幅の見積もり（CSS ピクセル）。字ごとの幅の和。
+/// 文字の太さ。見積もり（estimate_px）が字の幅の表を選ぶのに使う。斜体は、同じ太さの表に含めて測る。
+#derive(Eq, Debug)
+pub(all) enum FontWeight {
+  Regular
+  Bold
+}
+
+///|
+/// 文字列を画面の書体（font_px の Hiragino Sans）の太さ weight で描いた幅の見積もり（CSS ピクセル）。字ごとの幅の和。
 /// 守る決まり: 画面の canvas の measureText の幅より狭くしない。狭いと行の数を少なく数え、行が低すぎて文字が切れる。
-/// 字の組の幅は、macOS の Chrome の canvas で、普通、太字、斜体、太字の斜体の 4 つの書体で測った一番広い値
-/// （2026-12-09。測った文字列と幅は fit_test.mbt の canvas_widths）。字を並べたときの詰め（カーニング）で、並べた幅は和より
-/// 狭くなることがある（canvas_widths の AVAV の並び）。広くなる並びは、測った文字列には無かった。
-pub fn estimate_px(text : String) -> Double {
+/// 字の幅は、macOS の Chrome の canvas で、太さごとに、立てた字と斜体の 2 つの書体で測った広い方
+/// （2026-12-16。測った文字列と幅は fit_test.mbt の canvas_widths）。字を並べたときの詰め（カーニング、続く約物の詰め）で、
+/// 並べた幅は和より狭くなることがある（canvas_widths の AVAV の並びと、括弧の続く文）。広くなる並びは、測った文字列には無かった。
+pub fn estimate_px(text : String, weight : FontWeight) -> Double {
+  let (ascii, latin1) = match weight {
+    Regular => (ascii_regular_px, latin1_regular_px)
+    Bold => (ascii_bold_px, latin1_bold_px)
+  }
   let mut w = 0.0
   for ch in text {
-    w += char_px(ch)
+    let c = ch.to_int()
+    w += if c >= 0x20 && c < 0x7f {
+      ascii[c - 0x20]
+    } else if c >= 0xa0 && c <= 0xff {
+      latin1[c - 0xa0]
+    } else {
+      char_px(c)
+    }
   }
   w
 }
 
 ///|
-/// 1 字の幅の見積もり。ASCII は字ごとの表、半角カナは 5.5、canvas で font_px を超えなかった全角の組は font_px、
-/// ほかの字（ラテン文字の拡張、ギリシャ文字、記号、絵文字、ハングルなど）は、測った中で一番広い記号（17.7）を上回る 18。
-fn char_px(ch : Char) -> Double {
-  let c = ch.to_int()
-  if c >= 0x20 && c < 0x7f {
-    ascii_px[c - 0x20]
-  } else if c >= 0xff61 && c <= 0xff9f {
+/// ASCII とラテン文字の補助の外の 1 字の幅の見積もり。太さで変えない（太字の幅で数える）。半角カナは 5.5、canvas で font_px を超えなかった
+/// 組（full_width）は font_px、ほかの字（ギリシャ文字、絵文字、ハングルなど）は、測った中で一番広い記号（17.7）を上回る 18。
+fn char_px(c : Int32) -> Double {
+  if c >= 0xff61 && c <= 0xff9f {
     5.5
   } else if full_width(c) {
     font_px
@@ -189,11 +205,20 @@ fn char_px(ch : Char) -> Double {
 }
 
 ///|
-/// canvas で font_px を超えなかった全角の組。CJK の記号と句読点（U+302E〜U+3030 を除く。16〜18 ピクセルある）、かな、CJK の漢字と互換漢字、
-/// 全角の英数と記号、丸数字、句読点の一部（U+2010〜U+2027）。
+/// canvas で、どの書体でも font_px を超えなかった字の組。1 字ずつ測り、組の中の全部の字が font_px 以下のものだけを入れた（2026-12-16）。
+/// 一般の句読点（※、′ を含む。U+2031 と U+2047 は除く。組の頭の空白の類と幅 0 の字（U+2000〜U+200F）、行と段落の区切り
+/// （U+2028、U+2029）も、広く数える側なので同じ 11 と数える）、文字の形の記号（℃、№）、
+/// ローマ数字、矢印（⇪ を除く）、数学の記号、罫線と図形（◽ と ◾ を除く）、☆★ の組、囲み文字、CJK の記号と句読点（U+302E〜U+3030
+/// を除く。16〜18 ピクセルある）、かな、CJK の漢字と互換漢字、全角の英数と記号。
 fn full_width(c : Int32) -> Bool {
-  (c >= 0x2010 && c <= 0x2027) ||
-  (c >= 0x2460 && c <= 0x24ff) ||
+  (c >= 0x2000 && c <= 0x2030) ||
+  (c >= 0x2032 && c <= 0x2046) ||
+  (c >= 0x2100 && c <= 0x2121) ||
+  (c >= 0x2150 && c <= 0x217f) ||
+  (c >= 0x2190 && c <= 0x21e9) ||
+  (c >= 0x2200 && c <= 0x222f) ||
+  (c >= 0x2460 && c <= 0x25fc) ||
+  (c >= 0x2600 && c <= 0x2613) ||
   (c >= 0x2e80 && c <= 0x2fff) ||
   (c >= 0x3000 && c <= 0x302d) ||
   (c >= 0x3031 && c <= 0x30ff) ||
@@ -208,8 +233,48 @@ fn full_width(c : Int32) -> Bool {
 }
 
 ///|
-/// ASCII の U+0020〜U+007E の幅（CSS ピクセル）。4 つの書体で測った一番広い値を、千分の 1 で切り上げた。
-let ascii_px : ReadOnlyArray[Double] = [
+/// ASCII の U+0020〜U+007E の幅（CSS ピクセル）。立てた字と斜体で測った広い方を、千分の 1 で切り上げた。
+let ascii_regular_px : ReadOnlyArray[Double] = [
+  3.663, 3.52, 4.081, 7.425, 7.348, 9.845, 8.965, 2.222, 4.07, 4.07, 3.916, 7.304,
+  2.75, 4.103, 2.75, 5.357, 7.403, 7.403, 7.403, 7.403, 7.425, 7.403, 7.403, 7.403,
+  7.403, 7.403, 2.75, 2.75, 5.72, 7.304, 5.72, 6.424, 10.054, 8.426, 7.931, 8.426,
+  8.481, 7.205, 6.754, 8.404, 8.712, 2.871, 5.852, 8.008, 6.743, 10.527, 8.635, 8.877,
+  7.436, 8.877, 8.118, 7.502, 7.304, 8.679, 8.096, 11.231, 8.217, 7.788, 7.469, 3.993,
+  5.357, 3.993, 6.039, 5.522, 5.5, 6.512, 7.293, 6.501, 7.293, 6.622, 4.774, 7.183,
+  6.963, 2.728, 3.036, 6.556, 2.673, 10.494, 6.974, 7.018, 7.304, 7.304, 4.917, 6.083,
+  4.455, 6.974, 6.171, 9.757, 6.149, 6.314, 5.61, 4.015, 4.279, 4.015, 6.182,
+]
+
+///|
+/// ラテン文字の補助の U+00A0〜U+00FF の幅（CSS ピクセル）。U+00A0 は改行させない空白（NBSP）で、字形は空白と同じ。
+/// 測り方と切り上げは ascii_regular_px と同じ。
+let latin1_regular_px : ReadOnlyArray[Double] = [
+  3.663, 3.52, 6.655, 7.425, 6.314, 7.843, 4.224, 7.249, 5.5, 6.27, 4.477, 5.456,
+  7.304, 0.0, 6.27, 5.5, 3.421, 7.304, 4.422, 4.422, 5.5, 6.985, 6.589, 2.75, 8.426,
+  4.422, 4.84, 5.456, 9.526, 9.493, 9.867, 6.424, 8.426, 8.426, 8.426, 8.426, 8.426,
+  8.426, 11.924, 8.426, 7.205, 7.205, 7.205, 7.205, 2.871, 2.871, 2.871, 2.871, 8.57,
+  8.635, 8.877, 8.877, 8.877, 8.877, 8.877, 7.304, 8.877, 8.679, 8.679, 8.679, 8.679,
+  7.788, 7.26, 7.007, 6.512, 6.512, 6.512, 6.512, 6.512, 6.512, 10.857, 6.501, 6.622,
+  6.622, 6.622, 6.622, 3.432, 3.432, 3.487, 3.201, 7.26, 6.974, 7.018, 7.018, 7.018,
+  7.018, 7.018, 7.304, 7.018, 6.974, 6.974, 6.974, 6.974, 6.314, 7.315, 6.314,
+]
+
+///|
+/// latin1_regular_px の太字。どの字も latin1_regular_px より狭くない。
+let latin1_bold_px : ReadOnlyArray[Double] = [
+  3.663, 3.916, 7.557, 8.426, 6.754, 8.877, 4.84, 11.0, 11.0, 6.281, 5.115, 6.919,
+  7.689, 0.0, 6.281, 5.5, 11.0, 11.0, 4.84, 4.84, 11.0, 7.744, 11.0, 3.157, 8.987,
+  4.84, 5.313, 6.919, 10.087, 10.076, 10.45, 7.095, 9.207, 9.207, 9.207, 9.207, 9.207,
+  9.207, 13.233, 8.987, 7.766, 7.766, 7.766, 7.766, 3.487, 3.487, 3.487, 3.487, 9.207,
+  9.306, 9.449, 9.449, 9.449, 9.449, 9.449, 11.0, 9.417, 9.427, 9.427, 9.427, 9.427,
+  8.745, 7.997, 7.425, 7.304, 7.304, 7.304, 7.304, 7.304, 7.304, 11.77, 7.128, 7.271,
+  7.271, 7.271, 7.271, 3.861, 3.894, 4.103, 4.081, 7.997, 7.723, 7.601, 7.601, 7.601,
+  7.601, 7.601, 11.0, 7.601, 7.723, 7.723, 7.723, 7.723, 7.337, 8.217, 7.337,
+]
+
+///|
+/// ascii_regular_px の太字。太字と太字の斜体で測った広い方。どの字も ascii_regular_px より狭くない（広さの比は 1.0〜1.32）。
+let ascii_bold_px : ReadOnlyArray[Double] = [
   3.663, 3.916, 4.741, 8.261, 8.173, 10.593, 9.812, 2.937, 4.675, 4.675, 4.411, 7.689,
   3.157, 4.862, 3.157, 5.984, 8.151, 8.151, 8.151, 8.151, 8.151, 8.151, 8.151, 8.151,
   8.151, 8.151, 3.157, 3.157, 6.094, 7.689, 6.094, 7.095, 10.494, 9.207, 8.514, 8.987,
@@ -231,6 +296,26 @@ pub(all) struct LaidCell {
   wrap : Bool
   /// 文字を置ける幅（CSS ピクセル）。列の幅のピクセルから左右の余白（cell_pad）を引いたもの
   avail_px : Double
+  /// 文字の太さ（font_weight）
+  weight : FontWeight
+}
+
+///|
+/// セルの文字を、そのセルの太さで描いた幅（text_px。一番広い段の幅）。
+pub fn LaidCell::px(
+  self : LaidCell,
+  measure : (String, FontWeight) -> Double,
+) -> Double {
+  text_px(self.text, t => measure(t, self.weight))
+}
+
+///|
+/// セルの文字を描く行の数（cell_lines）。そのセルの太さで測る。
+pub fn LaidCell::lines(
+  self : LaidCell,
+  measure : (String, FontWeight) -> Double,
+) -> Int32 {
+  cell_lines(self.text, self.wrap, self.avail_px, t => measure(t, self.weight))
 }
 
 ///|
@@ -254,6 +339,7 @@ pub fn TextLayout::of(
     Some(r) => sheet.cells_within(r).iter()
     None => sheet.content_cells()
   }
+  let cf = @core.CfPlan::new(sheet)
   let laid = []
   for p in cells {
     let (at, cell) = p
@@ -274,23 +360,47 @@ pub fn TextLayout::of(
         number=cell.value is Number(_),
       ),
       avail_px: col_px(width) - 2.0 * cell_pad,
+      weight: font_weight(book.styles, cf, at, cell.style),
     })
   }
   { sheet: sheet.name(), cells: laid, }
 }
 
 ///|
-/// 行ごとの、一番多い描く行の数（fit_row_lines）。測るセルのある行だけが入る。
+/// セルの文字の太さ。書式（xf）のフォントが太字か、セルに掛かる条件付き書式の規則のどれかが太字にするなら Bold。
+/// 条件付き書式は評価せずに、太字にしうる規則が掛かるだけで Bold と数える。見積もりは画面より狭くしない決まりで、評価には式の
+/// 評価器が要るため。
+fn font_weight(
+  styles : @core.StyleTable,
+  cf : @core.CfPlan,
+  at : @core.CellRef,
+  style : Int32,
+) -> FontWeight {
+  if look_of(styles, style).font.bold {
+    return Bold
+  }
+  for e in cf.rules_at(at) {
+    if e.1.dxf is Some(i) &&
+      styles.dxfs.get(i) is Some({ bold: Some(true), .. }) {
+      return Bold
+    }
+  }
+  Regular
+}
+
+///|
+/// 行ごとの、一番多い描く行の数（fit_row_lines）。測るセルのある行だけが入る。measure は文字列とセルの太さから描いた幅。
 pub fn TextLayout::row_lines(
   self : TextLayout,
-  measure : (String) -> Double,
+  measure : (String, FontWeight) -> Double,
 ) -> Map[Int32, Int32] {
   let by_row : Map[Int32, Array[(String, Bool, Double, (String) -> Double)]] = Map([],
   )
   for c in self.cells {
+    let weight = c.weight
     by_row
     .get_or_init(c.at.row, () => [])
-    .push((c.text, c.wrap, c.avail_px, measure))
+    .push((c.text, c.wrap, c.avail_px, t => measure(t, weight)))
   }
   let out : Map[Int32, Int32] = Map([])
   for p in by_row {
@@ -306,7 +416,7 @@ pub fn fit_row_spans(
   layout : TextLayout,
   rows : Array[Int32],
   written : (Int32) -> Double?,
-  measure : (String) -> Double,
+  measure : (String, FontWeight) -> Double,
 ) -> Array[SizeSpan] {
   let lines = layout.row_lines(measure)
   rows.map(r => fit_row_span(r, lines.get(r).unwrap_or(0), written(r)))
@@ -320,7 +430,7 @@ pub fn fit_rows(
   sheet : @core.Sheet,
   at : Int32,
   count : Int32,
-  measure : (String) -> Double,
+  measure : (String, FontWeight) -> Double,
 ) -> Array[SizeSpan] {
   let rows = Array::makei(count, k => at + k).filter(r => !sheet.row_hidden(r))
   let within : @core.Range = {
@@ -344,7 +454,7 @@ pub fn fit_cols(
   sheet : @core.Sheet,
   at : Int32,
   count : Int32,
-  measure : (String) -> Double,
+  measure : (String, FontWeight) -> Double,
 ) -> Array[SizeSpan] {
   let within : @core.Range = {
     start: { row: 0, col: at, },
@@ -352,7 +462,7 @@ pub fn fit_cols(
   }
   let widest : Map[Int32, Double] = Map([])
   for c in TextLayout::of(book, sheet, within~).cells {
-    let w = text_px(c.text, measure)
+    let w = c.px(measure)
     if w > widest.get(c.at.col).unwrap_or(0.0) {
       widest[c.at.col] = w
     }

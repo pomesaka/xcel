@@ -392,11 +392,12 @@ pub let wrap_line_h : Double                // 14.0。web/wrap.mbt から移す
 pub fn wrap_lines(text : String, avail : Double, measure : (String) -> Double) -> Array[String]  // web/wrap.mbt から移す
 pub fn wrap_rows_height(n : Int32) -> Double   // n 行に要る高さ（ポイント）。今の row_height_of_px(wrap_rows_px(n))
 pub fn col_width_of_px(px : Double) -> Double  // web/resize.mbt から移す
-pub fn estimate_px(text : String) -> Double    // 見積もり。字ごとの幅の和
+pub fn estimate_px(text : String, weight : FontWeight) -> Double  // 見積もり。字ごとの幅の和（2026-12-16 に太さを足した）
 pub fn fit_row_lines(cells : Array[(String, Bool, Double)], measure : (String) -> Double) -> Int32
 ```
 
 - `estimate_px` は、字ごとに 3 つの組の幅を足す。全角（East Asian Width の W と F）は `font_px`、半角の数字と英字は Hiragino Sans 11px の代表値、空白と記号は狭い値。値は、画面の canvas でテスト用の文字列を測った結果から、測りを下回らないように決める（未決の点）
+- 2026-12-16、PM と合わせた: ASCII とラテン文字の補助（U+00A0〜U+00FF。NBSP を含む）の表を、普通と太字の 2 つに分けた。1 つの表で 4 つの書体の一番広い値を取ると、太字の幅で数えて、普通の書体の英文を 1 割広く見積もり、64 ピクセルの列で画面の 5 行を 7 行と数えていた。セルの太さは `TextLayout::of` が書式のフォントと、太字にしうる条件付き書式の規則から決める（`LaidCell.weight`）。係数を掛ける案は取らない。太字と普通の比が字ごとに 1.0〜1.32 とばらつくので、決まり（画面より狭くしない）を守る係数は 1.0 になるため
 - 画面も `wrap_lines`、`wrap_rows_height`、`fit_row_lines` を src/view から使い、`measure` に canvas の測りを渡す。行の分け方と高さの決まりは 1 か所になり、画面とサーバーで違うのは字の幅だけになる
 - 列の幅の単位は、ECMA-376 の col の width（標準のスタイルの字の 0〜9 の最大の幅で数えた文字の数。左右の余白 4 ピクセルと格子の線 1 ピクセルを足して画素にする）。xcel は Calibri 11 の 7 ピクセルとして画素にしている（web/layout.mbt の `col_px`）。見積もりもこの画素の上で数え、全角を 2 文字と数える決め方はしない
 - 食い違いの扱い: 見積もりは測りより広めなので、CLI の `fit` は画面の `fit` より 1 行多くなることがある。少ないことはない（狭い見積もりの文字列が見つかったら、見積もりの値を直すテストを足す）。画面で人が境をダブルクリックすれば、canvas の測りで書き直す。どちらも `customHeight` の無い高さなので、後から合わせ直すのを止めない
