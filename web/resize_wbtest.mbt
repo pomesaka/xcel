@@ -345,3 +345,28 @@ test "FitPlan::covers: 行は全部の列を、塊の上限までで測れると
     assert_eq(plan.covers(c.3), c.4, msg=c.0)
   }
 }
+
+///|
+test "row_fit_avail: 結合の左上は結合した見える列の幅の和で測り、中のセルと 2 行以上の結合は測らない" {
+  // 列のピクセル。列 1 は隠している
+  let col_px = (c : Int32) => if c == 1 { 0.0 } else { 64.0 }
+  let merges : Array[Merge] = [
+    { r0: 0, c0: 0, r1: 0, c1: 2, }, // A1:C1。B を隠している
+    { r0: 2, c0: 0, r1: 3, c1: 1, }, // A3:B4。2 行
+  ]
+  let cases : Array[(String, Int32, Int32, Double?)] = [
+    ("結合でないセル", 5, 4, Some(59.0)),
+    (
+      "1 行の結合の左上は、見える 2 列の和から余白を引く",
+      0,
+      0,
+      Some(123.0),
+    ),
+    ("結合の中のセル", 0, 2, None),
+    ("2 行の結合の左上", 2, 0, None),
+    ("2 行の結合の中", 3, 1, None),
+  ]
+  for c in cases {
+    assert_eq(row_fit_avail(merges, c.1, c.2, col_px), c.3, msg=c.0)
+  }
+}

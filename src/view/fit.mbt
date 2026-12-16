@@ -326,6 +326,59 @@ pub(all) struct LaidCell {
   avail_px : Double
   /// 文字の太さ（font_weight）
   weight : FontWeight
+  /// 結合の左上のセルなら、その結合の範囲。avail_px は結合した見える列の幅の和で決める（span_avail_px）
+  merge : @core.Range?
+}
+
+///|
+/// 列 first から last にまたがる文字を置ける幅（CSS ピクセル）。px は列のピクセル（隠した列は 0）。左右の余白（cell_pad）を引く。
+/// 結合したセルは結合した列の全部、ほかのセルは自分の列だけ（first == last）を渡す。画面とサーバーが同じこの関数を通す。
+pub fn span_avail_px(
+  first : Int32,
+  last : Int32,
+  px : (Int32) -> Double,
+) -> Double {
+  let mut w = 0.0
+  for c in first..<=last {
+    w += px(c)
+  }
+  w - 2.0 * cell_pad
+}
+
+///|
+/// セルの文字が描かれる最後の列。結合なら結合の右端、ほかは自分の列。
+pub fn LaidCell::last_col(self : LaidCell) -> Int32 {
+  match self.merge {
+    Some(m) => m.end.col
+    None => self.at.col
+  }
+}
+
+///|
+/// シートの列 col のピクセル。隠した列は 0。
+pub fn visible_col_px(sheet : @core.Sheet, col : Int32) -> Double {
+  if sheet.column_hidden(col) {
+    0.0
+  } else {
+    col_px(sheet.column_width(col).unwrap_or(default_col_width))
+  }
+}
+
+///|
+/// 行 rows 行にまたがるセル（結合でなければ 1）を、行の高さを中身に合わせるときに数えるか。1 行のセルだけを数える。
+/// WHY NOT 2 行以上の結合: 中身の高さをどの行に配るかが決まらない。
+/// FIXME: 2 行以上にまたがる結合の文字が、結合した行の高さの和を超えて縦に切れても、どの規則にも当たらない
+pub fn sets_row_height(rows : Int32) -> Bool {
+  rows == 1
+}
+
+///|
+/// 行の高さを中身に合わせるときに数えるセルか（sets_row_height）。
+pub fn LaidCell::sets_row_height(self : LaidCell) -> Bool {
+  match self.merge {
+    Some(m) => sets_row_height(m.end.row - m.start.row + 1)
+    None => true
+  }
 }
 
 ///|
@@ -368,7 +421,8 @@ pub(all) struct TextLayout {
 
 ///|
 /// シート sheet の測るセル。within を渡せばその範囲だけを見る（シートの全部のセルをなめない）。
-/// 測るのは、表示の文字が空でなく、隠した行と列でなく、結合の中（左上のセルも含む）でないセル。画面の fit_lines と同じ決まり。
+/// 測るのは、表示の文字が空でなく、隠した行と列でなく、結合の中の左上以外でないセル。左上の行か列を隠した結合は測らない。結合の左上のセルは、結合した見える
+/// 列の幅の和で測る（merge）。画面の fit_lines と同じ決まり。
 pub fn TextLayout::of(
   book : @core.Workbook,
   sheet : @core.Sheet,
@@ -382,24 +436,31 @@ pub fn TextLayout::of(
   let laid = []
   for p in cells {
     let (at, cell) = p
+    let merge = sheet.merge_at(at)
     if sheet.row_hidden(at.row) ||
       sheet.column_hidden(at.col) ||
-      sheet.merge_at(at) is Some(_) {
+      (merge is Some(m) && m.start != at) {
       continue
     }
     guard cell_view(book, sheet, at) is Some(v) && v.text != "" else {
       continue
     }
-    let width = sheet.column_width(at.col).unwrap_or(default_col_width)
-    laid.push({
+    let c : LaidCell = {
       at,
       text: v.text,
       wrap: drawn_wrapped(
         wrap=book.styles.wraps(cell.style),
         number=cell.value is Number(_),
       ),
-      avail_px: col_px(width) - 2.0 * cell_pad,
+      avail_px: 0.0,
       weight: font_weight(book.styles, cf, at, cell.style),
+      merge,
+    }
+    laid.push({
+      ..c,
+      avail_px: span_avail_px(at.col, c.last_col(), col => {
+        visible_col_px(sheet, col)
+      }),
     })
   }
   { sheet: sheet.name(), cells: laid, }
@@ -429,6 +490,7 @@ fn font_weight(
 
 ///|
 /// 行ごとの、一番多い描く行の数（fit_row_lines）。測るセルのある行だけが入る。measure は文字列とセルの太さから描いた幅。
+/// 2 行以上にまたがる結合のセルは数えない（sets_row_height）。
 pub fn TextLayout::row_lines(
   self : TextLayout,
   measure : (String, FontWeight) -> Double,
@@ -436,6 +498,7 @@ pub fn TextLayout::row_lines(
   let by_row : Map[Int32, Array[(String, Bool, Double, (String) -> Double)]] = Map([],
   )
   for c in self.cells {
+    guard c.sets_row_height() else { continue }
     let weight = c.weight
     by_row
     .get_or_init(c.at.row, () => [])
@@ -501,6 +564,8 @@ pub fn fit_cols(
   }
   let widest : Map[Int32, Double] = Map([])
   for c in TextLayout::of(book, sheet, within~).cells {
+    // 結合したセルの幅は 1 つの列のものでない
+    guard c.merge is None else { continue }
     let w = c.px(measure)
     if w > widest.get(c.at.col).unwrap_or(0.0) {
       widest[c.at.col] = w

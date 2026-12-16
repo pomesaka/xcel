@@ -74,14 +74,22 @@ fn layout_fixes(
       rs.push(rule)
     }
   }
+  // 列ごとの、結合でないセル（列の幅の直しで折り返し、広げる幅を決めるセル）と、その列にかかる全部のセル（結合なら
+  // 結合した列の全部にかかる。幅を変えると行の数が変わる）
   let by_col : Map[Int32, Array[LaidCell]] = Map([])
+  let over_col : Map[Int32, Array[LaidCell]] = Map([])
   for c in l.cells {
-    by_col.get_or_init(c.at.col, () => []).push(c)
+    if c.merge is None {
+      by_col.get_or_init(c.at.col, () => []).push(c)
+    }
+    for col in c.at.col..<=c.last_col() {
+      over_col.get_or_init(col, () => []).push(c)
+    }
   }
-  // 幅を変えた列の、折り返すセルの行の高さを合わせる（幅が変わると行の数も変わる）
+  // 幅を変えた列にかかる、折り返すセルの行の高さを合わせる（幅が変わると行の数も変わる）
   let refit_col = (col : Int32, rule : CheckRule) => {
-    for c in by_col.get(col).unwrap_or([]) {
-      if c.wrap || wrapped.contains(c.at) {
+    for c in over_col.get(col).unwrap_or([]) {
+      if (c.wrap || wrapped.contains(c.at)) && c.sets_row_height() {
         fit_row(c.at.row, rule)
       }
     }
@@ -111,10 +119,12 @@ fn layout_fixes(
     let cells = l.cells.map(c => {
       ..c,
       wrap: c.wrap || wrapped.contains(c.at),
-      avail_px: match new_widths.get(c.at.col) {
-        Some(w) => col_px(w) - 2.0 * cell_pad
-        None => c.avail_px
-      },
+      avail_px: span_avail_px(c.at.col, c.last_col(), col => {
+        match new_widths.get(col) {
+          Some(w) => col_px(w)
+          None => visible_col_px(sheet, col)
+        }
+      }),
     })
     { ..l, cells, }
   }

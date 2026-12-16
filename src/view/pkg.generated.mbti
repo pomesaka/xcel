@@ -293,6 +293,8 @@ pub fn rules_json(Profile?) -> @json.Json
 
 pub fn rules_markdown() -> String
 
+pub fn sets_row_height(Int32) -> Bool
+
 pub fn sheet_name_refusal(@core.ModelError) -> String?
 
 pub fn sheet_named(@core.Workbook, String?) -> @core.Sheet raise ReadError
@@ -308,6 +310,8 @@ pub fn size_key(@core.Axis) -> String
 pub fn size_limit(@core.Axis) -> Double
 
 pub fn size_list_key(@core.Axis) -> String
+
+pub fn span_avail_px(Int32, Int32, (Int32) -> Double) -> Double
 
 pub let sse_events : ReadOnlyArray[SseEvent]
 
@@ -334,6 +338,8 @@ pub fn valign_name(@core.VAlign) -> String?
 pub fn valign_of_flags(Int32) -> @core.VAlign
 
 pub fn value_json(@core.Value) -> @json.Json
+
+pub fn visible_col_px(@core.Sheet, Int32) -> Double
 
 pub let wrap_line_h : Double
 
@@ -1018,10 +1024,13 @@ pub(all) struct LaidCell {
   wrap : Bool
   avail_px : Double
   weight : FontWeight
+  merge : @core.Range?
 }
+pub fn LaidCell::last_col(Self) -> Int32
 pub fn LaidCell::lines(Self, (String, FontWeight) -> Double) -> Int32
 pub fn LaidCell::paragraph_lines(Self, (String, FontWeight) -> Double) -> Int32
 pub fn LaidCell::px(Self, (String, FontWeight) -> Double) -> Double
+pub fn LaidCell::sets_row_height(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) struct LayoutLimits {

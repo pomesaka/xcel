@@ -153,6 +153,8 @@ fn too_wide_columns(
   let widest_number : Map[Int32, Double] = Map([])
   let cols : Array[Int32] = []
   for c in l.cells {
+    // 結合したセルの幅は 1 つの列のものでない
+    guard c.merge is None else { continue }
     if !cols.contains(c.at.col) {
       cols.push(c.at.col)
     }
@@ -272,7 +274,10 @@ fn clipped_cells(
     false
   }
   l.cells.filter_map(c => {
-    guard !c.wrap && sheet.get(c.at) is Some({ value: Text(_), style, .. }) else {
+    // 結合したセルは隣へはみ出さず、結合の幅で切れる。text-clipped は、はみ出す先の値で切れるセルの規則なので見ない
+    guard c.merge is None &&
+      !c.wrap &&
+      sheet.get(c.at) is Some({ value: Text(_), style, .. }) else {
       return None
     }
     let over = c.px(measure) - c.avail_px
@@ -306,7 +311,7 @@ fn bottom_rows(
   let by_row : Map[Int32, Array[@core.CellRef]] = Map([])
   for c in l.cells {
     let most = lines.get(c.at.row).unwrap_or(1)
-    guard most >= 2 else { continue }
+    guard most >= 2 && c.sets_row_height() else { continue }
     guard c.lines(measure) < most else { continue }
     let style = match sheet.get(c.at) {
       Some(cell) => cell.style

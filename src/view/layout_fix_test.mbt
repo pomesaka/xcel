@@ -231,3 +231,55 @@ test "text-clipped と wrap-bottom-aligned の直しも range の中のセルだ
     "C1", "D1", "E1",
   ])
 }
+
+///|
+test "column-too-wide の直しは結合したセルを折り返さず、狭めた後の結合した幅で行の高さを数える" {
+  let wb = laid_book(
+    [
+      ("A1", Text(zen(40)), plain()),
+      ("A3", Text(zen(50)), wrap_on()),
+      // 結合したセルだけの列は column-too-wide に出ないので、結合でないセルを置く
+      ("A5", Text("x"), plain()),
+    ],
+    setup=s => col_width(s, "A", 120.0),
+    hide=d => {
+      d.add_merge(@core.Range::parse("A1:B1").unwrap()).unwrap()
+      d.add_merge(@core.Range::parse("A3:B3").unwrap()).unwrap()
+    },
+  )
+  // A を上限（342 ピクセル）へ狭めると、A3:B3 は 342+64-5=401 ピクセルで 1 行に 36 字、50 字は 2 行
+  assert_eq(fixed_brief(fix_of(wb, [ColumnTooWide])), [
+    "column-too-wide A:A {\"before\":120,\"after\":48.14453125}", "column-too-wide 3:3 {\"before\":{\"height\":null,\"fit\":false},\"after\":{\"height\":25.5,\"fit\":true}}",
+  ])
+}
+
+///|
+test "column-too-wide で結合の左上でない列を狭めても、1 行の結合の行は合わせ直し、2 行の結合の行は変えない" {
+  let cases : Array[(String, String, Array[String])] = [
+    (
+      "1 行の結合 A3:B3。B を狭めると 64+342-5=401 ピクセルで 2 行",
+      "A3:B3",
+      [
+        "column-too-wide B:B {\"before\":120,\"after\":48.14453125}", "column-too-wide 3:3 {\"before\":{\"height\":60,\"fit\":false},\"after\":{\"height\":25.5,\"fit\":true}}",
+      ],
+    ),
+    (
+      "2 行の結合 A3:B4 の行は変えない",
+      "A3:B4",
+      ["column-too-wide B:B {\"before\":120,\"after\":48.14453125}"],
+    ),
+  ]
+  for c in cases {
+    let merge = c.1
+    let wb = laid_book(
+      [("A3", Text(zen(50)), wrap_on()), ("B6", Text("x"), plain())],
+      // 3 行目は手で 60 に決めておく。合わせ直せば変わるので、合わせ直さないことが分かる
+      setup=s => {
+        col_width(s, "B", 120.0)
+        row_height(s, 3, Some(Custom(60.0)))
+      },
+      hide=d => d.add_merge(@core.Range::parse(merge).unwrap()).unwrap(),
+    )
+    assert_eq(fixed_brief(fix_of(wb, [ColumnTooWide])), c.2, msg=c.0)
+  }
+}
