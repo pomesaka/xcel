@@ -592,9 +592,11 @@ fn parse_command_op(
       reply_command(path, id, text, flags.get("changed"))
     }
     "fix" => {
-      let (pos, flags) = parse_flags(rest, ["sheet", "rule", "range"], switches=[
-        "dry-run",
-      ])
+      let (pos, flags) = parse_flags(
+        rest,
+        ["sheet", "rule", "range", "max-col-chars", "height-slack"],
+        switches=["dry-run"],
+      )
       guard pos is [path] else { raise bad() }
       guard flags.get("rule") is Some(names) else {
         raise UsageError("--rule で直す規則の名前を書く（a,b）")
@@ -613,8 +615,9 @@ fn parse_command_op(
         j["range"] = Json::string(r.to_upper())
       }
       // 規則と range の検査は、サーバーと同じ parse_fix_body で、つなぐ前に断る
+      let limits = layout_limits(flags)
       match @view.parse_fix_body(Json::object(j)) {
-        Ok(body) => { path, op: Fix(body), }
+        Ok(body) => { path, op: Fix({ ..body, limits, }), }
         Err(m) => raise UsageError(m)
       }
     }

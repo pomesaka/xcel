@@ -104,9 +104,8 @@ fn SheetHits::put_json(self : SheetHits, o : Map[String, Json]) -> Unit {
 ///|
 /// 列の単位の件の、返事の欄。at は `C:C`。
 fn ColumnHits::put_json(self : ColumnHits, o : Map[String, Json]) -> Unit {
-  let c = @core.col_to_letters(self.col)
   o["sheet"] = Json::string(self.sheet)
-  o["at"] = Json::string("\{c}:\{c}")
+  o["at"] = Json::string(FixAt::Col(self.col).to_a1())
   o["count"] = Json::number(self.count.to_double())
   o["samples"] = Json::array(self.samples.map(r => Json::string(r.to_a1())))
 }

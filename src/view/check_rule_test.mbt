@@ -16,6 +16,13 @@ test "CheckRule: 登録の名前で引き戻せ、名前は重ならず、知ら
     fix: Proposes,
     profiles: [Default, Report, Data],
   })
+  assert_eq(@view.CheckRule::ColumnTooWide.spec(), @view.RuleSpec::{
+    name: "column-too-wide",
+    unit: Column,
+    fix: Fixes,
+    profiles: [Report],
+  })
+  assert_eq(@view.CheckRule::TooManyLines.spec().fix.name(), "none")
 }
 
 ///|
@@ -36,7 +43,8 @@ test "rules_json と rules_markdown: 登録の順に、名前、単位、直す�
   ]
   let report_only = [
     "leading-decimal-point", "missing-thousands-separator", "unit-in-cell", "italic-or-underline",
-    "heavy-borders", "low-contrast",
+    "heavy-borders", "low-contrast", "column-too-wide", "too-many-lines", "row-height-off",
+    "text-clipped", "wrap-bottom-aligned",
   ]
   assert_eq(names(@view.rules_json(None)), [..formulas, ..both, ..report_only])
   assert_eq(names(@view.rules_json(Some(Default))), formulas)
@@ -86,13 +94,19 @@ test "rules_json と rules_markdown: 登録の順に、名前、単位、直す�
     md.contains("| `low-contrast` | sheet | propose |  | ○ |  |\n"),
     msg=md,
   )
-  assert_eq(md.split("\n").count(), 14 + 3)
+  assert_eq(md.split("\n").count(), 19 + 3)
 }
 
 ///|
 test "CheckOptions::selected: 型の既定の組に rules を足し no_rules を引き、登録の順で重ねない" {
   let d = @view.CheckOptions::default()
-  assert_eq(d, { profile: Default, rules: [], no_rules: [], limit: 100, })
+  assert_eq(d, {
+    profile: Default,
+    rules: [],
+    no_rules: [],
+    limit: 100,
+    limits: @view.LayoutLimits::default(),
+  })
   let cases : Array[(String, @view.CheckOptions, Array[@view.CheckRule])] = [
     ("既定", d, [InconsistentFormula, OmitsAdjacent]),
     ("report は全部", { ..d, profile: Report, }, @view.CheckRule::all()),

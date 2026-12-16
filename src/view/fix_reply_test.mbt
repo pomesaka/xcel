@@ -4,7 +4,7 @@ test "FixReply: 値と書式の直し、書けなかったものを同じ値に�
   let value : @view.Fixed = {
     rules: [@view.CheckRule::parse("number-as-text").unwrap()],
     sheet: "S",
-    at: at("A3"),
+    at: Cell(at("A3")),
     change: Value(
       before=Some(Value(Text("1,234"))),
       after=Value(Number(1234.0)),
@@ -13,7 +13,7 @@ test "FixReply: 値と書式の直し、書けなかったものを同じ値に�
   let format : @view.Fixed = {
     rules: [@view.CheckRule::parse("heavy-borders").unwrap()],
     sheet: "T",
-    at: at("B2"),
+    at: Cell(at("B2")),
     change: Format(
       num_fmt=Some(Builtin(3)),
       italic=Some(false),
@@ -23,7 +23,39 @@ test "FixReply: 値と書式の直し、書けなかったものを同じ値に�
         top: None,
         bottom: None,
       }),
+      wrap=None,
+      vertical=None,
       styles=Some((4, 7)),
+    ),
+  }
+  // 段 C の直し。列の幅、行の高さ（既定から中身に合わせた高さ、手で決めた高さから既定）、折り返しと縦の揃え
+  let width : @view.Fixed = {
+    rules: [@view.CheckRule::parse("column-too-wide").unwrap()],
+    sheet: "S",
+    at: Col(4),
+    change: Width(before=None, after=47.25),
+  }
+  let height : @view.Fixed = {
+    rules: [@view.CheckRule::parse("row-height-off").unwrap()],
+    sheet: "S",
+    at: Row(4),
+    change: Height(before=None, after=Some(Fitted(36.0))),
+  }
+  let lowered : @view.Fixed = {
+    ..height,
+    change: Height(before=Some(Custom(60.0)), after=None),
+  }
+  let wrapped : @view.Fixed = {
+    rules: [@view.CheckRule::parse("text-clipped").unwrap()],
+    sheet: "S",
+    at: Cell(at("C7")),
+    change: Format(
+      num_fmt=None,
+      italic=None,
+      border=None,
+      wrap=Some(true),
+      vertical=Some(Top),
+      styles=Some((1, 2)),
     ),
   }
   let skip : @view.CellSkip = {
@@ -36,7 +68,7 @@ test "FixReply: 値と書式の直し、書けなかったものを同じ値に�
       version: 3,
       sheet: Some("S"),
       dry_run: false,
-      fixed: [value, format],
+      fixed: [value, format, width, height, lowered, wrapped],
       skipped: [],
       failed: [Cell(sheet="S", skip~), Sheet(sheet="T", message="断った")],
       renamed: [],
@@ -54,6 +86,8 @@ test "FixReply: 値と書式の直し、書けなかったものを同じ値に�
             num_fmt=Some(Code("#,##0")),
             italic=None,
             border=None,
+            wrap=None,
+            vertical=None,
             styles=None,
           ),
         },

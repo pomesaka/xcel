@@ -274,6 +274,10 @@ test "引数の誤りと読めないブックは UsageError か XlsxError" {
     ["check", "b", "--no-rule", "bogus"],
     ["check", "b", "--limit", "0"],
     ["check", "b", "--limit", "a"],
+    ["check", "b", "--max-col-chars", "0"],
+    ["check", "b", "--max-lines", "1.5"],
+    ["check", "b", "--height-slack", "-1"],
+    ["check", "b", "--height-slack", "abc"],
     ["check", "b", "--profile", "report", "--profile", "data"],
     ["rules", "b.xlsx"],
     ["rules", "--profile", "bogus"],
@@ -1635,6 +1639,14 @@ test "check の引数を提案の選び方にし、知らない規則は xcel ru
         rules: [OmitsAdjacent],
         no_rules: [InconsistentFormula],
         limit: 5,
+        limits: @view.LayoutLimits::default(),
+      },
+    ),
+    (
+      ["--max-col-chars", "10", "--max-lines", "3", "--height-slack", "0"],
+      {
+        ..d,
+        limits: { max_col_chars: 10, max_lines: 3, height_slack_lines: 0, },
       },
     ),
     (

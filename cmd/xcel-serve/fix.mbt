@@ -1,6 +1,7 @@
 ///|
 /// POST /api/fix。本文の形は @view.parse_fix_body。受けた時点のブックで、名指した規則の当たるセルを @view.fix_edits で
 /// 直しの並びにし、書式は POST /api/format と同じ with_checked で、値は POST /api/set と同じ apply_set（plan_write）で当てる。
+/// 列の幅と行の高さは、書式の後、値の前に書く。
 /// 値と書式とシートが混ざっても、版は 1 つだけ上げる。直すものが無いか dry_run なら、何も変えず版を上げない。
 /// 返事は @view.FixReply。fixed は当てた直し（plan の並び）、failed は当てようとして書けなかったもの（set が書かなかったセルと、
 /// シートが断った書式）。
@@ -22,7 +23,13 @@ fn handle_fix(
     return Err(r)
   }
   let plan = match
-    @view.fix_edits(state.book, req.rules, sheet?=req.sheet, range?=req.range) {
+    @view.fix_edits(
+      state.book,
+      req.rules,
+      sheet?=req.sheet,
+      range?=req.range,
+      limits=req.limits,
+    ) {
     Ok(p) => p
     Err(m) => return Err(refused(400, m))
   }
@@ -37,11 +44,13 @@ fn handle_fix(
     ),
   ] = []
   let values : Array[(Array[@view.CheckRule], String, @view.CellWrite)] = []
+  let sizes : Array[(Array[@view.CheckRule], @view.FixEdit)] = []
   for e in plan.edits {
     match e.1 {
       Format(sheet~, at~, patch~, border~) =>
         formats.push((e.0, sheet, at, patch, border))
       Value(sheet~, write~) => values.push((e.0, sheet, write))
+      ColWidth(..) | FitRowHeight(..) => sizes.push(e)
     }
   }
   // styles.xml の無いブックは、足した書式を保存できない。値の直しだけなら受ける
@@ -64,10 +73,7 @@ fn handle_fix(
   }
   let first_sheet = match plan.edits {
     [] => req.sheet
-    [e, ..] =>
-      match e.1 {
-        Format(sheet~, ..) | Value(sheet~, ..) => Some(sheet)
-      }
+    [e, ..] => Some(e.1.target().0)
   }
   let reply = (
     fixed : Array[@view.Fixed],
@@ -91,8 +97,8 @@ fn handle_fix(
   }
   let bumped = edits.version.bump(fresh)
   // 当てた直し。fixed は、当てたものだけを plan の並び（dry_run と同じ）で出す
-  let applied_formats : Map[(String, @core.CellRef), @view.Fixed] = Map([])
-  let applied_values : Map[(String, @core.CellRef), @view.Fixed] = Map([])
+  let applied_formats : Map[(String, @view.FixAt), @view.Fixed] = Map([])
+  let applied_values : Map[(String, @view.FixAt), @view.Fixed] = Map([])
   // 書けなかったもの（set が書かなかったセル、シートが断った書式）。直さないと決めた skipped と分ける
   let failed : Array[@view.FixFailed] = []
   let renamed : Array[@view.TableRename] = []
@@ -129,9 +135,34 @@ fn handle_fix(
     match refusal {
       None =>
         for it in format_items.get(p.0).unwrap_or([]) {
-          applied_formats[(p.0, it.0)] = it.1
+          applied_formats[(p.0, Cell(it.0))] = it.1
         }
       Some(m) => failed.push(Sheet(sheet=p.0, message=m))
+    }
+  }
+  // 幅と高さ。計画は受けた時点のブックで作り、当てるまでに動くのは同じハンドラの書式だけ（書式は大きさを変えない）なので、
+  // before を今の大きさと比べ直さない
+  let applied_sizes : Map[(String, @view.FixAt), @view.Fixed] = Map([])
+  for e in sizes {
+    let (sheet_name, at) = e.1.target()
+    let change : @core.SizeChange = match e.1 {
+      ColWidth(col~, after~, ..) =>
+        ColumnWidth(min=col, max=col, width=Some(after))
+      FitRowHeight(row~, after~, ..) =>
+        RowHeight(first=row, last=row, height=after)
+      Format(..) | Value(..) => continue
+    }
+    let message = match state.book.sheet(sheet_name) {
+      None => Some(no_sheet_message(sheet_name))
+      Some(sh) =>
+        match sh.set_sizes([change]) {
+          Ok(_) => None
+          Err(err) => Some(refused_of_model(err).message)
+        }
+    }
+    match message {
+      None => applied_sizes[(sheet_name, at)] = @view.Fixed::of_edit(e.0, e.1)
+      Some(m) => failed.push(Sheet(sheet=sheet_name, message=m))
     }
   }
   // 値。シートごとに set と同じ道で書く（版は上で上げた 1 つ）
@@ -153,7 +184,7 @@ fn handle_fix(
       Ok(res) => {
         for v in mine {
           if res.written.iter().any(w => w.at == v.2.at) {
-            applied_values[(name, v.2.at)] = @view.Fixed::of_edit(
+            applied_values[(name, Cell(v.2.at))] = @view.Fixed::of_edit(
               v.0,
               Value(sheet=name, write=v.2),
             )
@@ -170,9 +201,11 @@ fn handle_fix(
     }
   }
   let fixed = plan.edits.filter_map(e => {
+    let key = e.1.target()
     match e.1 {
-      Format(sheet~, at~, ..) => applied_formats.get((sheet, at))
-      Value(sheet~, write~) => applied_values.get((sheet, write.at))
+      Format(..) => applied_formats.get(key)
+      Value(..) => applied_values.get(key)
+      ColWidth(..) | FitRowHeight(..) => applied_sizes.get(key)
     }
   })
   Ok(Changed(bumped, Fix(reply(fixed, failed, renamed))))

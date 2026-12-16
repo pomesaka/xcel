@@ -74,6 +74,7 @@ test "ReadQuery の JSON は往復で同じ問いに戻る" {
       rules: [OmitsAdjacent],
       no_rules: [InconsistentFormula],
       limit: 5,
+      limits: { max_col_chars: 10, max_lines: 3, height_slack_lines: 0, },
     }),
   ]
   for q in cases {
@@ -112,6 +113,9 @@ test "parse_read_query は知らない command、型の違う欄、読めない�
       { "command": "drawing", "graph": "yes" },
     ),
     ("範囲が読めない", { "command": "read", "range": "A1:" }),
+    ("max_col_chars が 0", { "command": "check", "max_col_chars": 0 }),
+    ("max_lines が整数でない", { "command": "check", "max_lines": 1.5 }),
+    ("height_slack が負", { "command": "check", "height_slack": -1 }),
     ("真偽値でない", { "command": "read", "with_empty_formulas": "yes" }),
     ("rule が整数でない", { "command": "cf", "rule": 1.5 }),
     ("header_rows が逆", { "command": "table", "header_rows": [3, 1] }),

@@ -37,6 +37,16 @@ pub(all) enum CheckRule {
   HeavyBorders
   /// 文字と塗りのコントラストが低い
   LowContrast
+  /// 列の幅が全角 max_col_chars 字を超える
+  ColumnTooWide
+  /// 折り返したセルが max_lines 行を超える
+  TooManyLines
+  /// 行の高さが中身の高さとずれる
+  RowHeightOff
+  /// 折り返さない文字が、隣に値があるので途中で切れて見える
+  TextClipped
+  /// 折り返す行に、下に揃ったセルがある
+  WrapBottomAligned
 }
 
 ///|
@@ -47,19 +57,23 @@ pub(all) enum RuleUnit {
   Sheet
   /// 1 列に 1 件（`"at": "C:C"`）。count と samples を付ける
   Column
+  /// 1 行に 1 件（`"at": "5:5"`）
+  Row
   Cell
 }
 
 ///|
-/// 規則に当たったものを xcel fix で直せるか。設計の値の残りの「直し方を出さない」は、使う規則を足す段で足す。
+/// 規則に当たったものを xcel fix で直せるか。
 #derive(Eq, Debug)
 pub(all) enum Fixability {
-  /// 書式（表示の形式、斜体、罫線）だけを変えて直す。値は変えない
+  /// 書式（表示の形式、斜体、罫線、折り返し、縦の揃え）と列の幅と行の高さだけを変えて直す。値は変えない
   Fixes
   /// セルの値を書き換えて直す。式が読む値が変わるので、--dry-run で先に見る
   FixesValues
   /// 直さない。直し方の案を出すだけ
   Proposes
+  /// 直さず、直し方の案も出さない。ブックの中で直す手が無い（文を短くするか、ほかの所へ移すかは書き手が決める）
+  Cannot
 }
 
 ///|
@@ -167,6 +181,18 @@ pub fn CheckRule::spec(self : CheckRule) -> RuleSpec {
     // どちらの色を変えるかは表の意図で決まるので、案だけ
     LowContrast =>
       { name: "low-contrast", unit: Sheet, fix: Proposes, profiles: report, }
+    // 段 C。列の幅と行の高さと折り返しは見た目の規則なので、人が読む表だけ
+    ColumnTooWide =>
+      { name: "column-too-wide", unit: Column, fix: Fixes, profiles: report, }
+    // 文を短くするか補足の列へ移すかは、文の意味で決まる
+    TooManyLines =>
+      { name: "too-many-lines", unit: Cell, fix: Cannot, profiles: report, }
+    RowHeightOff =>
+      { name: "row-height-off", unit: Row, fix: Fixes, profiles: report, }
+    TextClipped =>
+      { name: "text-clipped", unit: Cell, fix: Fixes, profiles: report, }
+    WrapBottomAligned =>
+      { name: "wrap-bottom-aligned", unit: Row, fix: Fixes, profiles: report, }
   }
 }
 
@@ -188,7 +214,18 @@ pub fn CheckRule::all() -> Array[CheckRule] {
     ItalicOrUnderline,
     HeavyBorders,
     LowContrast,
+    ColumnTooWide,
+    TooManyLines,
+    RowHeightOff,
+    TextClipped,
+    WrapBottomAligned,
   ]
+}
+
+///|
+/// CheckRule::all の中の位置。提案と直しを規則の順に並べるのに使う。
+fn CheckRule::rank(self : CheckRule) -> Int32 {
+  CheckRule::all().search(self).unwrap_or(0)
 }
 
 ///|
@@ -205,6 +242,7 @@ pub fn RuleUnit::name(self : RuleUnit) -> String {
   match self {
     Sheet => "sheet"
     Column => "column"
+    Row => "row"
     Cell => "cell"
   }
 }
@@ -216,6 +254,7 @@ pub fn Fixability::name(self : Fixability) -> String {
     Fixes => "fix"
     FixesValues => "fix-values"
     Proposes => "propose"
+    Cannot => "none"
   }
 }
 
@@ -304,13 +343,21 @@ pub(all) struct CheckOptions {
   no_rules : Array[CheckRule]
   /// 1 つの規則で出す提案の上限。summary の件数は上限で切る前の数
   limit : Int32
+  /// 段 C の規則の閾値
+  limits : LayoutLimits
 }
 
 ///|
 /// --profile も --rule も付けないとき。上限 100 は、取引先のブックでセルごとの規則が並んだとき、エージェントの読む量を
 /// 抑えるため（設計の「出力の形の変わる所」）。
 pub fn CheckOptions::default() -> CheckOptions {
-  { profile: Default, rules: [], no_rules: [], limit: 100, }
+  {
+    profile: Default,
+    rules: [],
+    no_rules: [],
+    limit: 100,
+    limits: LayoutLimits::default(),
+  }
 }
 
 ///|
@@ -331,6 +378,7 @@ fn CheckOptions::put_json(self : CheckOptions, o : Map[String, Json]) -> Unit {
     self.no_rules.map(r => Json::string(r.spec().name)),
   )
   o["limit"] = Json::number(self.limit.to_double())
+  self.limits.put_json(o)
 }
 
 ///|
@@ -394,5 +442,9 @@ fn parse_check_options(o : Map[String, Json]) -> Result[CheckOptions, String] {
       n.to_int()
     Some(_) => return Err("limit は 1 以上の整数")
   }
-  Ok({ profile, rules, no_rules, limit, })
+  let limits = match parse_layout_limits(o) {
+    Ok(l) => l
+    Err(e) => return Err(e)
+  }
+  Ok({ profile, rules, no_rules, limit, limits, })
 }

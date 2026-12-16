@@ -1,5 +1,6 @@
 ///|
-/// xcel fix の直し 1 つ。サーバー（POST /api/fix）が、値は set と同じ plan_write で、書式は format と同じ with_checked で当てる。
+/// xcel fix の直し 1 つ。サーバー（POST /api/fix）が、値は set と同じ plan_write で、書式は format と同じ with_checked で、
+/// 幅と高さは after を書く（before は返事で戻すため）。
 #derive(Eq, Debug)
 pub(all) enum FixEdit {
   /// セル 1 つの書式の差分。border は辺ごとの替え方（罫線を変えなければ None）
@@ -11,6 +12,26 @@ pub(all) enum FixEdit {
   )
   /// セル 1 つの値。write.expect に直す前の中身を入れ、間に書き換わったセルは plan_write が書かない
   Value(sheet~ : String, write~ : CellWrite)
+  /// 列の幅（文字の幅）。before は直す前の幅（None は既定）
+  ColWidth(sheet~ : String, col~ : Int32, before~ : Double?, after~ : Double)
+  /// 行の高さを中身に合わせる。after は同じ直しの幅と折り返しを当てた後の中身の高さ（None は既定の高さ）
+  FitRowHeight(
+    sheet~ : String,
+    row~ : Int32,
+    before~ : @core.RowHeight?,
+    after~ : @core.RowHeight?,
+  )
+}
+
+///|
+/// 直しのシートと、指す所。
+pub fn FixEdit::target(self : FixEdit) -> (String, FixAt) {
+  match self {
+    Format(sheet~, at~, ..) => (sheet, Cell(at))
+    Value(sheet~, write~) => (sheet, Cell(write.at))
+    ColWidth(sheet~, col~, ..) => (sheet, Col(col))
+    FitRowHeight(sheet~, row~, ..) => (sheet, Row(row))
+  }
 }
 
 ///|
@@ -36,12 +57,14 @@ pub(all) struct FixPlan {
 ///|
 /// 名指した規則 rules で当たるセルを直す並び。check が当てるセルと同じ集まり（samples でなく全部）を直す。
 /// sheet を省けば全部のシート。range は sheet と一緒のときだけ受け、その中のセルだけを直す。
-/// Err は、直せない規則（登録の fix が Proposes）を名指した、規則が空、シートが無い、range だけで sheet が無い。
+/// limits は段 C の規則の閾値（column-too-wide の幅の上限）。
+/// Err は、直せない規則（登録の fix が Proposes か Cannot）を名指した、規則が空、シートが無い、range だけで sheet が無い。
 pub fn fix_edits(
   book : @core.Workbook,
   rules : Array[CheckRule],
   sheet? : String,
   range? : @core.Range,
+  limits~ : LayoutLimits = LayoutLimits::default(),
 ) -> Result[FixPlan, String] {
   if fix_request_error(rules, sheet, range) is Some(m) {
     return Err(m)
@@ -57,7 +80,7 @@ pub fn fix_edits(
   let edits = []
   let skipped = []
   for s in sheets {
-    sheet_fixes(book, s, rules, range, edits, skipped)
+    sheet_fixes(book, s, rules, range, limits, edits, skipped)
   }
   Ok({ edits, skipped, })
 }
@@ -73,7 +96,7 @@ fn fix_request_error(
     return Some("rules（--rule）に直す規則の名前を並べる")
   }
   for r in rules {
-    if r.spec().fix is Proposes {
+    if r.spec().fix is (Proposes | Cannot) {
       return Some(
         "\{r.spec().name} は直し方が 1 つに決まらないので fix で直さない",
       )
@@ -101,6 +124,7 @@ fn sheet_fixes(
   sheet : @core.Sheet,
   rules : Array[CheckRule],
   range : @core.Range?,
+  limits : LayoutLimits,
   edits : Array[(Array[CheckRule], FixEdit)],
   skipped : Array[FixSkip],
 ) -> Unit {
@@ -255,12 +279,29 @@ fn sheet_fixes(
       }
     }
   }
+  let layout = layout_fixes(book, sheet, rules, range, limits, estimate_px)
+  for c in layout.cells {
+    let (at, rule, patch) = c
+    let p = at_cell(at, rule)
+    p.patch = {
+      ..p.patch,
+      wrap: if patch.wrap is Some(_) {
+        patch.wrap
+      } else {
+        p.patch.wrap
+      },
+      vertical: if patch.vertical is Some(_) {
+        patch.vertical
+      } else {
+        p.patch.vertical
+      },
+    }
+  }
   let ats : Array[@core.CellRef] = cells.keys().collect()
   ats.sort()
   for at in ats {
     let p = cells[at]
-    let order = (r : CheckRule) => CheckRule::all().search(r).unwrap_or(0)
-    p.rules.sort_by_key(order)
+    p.rules.sort_by_key(CheckRule::rank)
     match p.text {
       Some((before, after)) => {
         // 数に読める文字は、打ち直したのと同じに読む（`30%` は 0.3 と百分率の形式）
@@ -293,6 +334,13 @@ fn sheet_fixes(
         ),
       )
     }
+  }
+  // 幅と高さはセルの後。サーバーは書式、幅、高さ、値の順に当てる
+  for w in layout.widths {
+    edits.push(([w.0], ColWidth(sheet=name, col=w.1, before=w.2, after=w.3)))
+  }
+  for h in layout.heights {
+    edits.push((h.0, FitRowHeight(sheet=name, row=h.1, before=h.2, after=h.3)))
   }
 }
 
@@ -381,7 +429,7 @@ fn grouped(code : String, shown : String) -> String? {
 }
 
 ///|
-/// POST /api/fix の本文。`{"sheet"?, "rules": [名前], "range"?, "dry_run"?, "base"?}`。
+/// POST /api/fix の本文。`{"sheet"?, "rules": [名前], "range"?, "dry_run"?, "base"?, "max_col_chars"?, "max_lines"?, "height_slack"?}`。
 #derive(Eq, Debug)
 pub(all) struct FixBody {
   sheet : String?
@@ -389,6 +437,8 @@ pub(all) struct FixBody {
   range : @core.Range?
   dry_run : Bool
   base : Int32?
+  /// 段 C の規則の閾値
+  limits : LayoutLimits
 }
 
 ///|
@@ -440,7 +490,15 @@ pub fn parse_fix_body(j : Json) -> Result[FixBody, String] {
           return Err("base に読んだ版（0 以上の整数）を書く")
       }
   }
-  Ok({ sheet, rules, range, dry_run, base, })
+  // too-many-lines は直さないので、max_lines は直しに効かない。効くと思って渡した値を黙って捨てない
+  if o.get("max_lines") is Some(_) {
+    return Err("max_lines は check の閾値で、fix では使わない")
+  }
+  let limits = match parse_layout_limits(o) {
+    Ok(l) => l
+    Err(e) => return Err(e)
+  }
+  Ok({ sheet, rules, range, dry_run, base, limits, })
 }
 
 ///|
@@ -470,5 +528,7 @@ pub fn FixBody::to_json(self : FixBody) -> Json {
   if self.base is Some(b) {
     o["base"] = Json::number(b.to_double())
   }
+  o["max_col_chars"] = Json::number(self.limits.max_col_chars.to_double())
+  o["height_slack"] = Json::number(self.limits.height_slack_lines.to_double())
   Json::object(o)
 }

@@ -335,6 +335,14 @@ pub fn fix_edits(book : @core.Workbook, found : Array[Suggestion], limits : Layo
   - 書式の直しはエージェントの変更の一覧に載らない（`POST /api/format` と同じ）。戻すのは返事の `style_before` を format の restore に渡す。一覧から書式も戻せるようにするかは、`xcel fix` の `before` から戻す口と一緒に決める
   - 格子の直しは、値のあるセルの縦の線と、左右の隣のセルの向かいの辺を消す。縦の線を消すか、内側の線を全部消すかは pomesaka の答え待ちで、縦の線を消す案で仮に置いた
   - 返事の `skipped` は fix_edits が直さないと決めたセル、`failed` は書けなかったもの。CLI は `failed` があれば終了コード 1
+- 段 C の実装で決めたこと（2026-12-16、PM と合わせた）
+  - `wrap-bottom-aligned` も段 C で作った（縦の揃え`@core.VAlign`と`FormatPatch.vertical`が main に入っていた）
+  - `ColumnTooWide`は 1 列 1 件（`col~`）。上限は`max_col_width`と、列の一番広い数の表示が収まる幅の大きい方（数より狭く直せず、直した後の check に残るため）
+  - `too-many-lines`は`Fixability::Cannot`（`"none"`）。`Proposes`は「直す案を出すが当てない」と読めるので、直しの無い規則に使わない
+  - `text-clipped`は、はみ出す先の空の列の幅を足していき、届き切る前に値のあるセルに当たれば出す。隣だけを見ると、空の隣の先で切れる文字を取りこぼす
+  - 直し: `FixEdit`に`ColWidth(sheet~, col~, before~, after~)`と`FitRowHeight(sheet~, row~, before~, after~)`。行の高さは、同じ直しで当てる幅と折り返しの後の行の数から計画の中で出す（dry_run の返事と当てた返事をそろえる）。row-height-off と wrap-bottom-aligned も当てた後の並びで決める。折り返しは収まらないセルだけ、text-clipped には行の高さ合わせも添える。range と交わる列は列の全部のセルを直す
+  - 返事: `Fixed.at`は`FixAt`（`Cell`、`Col`、`Row`。JSON は`C7`、`E:E`、`5:5`）。E1 で列を表すと、E1 の書式の直しと見分けられない。`FixedChange`に`Width`と`Height`（`@core.RowHeight?`）を足し、`Format`に`wrap`と`vertical`を足した
+  - 閾値は`CheckOptions.limits`と`FixBody.limits`（`LayoutLimits`）。CLI の`check`は 3 つ、`fix`は`--max-col-chars`と`--height-slack`を受ける
 - 固定（`Freeze`）を書く口は今は無い（モデルの `Sheet::set_freeze` だけ）。`header-not-frozen` は fix の中でだけ固定を書く。固定を変えるコマンドを別に足すかは、今回は決めない
 
 #### 取引先のブックで件数が多くなることへの手当て
@@ -350,7 +358,7 @@ pub fn fix_edits(book : @core.Workbook, found : Array[Suggestion], limits : Layo
 |---|---|---|
 | A | 登録（`CheckRule`、`RuleSpec`、`Profile`）、`--profile`、`--rule`、`summary`、`xcel rules`、agent-guide の表の検査、式の規則 1 と 2 | FnSpec の集計の属性（規則 2） |
 | B | セルとシートの属性だけで決まる規則 12 個と、`xcel fix`（書式と値の直し） | 今のモデル |
-| C | 幅と高さの規則 5 個（規則 3〜7） | sana-94d7 の fit（`estimate_px`、`SheetLayout`）。`wrap-bottom-aligned` は縦の揃え |
+| C | 幅と高さの規則 5 個（規則 3〜7）。実装済み（2026-12-16） | sana-94d7 の fit（`estimate_px`、`SheetLayout`）。`wrap-bottom-aligned` は縦の揃え |
 | D | 表の形（`TableShape`）と、それを受ける規則 12 個 | 表の形 |
 | E | 書体の名前と大きさ、下線、上付き、ズームを読む規則 3 個と、`italic-or-underline` の下線 | src/xlsx と src/core に読む属性を足す変更（別のモデルの変化。段ごとに設計を足す） |
 
