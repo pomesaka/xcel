@@ -252,12 +252,11 @@ test "POST /api/fix: 段 C の 4 規則を 1 つの版で直すと、check に�
   assert_eq(get(reply, "failed"), [])
   // dry_run の返事は、当てた返事と同じ直し（高さは折り返しを当てた後で数えた値）
   assert_eq(fixed_ats(reply), fixed_ats(dry))
-  // 1 行目と 3 行目は、G1 と H3 を折り返すと 2 行になるので、同じ行の下揃えのセルも上揃えにする
+  // 1 行目は、G1 を折り返すと 2 行になるので、同じ行の下揃えのセルも上揃えにする。H3 は H 列を広げれば収まるので折り返さない
   assert_eq(fixed_ats(reply), [
     "wrap-bottom-aligned A1", "wrap-bottom-aligned B1", "wrap-bottom-aligned C1",
-    "column-too-wide G1", "text-clipped H3", "wrap-bottom-aligned I3", "wrap-bottom-aligned K5",
-    "column-too-wide G:G", "column-too-wide 1:1", "text-clipped 3:3", "row-height-off 5:5",
-    "row-height-off 9:9",
+    "column-too-wide G1", "wrap-bottom-aligned K5", "column-too-wide G:G", "text-clipped H:H",
+    "column-too-wide 1:1", "row-height-off 5:5", "row-height-off 9:9",
   ])
   assert_eq(layout_left(s), [0, 0, 0, 0])
   let sheet = s.book.sheet("Zeta").unwrap()

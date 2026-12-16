@@ -18,9 +18,13 @@ priv struct LayoutFixes {
 /// シート sheet の段 C の規則の直し。range があれば、その中のセルと、range と交わる列と行だけを直す。
 /// - column-too-wide: 幅を check と同じ上限（数の表示が収まる幅を下限にした max_col_width）にし、上限の幅に収まらなくなる
 ///   文字のセルだけ折り返す。range と交わる列は、列の全部のセルを直す（幅は列の全部に効くので、範囲の外のセルだけ切れたまま
-///   残さない）
+///   残さない）。幅を変えた列の折り返すセルの行は、range の外でも高さを合わせる（行の数が変わるため）
 /// - row-height-off: 行の高さを中身に合わせる（row-height … fit と同じ高さ）
-/// - text-clipped: 折り返し、その行の高さを中身に合わせる（折り返しただけでは行の高さが足りず、縦に切れる）
+/// - text-clipped: 先に、文字が収まる幅まで列を広げる（column-too-wide の上限の max_col_width まで。今より狭くはしない）。
+///   広げても収まらないセルだけ折り返し、その行の高さを中身に合わせる（折り返しただけでは行の高さが足りず、縦に切れる）。
+///   広げた列の折り返すセルの行も、column-too-wide と同じく range の外でも高さを合わせる。
+///   WHY 先に広げる: 細い列で長い文を折り返すと行が増え、直した後に too-many-lines（直さない規則）が新しく当たる。広げれば
+///   当たる数が減る。上限まで広げても収まらない文は折り返すので、too-many-lines が残ることはある
 /// - wrap-bottom-aligned: 当たったセルを上揃えにする
 /// WHY 折り返すのは収まらないセルだけ: 収まるセルに折り返しを当てても見た目は変わらず、書式の番号だけが増える。
 fn layout_fixes(
@@ -70,28 +74,36 @@ fn layout_fixes(
       rs.push(rule)
     }
   }
+  let by_col : Map[Int32, Array[LaidCell]] = Map([])
+  for c in l.cells {
+    by_col.get_or_init(c.at.col, () => []).push(c)
+  }
+  // 幅を変えた列の、折り返すセルの行の高さを合わせる（幅が変わると行の数も変わる）
+  let refit_col = (col : Int32, rule : CheckRule) => {
+    for c in by_col.get(col).unwrap_or([]) {
+      if c.wrap || wrapped.contains(c.at) {
+        fit_row(c.at.row, rule)
+      }
+    }
+  }
   if on(ColumnTooWide) {
     for w in too_wide_columns(sheet, l, limits, measure) {
       let col = w.col
       let target = w.limit
       guard col_inside(col) else { continue }
-      let in_col = l.cells.filter(c => c.at.col == col)
       new_widths[col] = target
       out.widths.push(
         (ColumnTooWide, col, sheet.custom_column_width(col), target),
       )
       let avail = col_px(target) - 2.0 * cell_pad
-      for c in in_col {
+      for c in by_col.get(col).unwrap_or([]) {
         let number = sheet.get(c.at) is Some({ value: Number(_), .. })
         if !c.wrap && !number && c.px(measure) > avail {
           wrapped.insert(c.at)
           out.cells.push((c.at, ColumnTooWide, wrap_patch))
         }
-        // 幅が変わると、折り返すセルの行の数も変わる
-        if c.wrap || wrapped.contains(c.at) {
-          fit_row(c.at.row, ColumnTooWide)
-        }
       }
+      refit_col(col, ColumnTooWide)
     }
   }
   // 直した後の幅と折り返しの並び
@@ -113,6 +125,31 @@ fn layout_fixes(
         Some(w) => w
         None => sheet.column_width(col).unwrap_or(default_col_width)
       }
+    }
+    // 切れるセルの列ごとに、一番広い文字が収まる幅
+    let need : Map[Int32, Double] = Map([])
+    for at in clipped_cells(book, sheet, laid(), measure, width).filter(inside) {
+      guard by_col.get(at.col).unwrap_or([]).search_by(c => c.at == at)
+        is Some(i) &&
+        fit_col_width(by_col[at.col][i].px(measure)) is Some(w) else {
+        continue
+      }
+      if w > need.get(at.col).unwrap_or(0.0) {
+        need[at.col] = w
+      }
+    }
+    let widened = need.keys().collect()
+    widened.sort()
+    for col in widened {
+      // 広げるのは max_col_width まで。column-too-wide の上限（max_col_width か、それより広い数の幅）を超えないので、
+      // column-too-wide が狭めた列は広げず、広げた列が直した後の column-too-wide に当たることも無い
+      let target = @cmp.minimum(limits.max_col_width(), need[col])
+      guard target > width(col) else { continue }
+      new_widths[col] = target
+      out.widths.push(
+        (TextClipped, col, sheet.custom_column_width(col), target),
+      )
+      refit_col(col, TextClipped)
     }
     for at in clipped_cells(book, sheet, laid(), measure, width).filter(inside) {
       if !wrapped.contains(at) {
@@ -143,6 +180,7 @@ fn layout_fixes(
       }
     }
   }
+  out.widths.sort_by_key(w => w.1)
   let lines = fixed_layout.row_lines(measure)
   let rows = fit_rows.keys().collect()
   rows.sort()

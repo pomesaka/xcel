@@ -53,9 +53,53 @@ test "row-height-off、text-clipped、wrap-bottom-aligned の直し" {
       ],
     ),
     (
-      "切れて見えるセルは折り返し、行の高さを合わせる",
+      "切れて見えるセルは、文字が収まる幅まで列を広げる（折り返さない）",
       [("B1", Text(zen(6)), plain()), ("C1", Text("x"), plain())],
       _ => (),
+      [TextClipped],
+      ["text-clipped B:B {\"before\":null,\"after\":9.4296875}"],
+    ),
+    (
+      "上限まで広げても収まらないセルは、上限まで広げて折り返し、行の高さを合わせる",
+      [("B1", Text(zen(40)), plain()), ("C1", Text("x"), plain())],
+      _ => (),
+      [TextClipped],
+      [
+        "text-clipped B1 {\"wrap\":true}", "text-clipped B:B {\"before\":null,\"after\":47.14453125}",
+        "text-clipped 1:1 {\"before\":{\"height\":null,\"fit\":false},\"after\":{\"height\":25.5,\"fit\":true}}",
+      ],
+    ),
+    (
+      "同じ列に切れるセルが 2 つあれば、一番広い文字に合わせる",
+      [
+        // 広い方を先の行に置く（後の行の幅で上書きしない）
+        ("B1", Text(zen(10)), plain()),
+        ("C1", Text("x"), plain()),
+        ("B2", Text(zen(6)), plain()),
+        ("C2", Text("x"), plain()),
+      ],
+      _ => (),
+      [TextClipped],
+      ["text-clipped B:B {\"before\":null,\"after\":15.71484375}"],
+    ),
+    (
+      "広げた列に前から折り返すセルがあれば、その行の高さも合わせる",
+      [
+        ("B1", Text(zen(6)), plain()),
+        ("C1", Text("x"), plain()),
+        // 既定の幅（置ける幅 59）では 1 行に 5 字で 3 行、広げた幅（66）では 6 字で 2 行
+        ("B2", Text(zen(12)), wrap_on()),
+      ],
+      s => row_height(s, 2, Some(Fitted(36.0))),
+      [TextClipped],
+      [
+        "text-clipped B:B {\"before\":null,\"after\":9.4296875}", "text-clipped 2:2 {\"before\":{\"height\":36,\"fit\":true},\"after\":{\"height\":25.5,\"fit\":true}}",
+      ],
+    ),
+    (
+      "今の幅が上限より広い列は狭めない（折り返す）",
+      [("B1", Text(zen(40)), plain()), ("C1", Text("x"), plain())],
+      s => col_width(s, "B", 60.0),
       [TextClipped],
       [
         "text-clipped B1 {\"wrap\":true}", "text-clipped 1:1 {\"before\":{\"height\":null,\"fit\":false},\"after\":{\"height\":25.5,\"fit\":true}}",
@@ -72,14 +116,15 @@ test "row-height-off、text-clipped、wrap-bottom-aligned の直し" {
       "同じセルと行の直しは 1 件にまとめる",
       [
         ("A1", Text(zen(15)), wrap_on()),
-        ("B1", Text(zen(6)), plain()),
+        ("B1", Text(zen(40)), plain()),
         ("C1", Text("x"), plain()),
       ],
       _ => (),
       [RowHeightOff, TextClipped, WrapBottomAligned],
       [
         "text-clipped,wrap-bottom-aligned B1 {\"wrap\":true,\"vertical\":\"top\"}",
-        "wrap-bottom-aligned C1 {\"vertical\":\"top\"}", "row-height-off,text-clipped 1:1 {\"before\":{\"height\":null,\"fit\":false},\"after\":{\"height\":36,\"fit\":true}}",
+        "wrap-bottom-aligned C1 {\"vertical\":\"top\"}", "text-clipped B:B {\"before\":null,\"after\":47.14453125}",
+        "row-height-off,text-clipped 1:1 {\"before\":{\"height\":null,\"fit\":false},\"after\":{\"height\":36,\"fit\":true}}",
       ],
     ),
   ]
@@ -145,7 +190,7 @@ test "FixBody: 閾値の欄を往復し、不正な値を断る" {
 }
 
 ///|
-test "列を狭めると、その列の上へはみ出していた左の文字が切れるので、同じ直しの text-clipped が拾う" {
+test "列を狭めると、その列の上へはみ出していた左の文字が切れるので、同じ直しの text-clipped が左の列を広げる" {
   let wb = laid_book(
     [
       ("A5", Text(zen(40)), plain()),
@@ -154,19 +199,16 @@ test "列を狭めると、その列の上へはみ出していた左の文字�
     ],
     setup=s => col_width(s, "B", 120.0),
   )
-  let cells = (rules : Array[@view.CheckRule]) => {
-    fix_of(wb, rules).edits.filter_map(e => {
-      let rs = e.0.map(r => r.spec().name).join(",")
-      match e.1 {
-        Format(at~, ..) => Some(rs + " " + at.to_a1())
-        _ => None
-      }
+  let edits = (rules : Array[@view.CheckRule]) => {
+    fix_of(wb, rules).edits.map(e => {
+      e.0.map(r => r.spec().name).join(",") + " " + e.1.target().1.to_a1()
     })
   }
   // 直す前は B 列が広く、A5 の文字は B5 の上で収まるので切れていない
-  assert_eq(cells([TextClipped]), [])
-  assert_eq(cells([ColumnTooWide, TextClipped]), [
-    "column-too-wide B1", "text-clipped A5",
+  assert_eq(edits([TextClipped]), [])
+  // B を上限へ狭めると A5 が C5 に届いて切れる。A を上限まで広げれば、狭めた B の上で収まるので折り返さない
+  assert_eq(edits([ColumnTooWide, TextClipped]), [
+    "column-too-wide B1", "text-clipped A:A", "column-too-wide B:B", "column-too-wide 1:1",
   ])
 }
 
@@ -174,13 +216,16 @@ test "列を狭めると、その列の上へはみ出していた左の文字�
 test "text-clipped と wrap-bottom-aligned の直しも range の中のセルだけ" {
   let wb = laid_book([
     ("A1", Text(zen(15)), wrap_on()),
-    ("B1", Text(zen(6)), plain()),
+    ("B1", Text(zen(40)), plain()),
     ("C1", Text("x"), plain()),
-    ("D1", Text(zen(6)), plain()),
+    ("D1", Text(zen(40)), plain()),
     ("E1", Text("y"), plain()),
   ])
   let at = (p : @view.FixPlan) => p.edits.map(e => e.1.target().1.to_a1())
-  assert_eq(at(fix_of(wb, [TextClipped], sheet="S", range="B1")), ["B1", "1:1"])
+  // 範囲の外の D1 は、広げも折り返しもしない
+  assert_eq(at(fix_of(wb, [TextClipped], sheet="S", range="B1")), [
+    "B1", "B:B", "1:1",
+  ])
   assert_eq(at(fix_of(wb, [WrapBottomAligned], sheet="S", range="C1:E1")), [
     "C1", "D1", "E1",
   ])
