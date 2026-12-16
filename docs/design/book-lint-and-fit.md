@@ -339,6 +339,7 @@ pub fn fix_edits(book : @core.Workbook, found : Array[Suggestion], limits : Layo
   - `wrap-bottom-aligned` も段 C で作った（縦の揃え`@core.VAlign`と`FormatPatch.vertical`が main に入っていた）
   - `ColumnTooWide`は 1 列 1 件（`col~`）。上限は`max_col_width`と、列の一番広い数の表示が収まる幅の大きい方（数より狭く直せず、直した後の check に残るため）
   - `too-many-lines`は`Fixability::Cannot`（`"none"`）。`Proposes`は「直す案を出すが当てない」と読めるので、直しの無い規則に使わない
+  - 幅を中身に合わせる所の全部（`col-width … fit`、画面の「幅を中身に合わせる」、`column-too-wide`の数の幅の上限、`text-clipped`の広げる幅）は、`fit_col_width`で、左右の余白に加えて書体の違いの余り`fit_col_slack_px`（7 ピクセル、列の幅の 1 単位）を足す（2026-12-16、PM と合わせた）。ブックは人が Excel で開くので、xcel の画面の字形で測った幅ちょうどにすると、字の広い書体で末尾が切れる。上限（`max_col_width`）は変えず、余りを足して上限を超えるなら上限で止め、収まらなければ折り返す
   - `text-clipped`の直しは、先に文字が収まる幅まで列を広げ（`max_col_width`まで、今より狭くしない）、広げても収まらないセルだけ折り返す（2026-12-16、PM と合わせた）。細い列で折り返すと行が増え、直した後に直さない規則の`too-many-lines`が新しく当たっていた。agent-guide に手順を書く案は、読み落とすと同じことが起きるので取らなかった
   - `too-many-lines`は、改行で分けた段落ごとに、折り返した行の数を`max_lines`と比べる（2026-12-16、PM と合わせた）。実際のブックでは、結論の 1 文と「・」の箇条書きを改行で分ける書き方のセルが、改行だけで 3〜5 行になり、2 シート約 85 セルで約 100 件出ていた。改行は書き手の区切りで、崩れではない
   - `text-clipped`は、はみ出す先の空の列の幅を足していき、届き切る前に値のあるセルに当たれば出す。隣だけを見ると、空の隣の先で切れる文字を取りこぼす

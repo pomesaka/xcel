@@ -492,7 +492,7 @@ pub fn fit_rows(
 
 ///|
 /// sheet の列 at から count 列を中身に合わせる範囲。列ごとに、測るセル（TextLayout::of）の表示の文字の一番広い行（text_px）に
-/// 左右の余白を足した幅（fit_col_width）にする。隠した列と、文字の無い列は入れない（幅を変えない）。
+/// 左右の余白と書体の違いの余りを足した幅（fit_col_width）にする。隠した列と、文字の無い列は入れない（幅を変えない）。
 /// 折り返すセルも、段（改行で分けたもの）の幅で測る（画面の「幅を中身に合わせる」と同じ）。
 pub fn fit_cols(
   book : @core.Workbook,
@@ -533,14 +533,28 @@ pub fn text_px(text : String, measure : (String) -> Double) -> Double {
 pub let min_col_px : Double = 12.0
 
 ///|
-/// 文字の幅の最大 widest（CSS ピクセル）が収まる、サーバーに送る列の幅。描くときと同じ左右の余白を足すので、
-/// 数も # にならない。文字が無ければ（widest が 0）None で、幅を変えない。
+/// 幅を中身に合わせるときに、文字の幅に足す余り（CSS ピクセル）。xcel の画面の字形で測った幅ちょうどにすると、ブックを
+/// 開く Excel の書体（Calibri、游ゴシックなど）で字が広ければ、末尾が切れるか数が ### になる。
+/// 7 は列の幅の 1 単位（Calibri 11 の数字 1 字、col_px）で、半角 1 字ほど。
+/// FIXME: Excel で開いたときの字の幅の違いは確かめていない。確かめたらこの値を決め直す
+pub let fit_col_slack_px : Double = 7.0
+
+///|
+/// 文字の幅の最大 widest（CSS ピクセル）が収まる、サーバーに送る列の幅。描くときと同じ左右の余白と、書体の違いの余り
+/// （fit_col_slack_px）を足すので、数も # にならない。文字が無ければ（widest が 0）None で、幅を変えない。
+/// 幅を中身に合わせる所（col-width … fit、画面の「幅を中身に合わせる」、column-too-wide の上限の数の幅、text-clipped の
+/// 広げる幅）は、どれもこの関数を通す。
 pub fn fit_col_width(widest : Double) -> Double? {
   if widest <= 0.0 {
     return None
   }
   Some(
-    col_width_of_px(@cmp.maximum(min_col_px, (widest + 2.0 * cell_pad).ceil())),
+    col_width_of_px(
+      @cmp.maximum(
+        min_col_px,
+        (widest + 2.0 * cell_pad + fit_col_slack_px).ceil(),
+      ),
+    ),
   )
 }
 

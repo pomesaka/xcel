@@ -26,9 +26,10 @@ pub fn LayoutLimits::default() -> LayoutLimits {
 }
 
 ///|
-/// 全角の字が max_col_chars 字収まる列の幅（文字の幅）。左右の余白（cell_pad）を足す。
+/// 全角の字が max_col_chars 字収まる列の幅（文字の幅）。幅を中身に合わせるのと同じ fit_col_width で、左右の余白と書体の
+/// 違いの余りを足す（上限まで広げた列にも余りが入り、全角 max_col_chars 字の列を fit しても上限を超えない）。
 pub fn LayoutLimits::max_col_width(self : LayoutLimits) -> Double {
-  col_width_of_px(self.max_col_chars.to_double() * font_px + 2.0 * cell_pad)
+  fit_col_width(self.max_col_chars.to_double() * font_px).unwrap()
 }
 
 ///|

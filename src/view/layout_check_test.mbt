@@ -97,6 +97,12 @@ test "column-too-wide: 上限の幅ちょうどは出さず、超えると出す
     )
     assert_eq(layout_hits(wb, ColumnTooWide), c.3, msg=c.0)
   }
+  // 全角 30 字ちょうどのセルの列を、幅を中身に合わせる（fit_col_width。書体の違いの余りを足す）と、上限を超えない
+  let fitted = @view.fit_col_width(@view.estimate_px(zen(30), Regular)).unwrap()
+  let wb = laid_book([("A1", Text(zen(30)), plain())], setup=s => {
+    col_width(s, "A", fitted)
+  })
+  assert_eq(layout_hits(wb, ColumnTooWide), [])
   // 閾値を下げると、既定なら出ない幅が出る
   let wb = laid_book([("A1", Text(zen(3)), plain())], setup=s => {
     col_width(s, "A", 20.0)
