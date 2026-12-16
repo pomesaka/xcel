@@ -490,6 +490,7 @@ kill <起動したときに控えた PID>
 .claude/skills/verify/drawing/prepare.sh          # 作業コピーを写して release でビルドし、work/ にブックを作り、空きポートを選ぶ。「prepared …」
 bun .claude/skills/verify/drawing/file_flow.ts    # サーバーを起動する前に流す（ファイルを読む答え）。最後の行が ALL PASS
 bun .claude/skills/verify/drawing/graph_flow.ts   # 同じく、--as graph のファイルを読む答え（graph.xlsx）
+bun .claude/skills/verify/drawing/marker_flow.ts file "$HOME/.claude/tmp/xcel-drawing-verify/work/file.json"   # 同じく、--as graph の marker（marker.xlsx）。XCEL_VERIFY_DIR を変えたらその下に
 .claude/skills/verify/drawing/start.sh            # work/noalt.xlsx の複製 srv.xlsx を開く。「started pid=… port=…」が出れば使える
 ```
 
@@ -497,6 +498,7 @@ bun .claude/skills/verify/drawing/graph_flow.ts   # 同じく、--as graph の�
 - `work/noalt.xlsx`は`mc:AlternateContent`の図を抜いた同じブック。行と列の挿入と削除は、`mc:AlternateContent`の中の図があると「a drawing in mc:AlternateContent cannot be moved」で断り、高さ 0 の図（つなぎ線 D3→F3）の行の上への挿入は「a drawing of zero size cannot be moved by this edit」で断る（どちらも保存の決まり）。アンカーの動きはこのブックで確かめる
 - `work/broken.xlsx`は Draw の図の部品の XML を途中で切ったもの
 - `work/graph.xlsx`（`make_graph_book.py`）: シート Net は構成図。枠の四角「VPC」の中にアイコンの画像（`図 43`など、descr は空）とすぐ下の文字（Web、DB。DB は画像と倍率 1 のグループの中）、結んでいない 3 本の折れ線（継ぎ目を 0.5 pt ずらし、最後の線分の tailEnd だけに矢じり）、枠の辺の上で終わる線、T 字の分かれ、stCxn で結んだ線、文字の無い四角。Plain は文字の四角 1 つ、Empty は図の部品なし。`--as graph`の期待値は`graph_expected.ts`に XML の pt から手で計算して書いてある
+- `work/marker.xlsx`（`make_marker_book.py`。`make_graph_book.py`の部品の関数を借りる）: シート Net に、画像と文字の無い四角のまわりの番号の図形（`1`、`(3)`、`①`など）と名前の図形、それらに結んだ線と結んでいない線、`marker`の形の表の図形を置く。`marker_flow.ts`は、`marker`の値、距離順の並び、`marker`でない候補を 3 つまで数える上限を確かめ、答えを JSON に書く。ファイルの答え（`file`）とサーバーの答え（`start.sh marker.xlsx`の後に`server`）を書いて`diff`する
 - 右下のアンカー（`to`）は、挿入の境に接していれば動かない。`S1→U5`の画像は 5 行目の前に足しても`to`が`U5`のまま
 
 ### 状態の確認
@@ -519,6 +521,9 @@ bun .claude/skills/verify/drawing/broken_server_flow.ts   # 図の部品が読�
 .claude/skills/verify/drawing/stop.sh
 .claude/skills/verify/drawing/start.sh graph.xlsx
 bun .claude/skills/verify/drawing/graph_server_flow.ts    # --as graph をサーバー越しに。行の挿入とシートの名前の変更の後、--out
+.claude/skills/verify/drawing/stop.sh
+.claude/skills/verify/drawing/start.sh marker.xlsx
+bun .claude/skills/verify/drawing/marker_flow.ts server "$HOME/.claude/tmp/xcel-drawing-verify/work/server.json"   # marker をサーバー越しに。file.json と diff して差が無いこと
 .claude/skills/verify/drawing/stop.sh
 ```
 

@@ -479,3 +479,79 @@ test "drawing --as graph: シートごとに nodes、edges、junctions。距離�
     is Err(_),
   )
 }
+
+///|
+test "drawing --as graph: 番号らしい図形は、見出しの候補と端の候補に marker: true で出る" {
+  let pt = 12700L
+  let item = (id : Int32, x : Int64, w : Int64, body : @drawing.Body) => {
+    (
+      {
+        id: Some(id),
+        name: "n",
+        descr: "",
+        anchor: None,
+        box: Some({ x, y: 0L, w, h: w, }),
+        rot: 0,
+        body,
+      } : @drawing.Item)
+  }
+  let d : @drawing.SheetDrawing = {
+    items: [
+      item(1, 100L * pt, 40L * pt, Picture(media=None)),
+      item(
+        2,
+        90L * pt,
+        15L * pt,
+        Shape(geom=Some("ellipse"), text="1", fill=None, line=None, media=None),
+      ),
+      {
+        id: Some(10),
+        name: "l",
+        descr: "",
+        anchor: None,
+        box: None,
+        rot: 0,
+        body: Connector(
+          geom=None,
+          start={ shape: None, site: None, at: Some((0L, 0L)), },
+          end={ shape: None, site: None, at: Some((95L * pt, 0L)), },
+          arrow=NoArrow,
+          line=None,
+        ),
+      },
+    ],
+  }
+  let src = drawing_source(name => if name == "S" { Some(d) } else { None })
+  let got = @view.answer(Drawing(sheet=Some("S"), graph=true), src)
+  guard got is Object(o) &&
+    o.get("sheets") is Some(Array([Object(s)])) &&
+    s.get("nodes") is Some(Array([Object(icon), ..])) &&
+    s.get("edges") is Some(Array([Object(e)])) &&
+    e.get("to") is Some(Object(to)) else {
+    fail("形が違う: \{got.stringify()}")
+  }
+  assert_eq(
+    icon.get("labels"),
+    Some(
+      Json::array([
+        {
+          "id": 2,
+          "text": "1",
+          "distance": 0,
+          "side": "over",
+          "same_group": false,
+          "marker": true,
+        },
+      ]),
+    ),
+  )
+  assert_eq(
+    to.get("candidates"),
+    Some(
+      Json::array([
+        { "id": 2, "distance": 0, "inside": true, "marker": true },
+        { "id": 1, "distance": 5, "inside": false, "marker": false },
+      ]),
+    ),
+  )
+}

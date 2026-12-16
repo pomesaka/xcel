@@ -760,42 +760,6 @@ test "graph: 線分の並びと向きを入れ替えても、経路の線分の�
 }
 
 ///|
-test "is_marker: 数字 1〜2 字か丸の付いた数字 1 字に、括弧と点を添えただけの、4 字までの図形の文字" {
-  let cases : Array[(String, Bool)] = [
-    ("2", true),
-    ("12", true),
-    (" 8\n", true),
-    ("(3)", true),
-    ("10.", true),
-    ("（１）", true),
-    ("⑤", true),
-    ("⑳", true),
-    ("❶", true),
-    ("123", false),
-    ("(12).", false),
-    ("①②", false),
-    ("1①", false),
-    ("A", false),
-    ("DB", false),
-    ("2a", false),
-    ("()", false),
-    ("", false),
-    ("ステップ1", false),
-  ]
-  for c in cases {
-    assert_eq(
-      @drawing.is_marker(
-        Shape(geom=Some("ellipse"), text=c.0, fill=None, line=None, media=None),
-      ),
-      c.1,
-      msg=c.0,
-    )
-  }
-  // 図形でなければ番号と見ない
-  assert_eq(@drawing.is_marker(Picture(media=None)), false)
-}
-
-///|
 test "graph: 手順の番号らしい図形は、並びを変えずに marker を付ける（端の候補と見出しの候補）" {
   let pt = @drawing.EMU_PER_PT
   let items = [
@@ -811,4 +775,84 @@ test "graph: 手順の番号らしい図形は、並びを変えずに marker �
   assert_eq(e.to.candidates.map(c => (c.id, c.marker)), [(2, true), (1, false)])
   guard g.nodes[0].labels is Some(labels) else { fail("見出しが無い") }
   assert_eq(labels.map(l => (l.text, l.marker)), [("2", true), ("Web", false)])
+}
+
+///|
+test "graph: 結んだ図の候補にも marker を引く。位置の分からない図も id で引く" {
+  let pt = @drawing.EMU_PER_PT
+  let cases : Array[(String, @drawing.Item, Bool)] = [
+    (
+      "位置のある番号",
+      g_shape(5, g_box(100L * pt, 0L, 15L * pt, 15L * pt), text="1"),
+      true,
+    ),
+    ("位置の無い番号", g_shape(5, None, text="1"), true),
+    (
+      "番号でない図形",
+      g_shape(5, g_box(100L * pt, 0L, 15L * pt, 15L * pt), text="Web"),
+      false,
+    ),
+  ]
+  for c in cases {
+    let items = [
+      c.1,
+      g_line(10, (0L, 0L), (100L * pt, 0L), glue=(None, Some(5))),
+    ]
+    guard g_edges(items) is [e] else {
+      fail("経路が 1 本でない: \{c.0}")
+    }
+    assert_eq(e.to.glued, Some(5), msg=c.0)
+    assert_eq(e.to.candidates[0].id, 5, msg=c.0)
+    assert_eq(e.to.candidates[0].marker, c.2, msg=c.0)
+  }
+}
+
+///|
+test "graph: 候補の上限は印の無い候補だけを数え、印の付いた候補は上限の外に並ぶ（端の候補と見出しの候補）" {
+  let pt = @drawing.EMU_PER_PT
+  let limit = @drawing.CANDIDATE_LIMIT
+  // 点 (0, 0) から右へ 2 pt ずつ離れて並ぶ図形。番号は近い方から 2 つおき（0, 2, …）に入れる
+  let row = (marks : Array[Bool]) => {
+    Array::makei(marks.length(), i => {
+      let x = (i.to_int64() * 2L + 1L) * pt
+      g_shape(
+        i + 1,
+        g_box(x, -pt, pt, pt * 2L),
+        text=if marks[i] { "\{i + 1}" } else { "名\{i + 1}" },
+      )
+    })
+  }
+  // (図の印, 端の候補に並ぶ id)
+  let cases : Array[(String, Array[Bool], Array[Int32])] = [
+    (
+      "印が無ければ上限まで",
+      Array::make(limit + 1, false),
+      Array::makei(limit, i => i + 1),
+    ),
+    (
+      "先頭の印は数えず、印の無いものが上限になるまで",
+      [true, ..Array::make(limit + 1, false)],
+      Array::makei(limit + 1, i => i + 1),
+    ),
+    (
+      "印の無いものが上限になった後の印は入れない",
+      [..Array::make(limit, false), true, false],
+      Array::makei(limit, i => i + 1),
+    ),
+  ]
+  for c in cases {
+    let items = [..row(c.1), g_line(99, (-far, 0L), (0L, 0L))]
+    guard g_edges(items) is [e] else {
+      fail("経路が 1 本でない: \{c.0}")
+    }
+    assert_eq(e.to.candidates.map(c => c.id), c.2, msg=c.0)
+    // 見出しの候補も同じ。点の代わりに、左に置いた 1 pt 角の画像から測る
+    let pic = g_pic(100, g_box(-pt, -pt / 2L, pt, pt))
+    let nodes = ({ items: [..row(c.1), pic], } : @drawing.SheetDrawing).graph().nodes
+    guard nodes.search_by(n => n.item.id == Some(100)) is Some(i) &&
+      nodes[i].labels is Some(labels) else {
+      fail("見出しが無い: \{c.0}")
+    }
+    assert_eq(labels.map(l => l.id), c.2, msg=c.0)
+  }
 }

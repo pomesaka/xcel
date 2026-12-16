@@ -15,8 +15,6 @@ pub const EMU_PER_PT : Int64 = 12700
 
 pub const JOIN_TOLERANCE : Int64 = 12700
 
-pub fn is_marker(Body) -> Bool
-
 // Errors
 
 // Types and methods
