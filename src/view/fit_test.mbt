@@ -14,14 +14,22 @@ test "wrap_lines: 改行で段に分け、幅に収まるだけを 1 行にす�
       2.0,
       ["あい", "うえ", "おか"],
     ),
-    ("空白の後ろで分ける", "ab cd", 4.0, ["ab ", "cd"]),
-    ("最後の空白で分ける", "a b cd e", 5.0, ["a b ", "cd e"]),
+    ("空白の後ろで分ける", "ab cd", 4.0, ["ab", "cd"]),
+    ("最後の空白で分ける", "a b cd e", 5.0, ["a b", "cd e"]),
+    // 折り返した所の空白は描く行から外し、次の行の頭に回さない。空白 1 字だけの行も作らない
     (
       "空白の無い長い語は文字で分ける",
       "abcdef gh",
       3.0,
-      ["abc", "def", " gh"],
+      ["abc", "def", "gh"],
     ),
+    ("語で行が埋まった後の空白", "ab cd", 2.0, ["ab", "cd"]),
+    ("続く空白も外す", "ab   cd", 2.0, ["ab", "cd"]),
+    ("語の中の空白は残す", "a  b", 5.0, ["a  b"]),
+    // 段の頭の空白（字下げ）は残し、そこでは分けない。段の末尾の空白も残す
+    ("段の頭の空白は残す", "  ab", 5.0, ["  ab"]),
+    ("段の頭の空白では分けない", "  ab", 1.0, ["  a", "b"]),
+    ("段の末尾の空白は残す", "ab ", 5.0, ["ab "]),
     ("1 文字が幅を超えても 1 行に 1 文字", "ab", 0.5, ["a", "b"]),
   ]
   for c in cases {
@@ -222,8 +230,8 @@ test "estimate_px: 太さごとに、画面の canvas で測った幅を下回�
 
 ///|
 test "estimate_px: 普通の太さの文字は普通の表で、太字は太字の表で数える" {
-  // 64 ピクセルの列（置ける幅 59）。2026-12-16 の画面の canvas では、普通の太さで 5 行、太字で 7 行
-  let text = "This long sentence overflows into the next cell"
+  // 64 ピクセルの列（置ける幅 59）。2026-12-16 に画面の canvas で同じ wrap_lines を回すと、普通の太さで 5 行、太字で 7 行
+  let text = "The quick brown fox jumps over the lazy dog."
   let lines = (w : @view.FontWeight) => {
     @view.cell_lines(text, true, 59.0, t => @view.estimate_px(t, w))
   }
