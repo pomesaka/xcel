@@ -104,7 +104,7 @@ fn Suggestion::to_json(self) -> Json
 | `column-too-wide` | 列の幅が、全角 `max_col_chars` 字（既定 30）の幅を超える | 列（`E:E`） | 幅を上限にして折り返す: `["col-width", "E", "<上限の幅>"]` と `["format", "E:E", "--wrap"]` |
 | `too-many-lines` | 折り返すセルの文字が、列の幅で `max_lines` 行（既定 2）を超える | セル | 補足の列か外の資料へ移す（ブックを変えるコマンドは出さず、`fix` は `null`、`note` に文で書く） |
 | `row-height-off` | 文字のある行で、書かれた高さが、中身から見積もった高さ（fit の高さ）と `height_slack_lines` 行分（既定 1）より大きくずれる | 行（`5:5`） | `["row-height", "5", "fit"]` |
-| `text-clipped` | 折り返さないセルの文字が置ける幅を超え、右のセルが空でないので途中で切れて見える | セル | `["format", "C7", "--wrap"]` |
+| `text-clipped` | 折り返さないセルの文字が置ける幅を超え、右のセルが空でないので途中で切れて見える | セル | `["format", "C7", "--wrap"]`（実装では、先に列を広げる。下の「段 C の実装で決めたこと」） |
 | `wrap-bottom-aligned` | 2 行以上に折り返すセルのある行に、縦の揃えが下（既定）の値のセルがある | 行（`5:5`） | `["format", "5:5", "--valign", "top"]` |
 
 - 上の表の「直し方の案」は、`xcel fix --rule <名前>` が当てる直しの中身。返事の `fix` には引数の並びを出さず、登録の直せるか（`"fix"` など）だけを出す（「規則の登録と表の形」の「出力の形の変わる所」。2026-12-09 に変えた）。直し方が 1 つに決まらない規則は `fix: "none"` と `note`
@@ -339,6 +339,7 @@ pub fn fix_edits(book : @core.Workbook, found : Array[Suggestion], limits : Layo
   - `wrap-bottom-aligned` も段 C で作った（縦の揃え`@core.VAlign`と`FormatPatch.vertical`が main に入っていた）
   - `ColumnTooWide`は 1 列 1 件（`col~`）。上限は`max_col_width`と、列の一番広い数の表示が収まる幅の大きい方（数より狭く直せず、直した後の check に残るため）
   - `too-many-lines`は`Fixability::Cannot`（`"none"`）。`Proposes`は「直す案を出すが当てない」と読めるので、直しの無い規則に使わない
+  - `text-clipped`の直しは、先に文字が収まる幅まで列を広げ（`max_col_width`まで、今より狭くしない）、広げても収まらないセルだけ折り返す（2026-12-16、PM と合わせた）。細い列で折り返すと行が増え、直した後に直さない規則の`too-many-lines`が新しく当たっていた。agent-guide に手順を書く案は、読み落とすと同じことが起きるので取らなかった
   - `too-many-lines`は、改行で分けた段落ごとに、折り返した行の数を`max_lines`と比べる（2026-12-16、PM と合わせた）。実際のブックでは、結論の 1 文と「・」の箇条書きを改行で分ける書き方のセルが、改行だけで 3〜5 行になり、2 シート約 85 セルで約 100 件出ていた。改行は書き手の区切りで、崩れではない
   - `text-clipped`は、はみ出す先の空の列の幅を足していき、届き切る前に値のあるセルに当たれば出す。隣だけを見ると、空の隣の先で切れる文字を取りこぼす
   - 直し: `FixEdit`に`ColWidth(sheet~, col~, before~, after~)`と`FitRowHeight(sheet~, row~, before~, after~)`。行の高さは、同じ直しで当てる幅と折り返しの後の行の数から計画の中で出す（dry_run の返事と当てた返事をそろえる）。row-height-off と wrap-bottom-aligned も当てた後の並びで決める。折り返しは収まらないセルだけ、text-clipped には行の高さ合わせも添える。range と交わる列は列の全部のセルを直す
