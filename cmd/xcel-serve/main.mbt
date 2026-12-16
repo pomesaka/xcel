@@ -76,6 +76,7 @@ async fn main {
   let t1 = @env.now()
   let state = State::new(file, opened, now)
   let edits = Edits::new()
+  let shots = ShotTickets::new()
   let comments = CommentHub::open(opened.path(), local_utc_offset())
   let t2 = @env.now()
   let hosts = ["127.0.0.1:\{port}", "localhost:\{port}"]
@@ -137,16 +138,29 @@ async fn main {
       }
       return
     }
+    let verb : @view.Method? = match req.meth {
+      Get => Some(Get)
+      Post => Some(Post)
+      _ => None
+    }
+    // 名乗った文字（トークンか、撮影の印の id）と、それがトークンだったか。印は撮影のページの口だけを通す（shot.mbt）
+    let mut credential = ""
+    let mut by_token = true
     if @view.is_api_path(path) {
-      let given = match req.headers.get("x-xcel-token") {
+      credential = match req.headers.get("x-xcel-token") {
         Some(t) => t
         None => query.get("k").unwrap_or("")
       }
-      if !same_token(given, token) {
-        send_json(
-          conn, 401, "{\"error\": \"トークンが合わない。表示された URL で開き直す\"}",
-        )
-        return
+      if !same_token(credential, token) {
+        let shot_ok = verb.bind(v => @view.Route::parse(v, path)) is Some(r) &&
+          shots.admit(credential, r, query.get("name"), @env.now()) is Some(_)
+        if !shot_ok {
+          send_json(
+            conn, 401, "{\"error\": \"トークンが合わない。表示された URL で開き直す\"}",
+          )
+          return
+        }
+        by_token = false
       }
     }
     // 書き手。画面は x-xcel-client で名乗り、CLI は名乗らない。書いたセルをどちらの変更の記録に入れるかと、版を上げる
@@ -158,16 +172,15 @@ async fn main {
         send_text(conn, 200, "text/html; charset=utf-8", index_html)
         return
       }
+      (Get, p) if p == @view.shot_page_path => {
+        send_text(conn, 200, "text/html; charset=utf-8", shot_html)
+        return
+      }
       (Get, "/app.js") => {
         send_app_js(conn, app_js, req.headers.get("if-none-match"))
         return
       }
       _ => ()
-    }
-    let verb : @view.Method? = match req.meth {
-      Get => Some(Get)
-      Post => Some(Post)
-      _ => None
     }
     // メソッドだけが違う口も、知らない path と同じ 404
     guard verb.bind(v => @view.Route::parse(v, path)) is Some(route) else {
@@ -506,6 +519,8 @@ async fn main {
       Channels => send_channels(comments, conn)
       Comments => send_comments(comments, conn)
       Comment(op) => write_comment(state, comments, op, conn)
+      Shot(op) =>
+        handle_shot(state, shots, op, conn, credential, by_token, query)
     }
   })
 }

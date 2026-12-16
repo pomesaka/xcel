@@ -43,7 +43,7 @@ test "描く範囲" {
 ///|
 test "幅と高さ" {
   assert_eq(@view.col_px(8.43), 64.0)
-  assert_eq(row_px(15.0), 20.0)
+  assert_eq(@view.row_px(15.0), 20.0)
 }
 
 ///|

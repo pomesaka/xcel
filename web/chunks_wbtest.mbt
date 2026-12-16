@@ -62,3 +62,131 @@ test "chunk_of_key: chunk_key の逆" {
     assert_eq(chunk_of_key(chunk_key(k.0, k.1)), k)
   }
 }
+
+///|
+/// 塊を 2 行 × 2 列にしたシートの形。lookback は塊の列の数（2 列）。
+fn small_chunk_view(
+  freeze~ : (Int32, Int32) = (0, 0),
+  merges~ : Array[@core.Range] = [],
+) -> SheetView {
+  SheetView::of_shape({
+    ..blank_shape(),
+    rows: 20,
+    cols: 20,
+    chunk: (2, 2),
+    freeze,
+    merges,
+  })
+}
+
+///|
+test "chunks_for: 範囲を描くのに要る塊" {
+  let merge = fn(a : String) { @core.Range::parse(a).unwrap() }
+  let cases : Array[
+    (
+      String,
+      SheetView,
+      (Int32, Int32, Int32, Int32, Int32),
+      Array[(Int32, Int32)],
+    ),
+  ] = [
+    (
+      "1 塊に収まる（左は列 0 より左へ広げない）",
+      small_chunk_view(),
+      (0, 2, 0, 2, 0),
+      [(0, 0)],
+    ),
+    (
+      "塊の境をまたぐ",
+      small_chunk_view(),
+      (1, 3, 0, 2, 0),
+      [(0, 0), (1, 0)],
+    ),
+    (
+      "左の塊の文字のため lookback の分だけ左へ広げる",
+      small_chunk_view(),
+      (0, 2, 4, 6, 0),
+      [(0, 1), (0, 2)],
+    ),
+    (
+      "cmin（画面では固定した列の右端）より左へは広げない",
+      small_chunk_view(freeze=(0, 4)),
+      (0, 2, 4, 6, 4),
+      [(0, 2)],
+    ),
+    (
+      "固定した列の中の範囲",
+      small_chunk_view(freeze=(0, 4)),
+      (0, 2, 0, 2, 0),
+      [(0, 0)],
+    ),
+    (
+      "範囲の外に左上がある結合の塊",
+      small_chunk_view(merges=[merge("A1:F6")]),
+      (4, 6, 0, 2, 0),
+      [(2, 0), (0, 0)],
+    ),
+    (
+      "範囲にかからない結合の塊は入れない",
+      small_chunk_view(merges=[merge("A1:B2")]),
+      (4, 6, 0, 2, 0),
+      [(2, 0)],
+    ),
+    ("空の範囲", small_chunk_view(), (3, 3, 0, 2, 0), []),
+    (
+      "結合のある空の範囲",
+      small_chunk_view(merges=[merge("A1:F6")]),
+      (3, 3, 0, 2, 0),
+      [],
+    ),
+    (
+      "結合の最後の行が範囲の最初の行",
+      small_chunk_view(merges=[merge("A1:A5")]),
+      (4, 6, 0, 2, 0),
+      [(2, 0), (0, 0)],
+    ),
+    (
+      "範囲のすぐ下から始まる結合は入れない",
+      small_chunk_view(merges=[merge("A7:A8")]),
+      (4, 6, 0, 2, 0),
+      [(2, 0)],
+    ),
+    (
+      "範囲のすぐ右から始まる結合は入れない",
+      small_chunk_view(merges=[merge("C1:D1")]),
+      (0, 2, 0, 2, 0),
+      [(0, 0)],
+    ),
+    (
+      "結合の左上が範囲の塊にあれば重ねない",
+      small_chunk_view(merges=[merge("A5:A6")]),
+      (4, 6, 0, 2, 0),
+      [(2, 0)],
+    ),
+  ]
+  for c in cases {
+    let (name, sv, (r0, r1, c0, c1, cmin), want) = c
+    assert_eq(chunks_for(sv, r0, r1, c0, c1, cmin), want, msg=name)
+  }
+}
+
+///|
+test "chunks_for: 範囲のどのセルも返した塊のどれかに入る" {
+  let rand = @random.Rand()
+  let sv = small_chunk_view()
+  for _ in 0..<200 {
+    let r0 = rand.int(limit=19)
+    let c0 = rand.int(limit=19)
+    let r1 = r0 + 1 + rand.int(limit=20 - r0)
+    let c1 = c0 + 1 + rand.int(limit=20 - c0)
+    let got = chunks_for(sv, r0, r1, c0, c1, 0)
+    for r in r0..<r1 {
+      for c in c0..<c1 {
+        assert_true(
+          got.contains((r / 2, c / 2)),
+          msg="\{r},\{c} in \{r0},\{r1},\{c0},\{c1}",
+        )
+      }
+    }
+  }
+}

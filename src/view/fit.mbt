@@ -19,6 +19,12 @@ pub let cell_pad : Double = 2.5
 pub let wrap_line_h : Double = 14.0
 
 ///|
+/// 行の高さ（ポイント）をピクセルに（96 dpi）。15 ポイントは 20 ピクセル。
+pub fn row_px(points : Double) -> Double {
+  (points * 96.0 / 72.0).round()
+}
+
+///|
 /// Excel の列の幅（文字の幅を単位）をピクセルに。Calibri 11 の数字の幅 7 ピクセルと、左右の余白 5 ピクセル。
 /// 幅 8.43 は 64 ピクセルになる。
 pub fn col_px(width : Double) -> Double {

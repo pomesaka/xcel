@@ -539,6 +539,22 @@ bun .claude/skills/verify/drawing/graph_server_flow.ts    # --as graph をサー
 
 `work/srv.pid`の PID だけを止める。ブック、書き出した画像、ログは`$XCEL_VERIFY_DIR`に残る。
 
+## xcel shot を確かめる
+
+`xcel shot <book> [--sheet S] [--range A1:I30] [--scale 1-4] --out out.png` は、そのブックを開いた `xcel-serve` と headless の Chrome（`XCEL_CHROME`、無ければ `/Applications/Google Chrome.app/...`）で範囲の格子を PNG にする。流れの補助は `.claude/skills/verify/shot/` にある。`<木>` は release でビルドした木、`<work>` はブックのフォルダ。
+
+- ブック: `make_style_book.py` の `styled.xlsx`（シート S）と、`python3 -I .claude/skills/verify/shot/make_shot_books.py <work>` の `over.xlsx`（S の A1:A3 に B 列より右へはみ出す長い文字、シート Two）と `big.xlsx`（1 行目に A..AZ、A 列に 5000 行。範囲を省くと大きすぎる）。固定、結合、フィルター、メモ、隠れは `make_freeze_book.py`、`make_merge_book.py`、`make_filter_book.py`（`xcel filter` で ▼ を付ける）、`make_placed_book.py`、`make_hidden_book.py`（`xcel hide-rows`、`hide-cols` で隠す）
+- 起動: ブックごとに別のポートで、ブックのフォルダから `(cd <work> && exec env XCEL_PORT=<port> XCEL_WEB_JS=<木>/_build/js/release/build/web/web.js <木>/_build/native/release/build/cmd/xcel-serve/xcel-serve.exe styled.xlsx) > <work>/serve-<port>.log 2>&1 &` を打ち、`$!` を控える。`lsof -t -nP -iTCP:<port> -sTCP:LISTEN` が同じ PID になれば使える
+- 撮る: `XCEL_PORT=<port> <木>/_build/native/release/build/cmd/xcel/xcel.exe shot <work>/styled.xlsx --range B2:D9 --scale 1 --out <置き場>/b2d9.png`。標準出力の `{out, sheet, range, width, height, scale}` の width と height が `sips -g pixelWidth -g pixelHeight <png>` と同じ。styled の B2:D9 は scale 1 で 270×163、2 で 540×326（範囲の 267×160 に、端の罫線のための余白の上と左 1、右と下 2 を足す）、範囲を省くと `A1:L11` の 2142×446。1 回 0.5 秒ほど
+- 画面と比べる: 同じブックを `playwright-cli -s=<セッション> open <URL>`（スクラッチのフォルダで打つ）、`resize 1100 380` で撮り、PNG を Read で並べる。塗り、罫線、結合、揃え、はみ出す文字が同じで、見出し、選択の枠、コメントとメモの印、フィルターの ▼、帯が無い。`over.xlsx` の `--range B1:D3` に A 列の文字が入る
+- 端の罫線: `python3 -I .claude/skills/verify/shot/png_edge.py <png>…` は、PNG の上下左右の端の 1 画素の行と列の暗い画素を数える。余白を足したので、端の 1 画素の行と列は空で、最後の行の下と最後の列の右の罫線は端から 2 画素目に入る。styled の B2:D9 の scale 1 は `bottom-1 267`（結合 B8:D9 の下の線）、`right-1 60`（結合の右の線と D5 の太線）。余白の無い版では下と右の細線が PNG に入らなかった（2026-12-16、8066306b2a6c で確認）
+- 断り: どれも終了コード 1、標準出力は空、標準エラーに `{"error"}`。無いシート（`--sheet Nope`、「シート Nope が無い」）、読めない範囲（`B2:`、`S!A1:B2`、小文字の `b2:c3` も「bad --range」）、範囲を省いた `big.xlsx`（「シートの描く範囲 A1:AZ5000 は 3328×100000 ピクセル…」）、`--scale 5`、`0`、`x`、`--out` 無し、サーバーの無いポート（「xcel-serve につながらない」）、別のブックを開いたポート（「別のブック（…）を開いている」）、`XCEL_CHROME=/nonexistent`（「実行できない」）、`XCEL_CHROME=/usr/bin/false`（「Chrome が撮る前に終わった（終了コード 1）」、0.1 秒ほど）、隠した列だけの範囲（「行か列がすべて隠れていて」）、書けない `--out`（Chrome で撮った後に「--out の … に書けない」）
+- 印の口: styled.xlsx を開いたサーバーで `.claude/skills/verify/shot/ticket.sh <port>`。`POST /api/shot`（トークン）で作った印の id を `x-xcel-token` に入れ、spec、S の sheet と cells が 200、別の name と name 無しの sheet、book、cell、set、events、shot、shot/result が 401、トークンで spec と done が 401、done の後は印でどの口も 401、result は pending、error、gone の順。`OK`/`NG` の行を出し、NG があれば 1 で終わる
+- ps と後片付け: `.claude/skills/verify/shot/ps.sh <木> <work> <port> <置き場>`（styled.xlsx を scale 4 で撮る）。撮っている間の `ps` に Chrome の引数（`--headless=new … --user-data-dir=~/.cache/xcel/shot-<CLI の PID> http://127.0.0.1:<port>/shot#t=<id>`）があり、トークンが無いこと、撮った後に Chrome のプロセスと `~/.cache/xcel/shot-*` が 0 であることを出す。`/Applications` の下の Chrome だけを数えるので、`XCEL_CHROME` で別の置き場を使うときは直す
+- 待ちの上限と印の期限: `.claude/skills/verify/shot/expire.sh <木> <work> <port> <置き場>`（60 秒ほどかかる）。結果を返さない偽の Chrome（`fakechrome.sh`）で 31 秒後に「30 秒待っても…」と終了コード 1、偽の Chrome が止まり、shot-* が残らない。curl で作った印は 31 秒では 200、62 秒では 401
+- 画面の塊（`chunks_for`）: `make_nav_book.py` の `nav.xlsx`（2 行と 1 列を固定、AQ1 と A150 が最初の塊の外）を開き `resize 900 600`、`run-code` で `scroller.scrollLeft = 2560`、`scrollTop = 2900` にして 1 秒待つ。`performance.getEntriesByType('resource')` の `/api/cells` に `r=0&c=1`（固定の行の AQ）と `r=2&c=0`（固定の列の A150）が入り、screenshot の固定の行に 43、固定の列に 150 が描かれる
+- 能力の確かめのブックは `XCEL_CAPABILITY_XLSX` のパスを開き、いちばん大きいシートを `--range` 無しで撮る。断られたら、文の番地の一部を `--range` で撮り、時間と PNG の大きさだけを書く。PNG は見た後に消す
+
 ## 外部の参照
 
 `[1]Sheet1!A1` のような外部のブックの参照（`xl/externalLinks/` の控えの値で読む）を変えたときに使う。

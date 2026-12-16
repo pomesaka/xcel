@@ -101,6 +101,8 @@ priv enum Kind {
   ThroughServer
   /// ブックに依らないチャネル。parse_channel
   ChannelOnly
+  /// 動いている xcel-serve と headless の Chrome で撮る。parse_shot
+  Capture
 }
 
 ///|
@@ -394,6 +396,12 @@ let commands : Array[CommandSpec] = [
     kind: ThroughServer,
   },
   {
+    name: "shot",
+    usage: "xcel shot <book> [--sheet S] [--range A1:I30] [--scale 1-4] --out <out.png>",
+    summary: "動いている xcel-serve の画面と同じ描き方で、シートの範囲の格子を PNG にする（headless の Chrome を使う。XCEL_CHROME で実行ファイルを指定できる）。範囲を省くとシートの描く範囲、--scale の既定は 2",
+    kind: Capture,
+  },
+  {
     name: "channels",
     usage: "xcel channels",
     summary: "xcel-serve につながっている Claude Code のチャネル",
@@ -494,6 +502,7 @@ priv enum Cli {
   Local(Command)
   Remote(RemoteParse)
   Channel(ChannelCommand)
+  Shot(ShotCommand)
 }
 
 ///|
@@ -510,6 +519,7 @@ fn parse_cli(args : Array[String]) -> Cli raise UsageError {
     OnFiles => Local(parse_local(name, rest))
     ThroughServer => Remote(parse_remote(name, rest))
     ChannelOnly => Channel(parse_channel(name, rest))
+    Capture => Shot(parse_shot(rest))
   }
 }
 

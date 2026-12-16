@@ -11,15 +11,7 @@ async fn load_token() -> String {
   if @local.read_token() is Some(saved) {
     return saved
   }
-  guard @env.rand(24) is Some(bytes) else { fail("乱数を取れない") }
-  let hex = StringBuilder()
-  let digits = "0123456789abcdef"
-  for b in bytes {
-    let n = b.to_int()
-    hex.write_char(digits.get_char(n / 16).unwrap())
-    hex.write_char(digits.get_char(n % 16).unwrap())
-  }
-  let token = hex.to_string()
+  guard random_hex(24) is Some(token) else { fail("乱数を取れない") }
   let dir = path[:path.rev_find("/").unwrap()].to_owned()
   @fs.mkdir(dir, permission=0o700, recursive=true, allow_existing=true)
   @fs.write_text(path, token, permission=0o600)
@@ -38,4 +30,18 @@ fn same_token(given : String, token : String) -> Bool {
       (given.code_unit_at(i).to_int() ^ token.code_unit_at(i).to_int())
   }
   diff == 0
+}
+
+///|
+/// 乱数を 16 進の文字にする（トークンと撮影の印の id）。乱数を取れなければ None。
+fn random_hex(n : Int32) -> String? {
+  guard @env.rand(n) is Some(bytes) else { return None }
+  let hex = StringBuilder()
+  let digits = "0123456789abcdef"
+  for b in bytes {
+    let v = b.to_int()
+    hex.write_char(digits.get_char(v / 16).unwrap())
+    hex.write_char(digits.get_char(v % 16).unwrap())
+  }
+  Some(hex.to_string())
 }

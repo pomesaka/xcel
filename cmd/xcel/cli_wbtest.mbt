@@ -877,6 +877,7 @@ test "--help: コマンドの一覧と、コマンドごとの使い方" {
     (["sort", "--help"], Some(Of("sort"))),
     (["help", "reply"], Some(Of("reply"))),
     (["channels", "--help"], Some(Of("channels"))),
+    (["shot", "b.xlsx", "--out", "a.png", "--help"], Some(Of("shot"))),
     (["set", "b.xlsx", "A1", "1"], None),
     // -- の後ろの --help は本文
     (["reply", "b.xlsx", "c1", "--", "--help"], None),
@@ -1006,6 +1007,7 @@ test "parse_cli: コメントとチャネルのコマンドの引数" {
         "\{cmd.path} \{m} \{path} \{body.map(b => b.stringify()).unwrap_or("-")}"
       }
       Local(_) => "local"
+      Shot(_) => "shot"
     }
   }
   let cases : Array[(Array[String], String)] = [

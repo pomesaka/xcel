@@ -75,6 +75,44 @@ pub(all) struct SheetShape {
 }
 
 ///|
+/// 行 0 から n 行の高さ（CSS ピクセル）。隠した行は 0。画面の格子と撮影の大きさが、ともにこれで決まる。
+pub fn SheetShape::row_px_list(self : SheetShape, n : Int32) -> Array[Double] {
+  let heights = Array::make(n, row_px(self.default_row_height))
+  for p in self.row_heights {
+    if p.0 >= 0 && p.0 < n {
+      heights[p.0] = row_px(p.1)
+    }
+  }
+  for r in self.hidden_rows {
+    if r >= 0 && r < n {
+      heights[r] = 0.0
+    }
+  }
+  heights
+}
+
+///|
+/// 列 0 から n 列の幅（CSS ピクセル）。隠した列は 0。
+pub fn SheetShape::col_px_list(self : SheetShape, n : Int32) -> Array[Double] {
+  let widths = Array::make(
+    n,
+    col_px(self.default_col_width.unwrap_or(default_col_width)),
+  )
+  for p in self.col_widths {
+    let w = col_px(p.2)
+    for c in @cmp.maximum(p.0, 0)..<=@cmp.minimum(p.1, n - 1) {
+      widths[c] = w
+    }
+  }
+  for p in self.hidden_cols {
+    for c in @cmp.maximum(p.0, 0)..<=@cmp.minimum(p.1, n - 1) {
+      widths[c] = 0.0
+    }
+  }
+  widths
+}
+
+///|
 /// シート sheet の形。
 pub fn SheetShape::of_sheet(sheet : @core.Sheet) -> SheetShape {
   let mut last_row = -1

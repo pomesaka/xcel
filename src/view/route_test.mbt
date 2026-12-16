@@ -72,12 +72,16 @@ fn spelled(r : @view.Route) -> String {
     Comment(Resolve) => "Post /api/comment/resolve"
     Channel => "Get /api/channel"
     Channels => "Get /api/channels"
+    Shot(Start) => "Post /api/shot"
+    Shot(Spec) => "Get /api/shot/spec"
+    Shot(Done) => "Post /api/shot/done"
+    Shot(Result) => "Get /api/shot/result"
   }
 }
 
 ///|
 /// spelled の腕の数。
-let spelled_arms = 50
+let spelled_arms = 54
 
 ///|
 test "Route::path と verb は、これまでの口の綴りを変えず、routes はどの口も持つ" {
