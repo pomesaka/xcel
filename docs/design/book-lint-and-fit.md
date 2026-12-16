@@ -339,6 +339,7 @@ pub fn fix_edits(book : @core.Workbook, found : Array[Suggestion], limits : Layo
   - `wrap-bottom-aligned` も段 C で作った（縦の揃え`@core.VAlign`と`FormatPatch.vertical`が main に入っていた）
   - `ColumnTooWide`は 1 列 1 件（`col~`）。上限は`max_col_width`と、列の一番広い数の表示が収まる幅の大きい方（数より狭く直せず、直した後の check に残るため）
   - `too-many-lines`は`Fixability::Cannot`（`"none"`）。`Proposes`は「直す案を出すが当てない」と読めるので、直しの無い規則に使わない
+  - `too-many-lines`は、改行で分けた段落ごとに、折り返した行の数を`max_lines`と比べる（2026-12-16、PM と合わせた）。実際のブックでは、結論の 1 文と「・」の箇条書きを改行で分ける書き方のセルが、改行だけで 3〜5 行になり、2 シート約 85 セルで約 100 件出ていた。改行は書き手の区切りで、崩れではない
   - `text-clipped`は、はみ出す先の空の列の幅を足していき、届き切る前に値のあるセルに当たれば出す。隣だけを見ると、空の隣の先で切れる文字を取りこぼす
   - 直し: `FixEdit`に`ColWidth(sheet~, col~, before~, after~)`と`FitRowHeight(sheet~, row~, before~, after~)`。行の高さは、同じ直しで当てる幅と折り返しの後の行の数から計画の中で出す（dry_run の返事と当てた返事をそろえる）。row-height-off と wrap-bottom-aligned も当てた後の並びで決める。折り返しは収まらないセルだけ、text-clipped には行の高さ合わせも添える。range と交わる列は列の全部のセルを直す
   - 返事: `Fixed.at`は`FixAt`（`Cell`、`Col`、`Row`。JSON は`C7`、`E:E`、`5:5`）。E1 で列を表すと、E1 の書式の直しと見分けられない。`FixedChange`に`Width`と`Height`（`@core.RowHeight?`）を足し、`Format`に`wrap`と`vertical`を足した
