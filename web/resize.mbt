@@ -294,6 +294,24 @@ fn FitPlan::covers(self : FitPlan, n_cross : Int32) -> Bool {
 }
 
 ///|
+/// 行の高さを中身に合わせるとき、行 r 列 c のセルの文字を置ける幅。測らないセルは None。結合の左上は、結合した見える列の
+/// 幅の和で測る。結合の左上でない中のセルと、2 行以上にまたがる結合は測らない（サーバーの TextLayout::of と row_lines と同じ
+/// 決まり。@view.span_avail_px と @view.sets_row_height）。col_px は列のピクセル（隠した列は 0）。
+fn row_fit_avail(
+  merges : Array[Merge],
+  r : Int32,
+  c : Int32,
+  col_px : (Int32) -> Double,
+) -> Double? {
+  match merge_at(merges, r, c) {
+    None => Some(@view.span_avail_px(c, c, col_px))
+    Some(m) if m.r0 == r && m.c0 == c && @view.sets_row_height(m.r1 - m.r0 + 1) =>
+      Some(@view.span_avail_px(c, m.c1, col_px))
+    Some(_) => None
+  }
+}
+
+///|
 /// axis の向きの lines を中身に合わせる。要る塊（fit_plan）を取り、そろったら列は一番長い文字の幅に、行は一番多く折り返す
 /// セルの高さにして、範囲の並びの本文 1 つで送る（元に戻すも 1 歩）。文字の無い列は入れない。隠したものと形の外は測らない。
 /// 文字は画面の canvas で字形を測る（サーバーの fit は字形を測れず、@view.estimate_px で広めに見積もる）。
@@ -335,6 +353,17 @@ fn fit_lines(
     }
     Some(d)
   }
+  // 行の高さで測るセルの文字と、文字を置ける幅（row_fit_avail）
+  let row_text_at = (r : Int32, c : Int32) => {
+    guard sv.rows.size(r) > 0.0 &&
+      sv.cols.size(c) > 0.0 &&
+      sv.cell(r, c) is Some(d) &&
+      d.text != "" &&
+      row_fit_avail(sv.merges, r, c, x => sv.cols.size(x)) is Some(avail) else {
+      return None
+    }
+    Some((d, avail))
+  }
   let measure = fn() {
     // 取っている間にシートを開き直していたら送らない
     guard app.sheet is Some(cur) && physical_equal(cur, sv) else { return }
@@ -359,14 +388,14 @@ fn fit_lines(
         plan.lines.map(r => {
           let cells = []
           for c in 0..<plan.cross {
-            if text_at(r, c) is Some(d) {
+            if row_text_at(r, c) is Some((d, avail)) {
               // 文字の大きさはどのセルも同じ（font_px）だが、太字と斜体で幅が変わるので、セルの書体で測る
               let font = font_of(d.flags)
               cells.push(
                 (
                   d.text,
                   drawn_wrapped(d.flags),
-                  sv.cols.size(c) - 2.0 * @view.cell_pad,
+                  avail,
                   (t : String) => measure_text(app.ctx, t, font),
                 ),
               )

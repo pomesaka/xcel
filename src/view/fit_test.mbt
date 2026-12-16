@@ -239,7 +239,7 @@ test "estimate_px: 普通の太さの文字は普通の表で、太字は太字�
 }
 
 ///|
-test "TextLayout::of: 表示の文字のあるセルを、隠した行と列と結合の中を除き、行に分けて描くか（数は分けない）と置ける幅を付けて並べる" {
+test "TextLayout::of: 表示の文字のあるセルを、隠した行と列と結合の左上でない中を除き、行に分けて描くか（数は分けない）と置ける幅を付けて並べる" {
   let wb = @core.Workbook::new()
   wb.styles.cell_formats.push(@core.CellFormat::new(wrap=true)) // 1
   wb.styles.cell_formats.push(@core.CellFormat::new(num_fmt_id=3)) // 2 は #,##0
@@ -248,11 +248,12 @@ test "TextLayout::of: 表示の文字のあるセルを、隠した行と列と�
   let at = (a : String) => @core.CellRef::parse(a).unwrap()
   d.set(at("A1"), @core.Cell::new(Text("a\nb"), style=1)).unwrap()
   d.set(at("B1"), @core.Cell::new(Number(1234.0), style=2)).unwrap()
-  // 書式だけのセル、隠した行、隠した列、結合の中は測らない
+  // 書式だけのセル、隠した行、隠した列、結合の左上でない中は測らない。結合の左上は、結合した見える列の幅の和で測る
   d.set(at("C1"), @core.Cell::new(Empty, style=1)).unwrap()
   d.set(at("A2"), @core.Cell::new(Text("隠した行"))).unwrap()
   d.set(at("D1"), @core.Cell::new(Text("隠した列"))).unwrap()
   d.set(at("E1"), @core.Cell::new(Text("結合"))).unwrap()
+  d.set(at("F1"), @core.Cell::new(Text("結合の中"))).unwrap()
   d.set(at("A3"), @core.Cell::new(Text("c"))).unwrap()
   // 折り返しの書式の数は、行に分けない
   d.set(at("B3"), @core.Cell::new(Number(1234567.0), style=3)).unwrap()
@@ -266,9 +267,11 @@ test "TextLayout::of: 表示の文字のあるセルを、隠した行と列と�
     l.cells.map(c => (c.at.to_a1(), c.text, c.wrap, c.avail_px))
   }
   // A 列は既定の幅 8.43 で 64 ピクセル、B 列は 20 で 145 ピクセル。左右の余白 2.5 ずつを引く
+  // E1:F1 は既定の幅の 2 列で 128 ピクセル
   assert_eq(laid(@view.TextLayout::of(wb, s)), [
     ("A1", "a\nb", true, 59.0),
     ("B1", "1,234", false, 140.0),
+    ("E1", "結合", false, 123.0),
     ("A3", "c", false, 59.0),
     ("B3", "1,234,567", false, 140.0),
   ])
@@ -289,6 +292,7 @@ test "fit_row_spans: 行ごとに、その行のセルの一番多い描く行�
       wrap,
       avail_px: 30.0,
       weight: Regular,
+      merge: None,
     }
     c
   }
@@ -442,4 +446,47 @@ test "TextLayout::of: 文字の太さは、書式のフォントの太字か、�
       ("A6", Regular),
     ],
   )
+}
+
+///|
+test "TextLayout::of と row_lines と fit_rows: 結合の左上を結合した見える列の幅の和で測り、行の高さは 1 行の結合だけを数える" {
+  let wb = @core.Workbook::new()
+  wb.styles.cell_formats.push(@core.CellFormat::new(wrap=true)) // 1
+  let d = @core.SheetDraft::new("S")
+  let at = (a : String) => @core.CellRef::parse(a).unwrap()
+  let wrap = (text : String) => @core.Cell::new(Text(text), style=1)
+  // 行 1: A1:C1 の結合（B を隠す）。全角 23 字は、64+64-5=123 ピクセルに 11 字ずつで 3 行
+  d.set(at("A1"), wrap(String::make(23, 'あ'))).unwrap()
+  // 行 3〜4: A3:B4 の 2 行の結合（B を隠しているので A だけの 59 ピクセル）。行の高さには数えない
+  d.set(at("A3"), wrap(String::make(50, 'あ'))).unwrap()
+  // 左上の列が隠れた結合（E6:F6）は測らない
+  d.set(at("E6"), wrap("隠れた左上")).unwrap()
+  d.set_column_hidden(1, 1, true).unwrap()
+  d.set_column_hidden(4, 4, true).unwrap()
+  d.add_merge(@core.Range::parse("A1:C1").unwrap()).unwrap()
+  d.add_merge(@core.Range::parse("A3:B4").unwrap()).unwrap()
+  d.add_merge(@core.Range::parse("E6:F6").unwrap()).unwrap()
+  let s = d.sheet()
+  let _ = wb.add_sheet(d)
+  let layout = @view.TextLayout::of(wb, s)
+  assert_eq(
+    layout.cells.map(c => {
+      (
+        c.at.to_a1(),
+        c.merge.map(m => m.start.to_a1() + ":" + m.end.to_a1()),
+        c.avail_px,
+      )
+    }),
+    [("A1", Some("A1:C1"), 123.0), ("A3", Some("A3:B4"), 59.0)],
+  )
+  let m = (t : String, _ : @view.FontWeight) => t.length().to_double() * 11.0
+  let lines = layout.row_lines(m)
+  assert_eq((lines.get(0), lines.get(2)), (Some(3), None))
+  let spans = @view.fit_rows(wb, s, 0, 4, m)
+  assert_eq(spans.map(sp => (sp.at, sp.to.size)), [
+    (0, Some(36.0)),
+    (1, None),
+    (2, None),
+    (3, None),
+  ])
 }

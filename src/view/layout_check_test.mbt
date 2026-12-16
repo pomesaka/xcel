@@ -417,3 +417,100 @@ test "段 C の提案の JSON" {
     { "rule": "text-clipped", "sheet": "S", "at": "C3", "fix": "fix" },
   ])
 }
+
+///|
+test "結合したセル: too-many-lines は結合した列の幅の和で数え、行の高さの規則は 1 行の結合だけを数え、column-too-wide と text-clipped は見ない" {
+  // 既定の幅の 2 列の結合の置ける幅は 64+64-5=123 ピクセルで、全角 11 字が 1 行に入る
+  let cases : Array[
+    (
+      String,
+      @view.CheckRule,
+      Array[(String, @core.Value, @core.FormatPatch)],
+      Array[String],
+      (@core.Sheet) -> Unit,
+      Array[String],
+    ),
+  ] = [
+    (
+      "2 列の結合の 22 字は 2 行（A 列だけの幅なら 5 行で出る）",
+      TooManyLines,
+      [("A1", Text(zen(22)), wrap_on())],
+      ["A1:B1"],
+      _ => (),
+      [],
+    ),
+    (
+      "2 列の結合の 23 字は 3 行",
+      TooManyLines,
+      [("A1", Text(zen(23)), wrap_on())],
+      ["A1:B1"],
+      _ => (),
+      ["A1 lines=3"],
+    ),
+    (
+      "2 行にまたがる結合も数える",
+      TooManyLines,
+      [("A1", Text(zen(23)), wrap_on())],
+      ["A1:B2"],
+      _ => (),
+      ["A1 lines=3"],
+    ),
+    (
+      "1 行の結合の 4 行は、既定の高さとずれる",
+      RowHeightOff,
+      [("A1", Text(zen(34)), wrap_on())],
+      ["A1:B1"],
+      _ => (),
+      ["1:1 height=null fit=46.5"],
+    ),
+    (
+      "2 行の結合だけの行は、row-height-off に出さない",
+      RowHeightOff,
+      [("A1", Text(zen(1)), wrap_on())],
+      ["A1:B2"],
+      s => row_height(s, 1, Some(Custom(60.0))),
+      [],
+    ),
+    (
+      "1 行の結合の 4 行の隣の、下揃えのセル",
+      WrapBottomAligned,
+      [("A1", Text(zen(34)), wrap_on()), ("C1", Text("x"), plain())],
+      ["A1:B1"],
+      _ => (),
+      ["1:1 count=1"],
+    ),
+    (
+      "2 行の結合の下揃えのセルは数えない",
+      WrapBottomAligned,
+      [("A1", Text(zen(15)), wrap_on()), ("B1", Text("x"), plain())],
+      ["B1:C2"],
+      _ => (),
+      [],
+    ),
+    (
+      "広い列の文字が結合の左上だけなら、列の幅を見ない",
+      ColumnTooWide,
+      [("A1", Text(zen(3)), plain())],
+      ["A1:B1"],
+      s => col_width(s, "A", 80.0),
+      [],
+    ),
+    (
+      "結合したセルは、結合の幅を超えても text-clipped に出さない",
+      TextClipped,
+      [("B1", Text(zen(16)), plain()), ("D1", Text("x"), plain())],
+      ["B1:C1"],
+      _ => (),
+      [],
+    ),
+  ]
+  for c in cases {
+    let merges = c.3
+    let wb = laid_book(c.2, setup=c.4, hide=d => {
+      for m in merges {
+        d.add_merge(@core.Range::parse(m).unwrap()).unwrap()
+      }
+    })
+    assert_eq(layout_hits(wb, c.1), c.5, msg=c.0)
+  }
+}
