@@ -101,7 +101,7 @@ pub fn error_of_reply(@json.Json) -> String?
 
 pub fn escape_field(String) -> String
 
-pub fn estimate_px(String) -> Double
+pub fn estimate_px(String, FontWeight) -> Double
 
 pub fn fallback_text(@core.Value) -> String
 
@@ -121,15 +121,15 @@ pub fn fit_col_spans(Array[(Int32, Double)]) -> Array[SizeSpan]
 
 pub fn fit_col_width(Double) -> Double?
 
-pub fn fit_cols(@core.Workbook, @core.Sheet, Int32, Int32, (String) -> Double) -> Array[SizeSpan]
+pub fn fit_cols(@core.Workbook, @core.Sheet, Int32, Int32, (String, FontWeight) -> Double) -> Array[SizeSpan]
 
 pub fn fit_row_lines(Array[(String, Bool, Double, (String) -> Double)]) -> Int32
 
 pub fn fit_row_span(Int32, Int32, Double?) -> SizeSpan
 
-pub fn fit_row_spans(TextLayout, Array[Int32], (Int32) -> Double?, (String) -> Double) -> Array[SizeSpan]
+pub fn fit_row_spans(TextLayout, Array[Int32], (Int32) -> Double?, (String, FontWeight) -> Double) -> Array[SizeSpan]
 
-pub fn fit_rows(@core.Workbook, @core.Sheet, Int32, Int32, (String) -> Double) -> Array[SizeSpan]
+pub fn fit_rows(@core.Workbook, @core.Sheet, Int32, Int32, (String, FontWeight) -> Double) -> Array[SizeSpan]
 
 pub fn fix_edits(@core.Workbook, Array[CheckRule], sheet? : String, range? : @core.Range, limits? : LayoutLimits) -> Result[FixPlan, String]
 
@@ -855,6 +855,12 @@ pub(all) enum FlatValue {
 pub fn FlatValue::key_text(Self) -> String
 
 #derive(Eq, @debug.Debug)
+pub(all) enum FontWeight {
+  Regular
+  Bold
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum FormatBody {
   Apply(sheet~ : String, range~ : @core.Range, patch~ : @core.FormatPatch, border~ : @core.RangeBorder?, base~ : Int32?)
   Restore(sheet~ : String, items~ : Array[StyleRestore], base~ : Int32?)
@@ -1007,7 +1013,10 @@ pub(all) struct LaidCell {
   text : String
   wrap : Bool
   avail_px : Double
+  weight : FontWeight
 }
+pub fn LaidCell::lines(Self, (String, FontWeight) -> Double) -> Int32
+pub fn LaidCell::px(Self, (String, FontWeight) -> Double) -> Double
 
 #derive(Eq, @debug.Debug)
 pub(all) struct LayoutLimits {
@@ -1660,7 +1669,7 @@ pub(all) struct TextLayout {
   cells : Array[LaidCell]
 }
 pub fn TextLayout::of(@core.Workbook, @core.Sheet, within? : @core.Range) -> Self
-pub fn TextLayout::row_lines(Self, (String) -> Double) -> Map[Int32, Int32]
+pub fn TextLayout::row_lines(Self, (String, FontWeight) -> Double) -> Map[Int32, Int32]
 
 #derive(Eq, @debug.Debug)
 pub(all) enum TextPart {

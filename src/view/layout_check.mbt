@@ -74,7 +74,7 @@ fn layout_suggestions(
   sheet : @core.Sheet,
   rules : Array[CheckRule],
   limits : LayoutLimits,
-  measure : (String) -> Double,
+  measure : (String, FontWeight) -> Double,
 ) -> Array[Suggestion] {
   let on = (r : CheckRule) => rules.contains(r)
   if !(on(ColumnTooWide) ||
@@ -146,7 +146,7 @@ fn too_wide_columns(
   sheet : @core.Sheet,
   l : TextLayout,
   limits : LayoutLimits,
-  measure : (String) -> Double,
+  measure : (String, FontWeight) -> Double,
 ) -> Array[WideColumn] {
   let base = limits.max_col_width()
   let widest_number : Map[Int32, Double] = Map([])
@@ -156,7 +156,7 @@ fn too_wide_columns(
       cols.push(c.at.col)
     }
     if sheet.get(c.at) is Some({ value: Number(_), .. }) {
-      let px = text_px(c.text, measure)
+      let px = c.px(measure)
       if px > widest_number.get(c.at.col).unwrap_or(0.0) {
         widest_number[c.at.col] = px
       }
@@ -182,10 +182,10 @@ fn too_wide_columns(
 fn crowded_cells(
   l : TextLayout,
   limits : LayoutLimits,
-  measure : (String) -> Double,
+  measure : (String, FontWeight) -> Double,
 ) -> Array[(@core.CellRef, Int32)] {
   l.cells.filter_map(c => {
-    let n = cell_lines(c.text, c.wrap, c.avail_px, measure)
+    let n = c.lines(measure)
     if c.wrap && n > limits.max_lines {
       Some((c.at, n))
     } else {
@@ -210,7 +210,7 @@ fn off_rows(
   sheet : @core.Sheet,
   l : TextLayout,
   limits : LayoutLimits,
-  measure : (String) -> Double,
+  measure : (String, FontWeight) -> Double,
 ) -> Array[OffRow] {
   let lines = l.row_lines(measure)
   let rows = lines.keys().collect()
@@ -241,7 +241,7 @@ fn clipped_cells(
   book : @core.Workbook,
   sheet : @core.Sheet,
   l : TextLayout,
-  measure : (String) -> Double,
+  measure : (String, FontWeight) -> Double,
   width : (Int32) -> Double,
 ) -> Array[@core.CellRef] {
   let filled = (row : Int32, col : Int32) => {
@@ -270,7 +270,7 @@ fn clipped_cells(
     guard !c.wrap && sheet.get(c.at) is Some({ value: Text(_), style, .. }) else {
       return None
     }
-    let over = text_px(c.text, measure) - c.avail_px
+    let over = c.px(measure) - c.avail_px
     guard over > 0.0 else { return None }
     let (row, col) = (c.at.row, c.at.col)
     let hit = match look_of(book.styles, style).horizontal {
@@ -295,16 +295,14 @@ fn bottom_rows(
   book : @core.Workbook,
   sheet : @core.Sheet,
   l : TextLayout,
-  measure : (String) -> Double,
+  measure : (String, FontWeight) -> Double,
 ) -> Array[(Int32, Array[@core.CellRef])] {
   let lines = l.row_lines(measure)
   let by_row : Map[Int32, Array[@core.CellRef]] = Map([])
   for c in l.cells {
     let most = lines.get(c.at.row).unwrap_or(1)
     guard most >= 2 else { continue }
-    guard cell_lines(c.text, c.wrap, c.avail_px, measure) < most else {
-      continue
-    }
+    guard c.lines(measure) < most else { continue }
     let style = match sheet.get(c.at) {
       Some(cell) => cell.style
       None => 0

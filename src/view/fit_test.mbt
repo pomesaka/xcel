@@ -80,85 +80,154 @@ test "fit_row_lines: 折り返すセルは分けた行の数、ほかは 1、行
 }
 
 ///|
-/// 画面の canvas（macOS の Chrome、11px の Hiragino Sans）で、普通、太字、斜体、太字の斜体の 4 つの書体で測った一番広い幅。
-/// 2026-12-09 に測り、千分の 1 で切り捨てた。estimate_px はこれを下回らない。
-let canvas_widths : Array[(String, Double)] = [
-  ("⬳", 17.731),
-  ("🝇", 15.436),
-  ("Æ", 13.232),
-  ("⇪", 12.987),
-  ("◽", 14.0),
-  ("☔", 14.0),
-  ("Ѹ", 14.673),
-  ("Ǳ", 13.814),
-  ("〮", 17.601),
-  ("\u{3000}", 11.0),
-  ("Ωαβγ", 44.0),
-  ("café", 27.301),
-  ("①②③", 33.0),
-  ("※○●△▲□■◇◆", 99.0),
-  ("→←↑↓", 44.0),
-  ("ｱｲｳｴｵ", 27.5),
-  ("ＡＢＣ１２３", 66.0),
-  ("😀👍", 28.0),
-  ("한국어", 28.544),
-  ("Lorem ipsum dolor sit amet, consectetur adipiscing elit", 339.899),
-  ("MMMMWWWW@@@@%%%%", 176.219),
-  ("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~", 185.767),
-  ("ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789", 496.638),
-  ("東京都千代田区丸の内一丁目", 143.0),
-  ("見本の会社\u{3000}営業部", 99.0),
-  ("テスト用の長い文章で、句読点も含む。", 197.669),
-  ("Hello, World", 73.963),
-  ("WWWWWWWWWW", 119.019),
-  ("iiiiiiiiii", 32.119),
-  ("1234567890", 81.509),
-  ("見積もりの合計は 1,234,567 円", 169.696),
-  ("ﾊﾝｶｸｶﾀｶﾅ", 44.0),
-  ("The quick brown fox jumps over the lazy dog.", 282.017),
-  ("AVAVAVAV To Ta", 102.882),
-  ("【重要】2026年12月9日（水）", 167.056),
+/// 画面の canvas（macOS の Chrome、11px の Hiragino Sans）で測った幅（文字、普通の太さ、太字）。普通の太さは立てた字と斜体の広い方、
+/// 太字は太字と太字の斜体の広い方。2026-12-16 に測り、千分の 1 で切り捨てた。estimate_px はそれぞれの太さで、これを下回らない。
+let canvas_widths : Array[(String, Double, Double)] = [
+  ("⬳", 17.731, 17.731),
+  ("🝇", 15.436, 15.436),
+  ("Æ", 11.923, 13.232),
+  ("⇪", 11.0, 12.987),
+  ("◽", 14.0, 14.0),
+  ("☔", 14.0, 14.0),
+  ("Ѹ", 14.056, 14.673),
+  ("Ǳ", 13.476, 13.814),
+  ("〮", 17.601, 17.601),
+  ("\u{3000}", 11.0, 11.0),
+  ("Ωαβγ", 44.0, 44.0),
+  ("café", 24.408, 27.301),
+  ("①②③", 33.0, 33.0),
+  ("※○●△▲□■◇◆", 99.0, 99.0),
+  ("→←↑↓", 44.0, 44.0),
+  ("ｱｲｳｴｵ", 27.5, 27.5),
+  ("ＡＢＣ１２３", 66.0, 66.0),
+  ("😀👍", 28.0, 28.0),
+  ("한국어", 28.544, 28.544),
+  ("Lorem ipsum dolor sit amet, consectetur adipiscing elit", 307.669, 339.899),
+  ("MMMMWWWW@@@@%%%%", 166.627, 176.219),
+  ("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~", 167.342, 185.767),
+  (
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789", 451.604,
+    496.638,
+  ),
+  ("東京都千代田区丸の内一丁目", 143.0, 143.0),
+  ("見本の会社\u{3000}営業部", 99.0, 99.0),
+  ("テスト用の長い文章で、句読点も含む。", 197.559, 197.669),
+  ("Hello, World", 67.242, 73.963),
+  ("WWWWWWWWWW", 112.309, 119.019),
+  ("iiiiiiiiii", 27.279, 32.119),
+  ("1234567890", 74.051, 81.509),
+  ("見積もりの合計は 1,234,567 円", 163.668, 169.696),
+  ("ﾊﾝｶｸｶﾀｶﾅ", 44.0, 44.0),
+  ("The quick brown fox jumps over the lazy dog.", 256.167, 282.017),
+  ("AVAVAVAV To Ta", 93.631, 102.882),
+  ("【重要】2026年12月9日（水）", 161.82, 167.056),
   // estimate_px が全角（font_px）と数える組ごとの 1 字と、組の境の外の字
-  ("‐", 11.0),
-  ("①", 11.0),
-  ("⺀", 11.0),
-  ("〰", 15.905),
-  ("〱", 11.0),
-  ("ぁ", 11.0),
-  ("㄀", 11.0),
-  ("㐀", 11.0),
-  ("一", 11.0),
-  ("豈", 11.0),
-  ("︰", 11.0),
-  ("！", 11.0),
-  ("￠", 11.0),
-  ("𠀀", 11.0),
-  ("｡", 5.5),
+  ("‐", 4.102, 11.0),
+  ("①", 11.0, 11.0),
+  ("⺀", 11.0, 11.0),
+  ("〰", 11.0, 15.905),
+  ("〱", 11.0, 11.0),
+  ("ぁ", 11.0, 11.0),
+  ("㄀", 11.0, 11.0),
+  ("㐀", 11.0, 11.0),
+  ("一", 11.0, 11.0),
+  ("豈", 11.0, 11.0),
+  ("︰", 11.0, 11.0),
+  ("！", 11.0, 11.0),
+  ("￠", 11.0, 11.0),
+  ("𠀀", 11.0, 11.0),
+  ("｡", 5.5, 5.5),
+  // full_width の組の両端の字と、組のすぐ外で 11 を超える字（境を 1 つ広げると落ちる）。ラテン文字の補助は表の両端と広い字
+  ("\u{2000}", 5.5, 5.5),
+  ("\u{2030}", 11.0, 11.0),
+  ("\u{2031}", 15.157, 15.651),
+  ("\u{2032}", 2.463, 11.0),
+  ("\u{2046}", 3.056, 3.663),
+  ("\u{2047}", 11.0, 13.438),
+  ("\u{2100}", 11.0, 9.173),
+  ("\u{2121}", 11.0, 11.0),
+  ("\u{2122}", 11.241, 12.132),
+  ("\u{214f}", 12.77, 12.77),
+  ("\u{2150}", 11.0, 11.0),
+  ("\u{217f}", 11.0, 11.0),
+  ("\u{2180}", 11.445, 11.902),
+  ("\u{2190}", 11.0, 11.0),
+  ("\u{21e9}", 11.0, 11.0),
+  ("\u{21ea}", 11.0, 12.987),
+  ("\u{2200}", 8.359, 11.0),
+  ("\u{222f}", 10.162, 10.162),
+  ("\u{2230}", 12.826, 12.826),
+  ("\u{2460}", 11.0, 11.0),
+  ("\u{25fc}", 11.0, 9.514),
+  ("\u{25fd}", 14.0, 14.0),
+  ("\u{2600}", 11.0, 11.0),
+  ("\u{2613}", 6.622, 6.622),
+  ("\u{2614}", 14.0, 14.0),
+  ("\u{a1}", 3.519, 3.915),
+  ("\u{ff}", 6.313, 7.336),
+  ("\u{c6}", 11.923, 13.232),
+  ("\u{e6}", 10.856, 11.769),
+  // 2026-12-16 に full_width へ足した組の字と、NBSP。括弧の続く文は、続く約物を詰めるので字の和より狭い
+  ("\u{a0}", 3.662, 3.662),
+  ("※", 11.0, 11.0),
+  ("℃", 11.0, 11.0),
+  ("Ⅻ", 11.0, 11.0),
+  ("⇒", 10.24, 11.0),
+  ("─┼", 22.0, 22.0),
+  ("★☆", 22.0, 22.0),
+  ("é", 6.621, 7.27),
+  (
+    "（注）※印の項目は必須です。「」『』【】・：；？！",
+    251.899, 252.009,
+  ),
+  ("§×÷±°′″", 39.302, 77.0),
 ]
 
 ///|
-test "estimate_px: 画面の canvas で測った幅を下回らず、ASCII、かな、漢字では 1 割より広くしない" {
-  assert_eq(@view.estimate_px(""), 0.0)
+test "estimate_px: 太さごとに、画面の canvas で測った幅を下回らず、ASCII、かな、漢字では 1 割より広くしない" {
+  assert_eq(@view.estimate_px("", Regular), 0.0)
   for c in canvas_widths {
-    let est = @view.estimate_px(c.0)
-    assert_true(est >= c.1, msg="\{c.0}: 見積もり \{est} < 測り \{c.1}")
+    let (text, regular, bold) = c
+    let r = @view.estimate_px(text, Regular)
+    let b = @view.estimate_px(text, Bold)
+    assert_true(
+      r >= regular,
+      msg="\{text}: 普通の見積もり \{r} < 測り \{regular}",
+    )
+    assert_true(
+      b >= bold,
+      msg="\{text}: 太字の見積もり \{b} < 測り \{bold}",
+    )
   }
   // 広すぎると行を多く数え、行が高すぎる。よく使う字の組（ASCII、かな、漢字、全角の記号）は 1 割の内に収める。ハングル、絵文字、
   // 全角の組の外の CJK の記号（〮 と 〰）は 18 と数えるので外す
   // （ASCII の詰め（カーニング）の多い AVAV の並びでも 1 割の内）
   for c in canvas_widths {
-    if c.0.iter().all(ch => ch.to_int() < 0x7f || ch.to_int() >= 0x3000) &&
-      !c.0.iter().any(ch => ch.to_int() >= 0xac00 && ch.to_int() < 0xd7a4) &&
-      !c.0.iter().any(ch => ch.to_int() >= 0x1f000) &&
-      !c.0.contains("〮") &&
-      !c.0.contains("〰") {
-      let est = @view.estimate_px(c.0)
-      assert_true(
-        est <= c.1 * 1.1,
-        msg="\{c.0}: 見積もり \{est} > 測り \{c.1} の 1.1 倍",
-      )
+    let (text, regular, bold) = c
+    if text.iter().all(ch => ch.to_int() < 0x7f || ch.to_int() >= 0x3000) &&
+      !text.iter().any(ch => ch.to_int() >= 0xac00 && ch.to_int() < 0xd7a4) &&
+      !text.iter().any(ch => ch.to_int() >= 0x1f000) &&
+      !text.contains("〮") &&
+      !text.contains("〰") {
+      for p in [(@view.FontWeight::Regular, regular), (Bold, bold)] {
+        let est = @view.estimate_px(text, p.0)
+        assert_true(
+          est <= p.1 * 1.1,
+          msg="\{text}: 見積もり \{est} > 測り \{p.1} の 1.1 倍",
+        )
+      }
     }
   }
+}
+
+///|
+test "estimate_px: 普通の太さの文字は普通の表で、太字は太字の表で数える" {
+  // 64 ピクセルの列（置ける幅 59）。2026-12-16 の画面の canvas では、普通の太さで 5 行、太字で 7 行
+  let text = "This long sentence overflows into the next cell"
+  let lines = (w : @view.FontWeight) => {
+    @view.cell_lines(text, true, 59.0, t => @view.estimate_px(t, w))
+  }
+  assert_eq((lines(Regular), lines(Bold)), (5, 7))
 }
 
 ///|
@@ -211,6 +280,7 @@ test "fit_row_spans: 行ごとに、その行のセルの一番多い描く行�
       text,
       wrap,
       avail_px: 30.0,
+      weight: Regular,
     }
     c
   }
@@ -224,7 +294,7 @@ test "fit_row_spans: 行ごとに、その行のセルの一番多い描く行�
     ],
   }
   // 1 文字 10 ピクセル。B3 は 3 文字ずつで 3 行
-  let m = (t : String) => t.length().to_double() * 10.0
+  let m = (t : String, _ : @view.FontWeight) => t.length().to_double() * 10.0
   let written = (r : Int32) => if r == 1 { Some(40.0) } else { None }
   let spans = @view.fit_row_spans(layout, [0, 1, 2, 3], written, m)
   assert_eq(spans.map(s => (s.at, s.count, s.to.size, s.to.expect, s.to.fit)), [
@@ -295,11 +365,73 @@ test "fit_cols: 列ごとに、隠した行と結合の中を除いたセルの�
   let s = d.sheet()
   let _ = wb.add_sheet(d)
   // 1 文字 10 ピクセル
-  let m = (t : String) => t.length().to_double() * 10.0
+  let m = (t : String, _ : @view.FontWeight) => t.length().to_double() * 10.0
   let spans = @view.fit_cols(wb, s, 0, 4, m)
   // A は 8 文字の 80 ピクセル、B は 2 文字の 20 ピクセル。C は文字が無く、D は隠した列
   assert_eq(spans.map(s => (s.at, s.to.size)), [
     (0, @view.fit_col_width(80.0)),
     (1, @view.fit_col_width(20.0)),
   ])
+}
+
+///|
+test "TextLayout::of: 文字の太さは、書式のフォントの太字か、太字にする条件付き書式の規則が掛かるかで決める" {
+  let wb = @core.Workbook::new()
+  let bold_font = wb.styles.fonts.length()
+  wb.styles.fonts.push({ ..@core.Font::default(), bold: true, })
+  // 太字の xf の番号を 0（既定の xf）にしない
+  wb.styles.cell_formats.push(@core.CellFormat::new())
+  let bold_style = wb.styles.cell_formats.length()
+  wb.styles.cell_formats.push(@core.CellFormat::new(font_id=bold_font))
+  let dxf = (bold : Bool?) => {
+    let d : @core.DiffFormat = {
+      num_fmt: None,
+      bold,
+      italic: None,
+      font_color: None,
+      fill: None,
+    }
+    d
+  }
+  wb.styles.dxfs.push(dxf(Some(true))) // 0
+  wb.styles.dxfs.push(dxf(Some(false))) // 1
+  wb.styles.dxfs.push(dxf(None)) // 2
+  let d = @core.SheetDraft::new("S")
+  let at = (a : String) => @core.CellRef::parse(a).unwrap()
+  d
+  .set(at("A1"), @core.Cell::new(Text("xf の太字"), style=bold_style))
+  .unwrap()
+  for a in ["A2", "A3", "A4", "A5", "A6"] {
+    d.set(at(a), @core.Cell::new(Text(a))).unwrap()
+  }
+  let s = d.sheet()
+  let rule = (range : String, dxf : Int32?) => {
+    s
+    .add_conditional_format({
+      ranges: [@core.Range::parse(range).unwrap()],
+      rules: [
+        { kind: Expression("FALSE"), priority: 1, stop_if_true: false, dxf, },
+      ],
+    })
+    .unwrap()
+  }
+  // 太字にする規則は、式が偽でも、掛かるだけで太字と数える（評価しない）
+  rule("A2", Some(0))
+  rule("A3", Some(1))
+  rule("A4", Some(2))
+  rule("A5", None)
+  // dxfs に無い番号は太字にしない
+  rule("A6", Some(9))
+  let _ = wb.add_sheet(d)
+  assert_eq(
+    @view.TextLayout::of(wb, s).cells.map(c => (c.at.to_a1(), c.weight)),
+    [
+      ("A1", Bold),
+      ("A2", Bold),
+      ("A3", Regular),
+      ("A4", Regular),
+      ("A5", Regular),
+      ("A6", Regular),
+    ],
+  )
 }

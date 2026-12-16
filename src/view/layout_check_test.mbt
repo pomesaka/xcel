@@ -114,13 +114,13 @@ test "column-too-wide: 上限の幅ちょうどは出さず、超えると出す
 ///|
 test "column-too-wide: 数の表示が上限より広い列は、数が収まる幅を上限にする" {
   let small = { ..@view.LayoutLimits::default(), max_col_chars: 1, }
-  // 12345 は半角 5 字で 40 ピクセルほど。全角 1 字の上限（16 ピクセル）より広い
+  // 12345 は普通の太さの半角 5 字で 37 ピクセル。全角 1 字の上限（16 ピクセル）より広い
   let wb = (w : Double) => {
     laid_book([("A1", Number(12345.0), plain())], setup=s => {
       col_width(s, "A", w)
     })
   }
-  assert_eq(layout_hits(wb(5.5), ColumnTooWide, limits=small), [])
+  assert_eq(layout_hits(wb(5.4), ColumnTooWide, limits=small), [])
   assert_eq(layout_hits(wb(10.0), ColumnTooWide, limits=small), ["A:A"])
 }
 

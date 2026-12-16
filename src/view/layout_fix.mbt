@@ -29,7 +29,7 @@ fn layout_fixes(
   rules : Array[CheckRule],
   range : @core.Range?,
   limits : LayoutLimits,
-  measure : (String) -> Double,
+  measure : (String, FontWeight) -> Double,
 ) -> LayoutFixes {
   let out : LayoutFixes = { cells: [], widths: [], heights: [], }
   let on = (r : CheckRule) => rules.contains(r)
@@ -83,7 +83,7 @@ fn layout_fixes(
       let avail = col_px(target) - 2.0 * cell_pad
       for c in in_col {
         let number = sheet.get(c.at) is Some({ value: Number(_), .. })
-        if !c.wrap && !number && text_px(c.text, measure) > avail {
+        if !c.wrap && !number && c.px(measure) > avail {
           wrapped.insert(c.at)
           out.cells.push((c.at, ColumnTooWide, wrap_patch))
         }
