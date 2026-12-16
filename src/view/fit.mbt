@@ -57,9 +57,14 @@ pub fn wrap_rows_px(n : Int32) -> Double {
 
 ///|
 /// text を描く行に分ける。改行で段に分け、段ごとに avail の幅に収まるだけの文字を 1 行にする。
-/// 収まらない所に空白があれば、最後の空白の後ろで分け（空白は前の行の末尾に残す）、無ければ文字の境で分ける
+/// 収まらない所に語の後ろの空白があれば、最後のその空白で分け、無ければ文字の境で分ける
 /// （日本語の文は空白が無いので、文字の境で分ける）。1 文字でも avail を超えるときは、その 1 文字を 1 行にする。
+/// 折り返した所の空白（語の後ろに続く空白）は、幅を超えても前の行の末尾にぶら下げ、描く行からは外す。次の行の頭にも回さない
+/// （ブラウザの CSS の折り返しと同じ。Excel は未確認）。回すと、空白 1 字だけの行ができるか、次の行が空白から始まる。
+/// 残すと、右揃えと中央揃えの行が空白の分だけ左へずれる。段の頭の空白（字下げ）と段の末尾の空白は、書き手の文字として残し、
+/// 段の頭の空白では分けない。
 /// measure は文字列の描いた幅。
+/// FIXME: 全角の空白（U+3000）は空白として扱わず、ふつうの字として行の頭にも来る。Excel の扱いは確かめていない
 /// FIXME: Excel の行の分け方（禁則、句読点の扱い）は Microsoft の文書で確かめていない
 pub fn wrap_lines(
   text : String,
@@ -69,38 +74,67 @@ pub fn wrap_lines(
   let out = []
   for para in text.split("\n") {
     let chars = para.to_array()
-    // 今の行（cur）の中で、最後の空白の後ろの位置。無ければ -1
+    // 今の行（cur）の中で、語の後ろの空白の続きの終わりの位置。無ければ -1
     let mut last_space = -1
+    // 今の行に空白でない字があるか。段の頭の空白の後ろでは分けない
+    let mut has_word = false
     let cur : Array[Char] = []
     for ch in chars {
       cur.push(ch)
-      if cur.length() > 1 && measure(String::from_array(cur)) > avail {
+      if ch == ' ' {
+        if has_word {
+          last_space = cur.length()
+        }
+        continue
+      }
+      if has_word && measure(String::from_array(cur)) > avail {
         cur.pop() |> ignore
         if last_space > 0 && last_space < cur.length() {
-          // 空白の後ろで分け、残りを次の行へ
-          out.push(String::from_array(cur[:last_space].to_owned()))
+          // 空白の後ろで分け、空白は描く行から外し、残りを次の行へ
+          out.push(trim_spaces_end(cur[:last_space]))
           let rest = cur[last_space:].to_owned()
           cur.clear()
           cur.push_iter(rest.iter())
         } else {
-          out.push(String::from_array(cur))
+          out.push(trim_spaces_end(cur[:]))
           cur.clear()
         }
         cur.push(ch)
+        // 次の行に送ったのは最後の空白より後ろの文字と ch で、空白を含まない
         last_space = -1
-        // 次の行に送った文字の中の空白を探し直す
-        for i, c in cur {
-          if c == ' ' {
-            last_space = i + 1
-          }
-        }
-      } else if ch == ' ' {
-        last_space = cur.length()
       }
+      has_word = true
     }
     out.push(String::from_array(cur))
   }
   out
+}
+
+///|
+/// 末尾の半角の空白を除いた文字列。
+fn trim_spaces_end(chars : ArrayView[Char]) -> String {
+  let mut n = chars.length()
+  while n > 0 && chars[n - 1] == ' ' {
+    n -= 1
+  }
+  String::from_array(chars[:n].to_owned())
+}
+
+///|
+/// 1 つのセルの文字を、改行で分けた段落ごとに折り返したときの、一番多い段落の行の数。折り返さないセル（wrap が偽）は 1。
+/// too-many-lines が数える（改行は書き手の区切りとみなす）。
+pub fn paragraph_lines(
+  text : String,
+  wrap : Bool,
+  avail : Double,
+  measure : (String) -> Double,
+) -> Int32 {
+  guard wrap else { return 1 }
+  let mut n = 0
+  for para in text.split("\n") {
+    n = @cmp.maximum(n, wrap_lines(para.to_owned(), avail, measure).length())
+  }
+  n
 }
 
 ///|
@@ -316,6 +350,17 @@ pub fn LaidCell::lines(
   measure : (String, FontWeight) -> Double,
 ) -> Int32 {
   cell_lines(self.text, self.wrap, self.avail_px, t => measure(t, self.weight))
+}
+
+///|
+/// 一番多い段落の行の数（paragraph_lines）。そのセルの太さで測る。
+pub fn LaidCell::paragraph_lines(
+  self : LaidCell,
+  measure : (String, FontWeight) -> Double,
+) -> Int32 {
+  paragraph_lines(self.text, self.wrap, self.avail_px, t => {
+    measure(t, self.weight)
+  })
 }
 
 ///|

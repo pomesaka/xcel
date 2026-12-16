@@ -178,15 +178,19 @@ fn too_wide_columns(
 }
 
 ///|
-/// too-many-lines。折り返すセルで、描く行の数が max_lines を超えるもの（番地, 行の数）。
+/// too-many-lines。折り返すセルで、改行で分けた段落のどれかが、折り返して max_lines より多い行になるもの
+/// （番地, 一番多い段落の行の数）。
+/// WHY NOT セル全部の行の数: 改行は書き手が決めた区切り（結論の 1 文と箇条書きに分けるなど）で、崩れではない。セル全部で
+/// 見ると、改行で分けただけのセルが当たる。
 fn crowded_cells(
   l : TextLayout,
   limits : LayoutLimits,
   measure : (String, FontWeight) -> Double,
 ) -> Array[(@core.CellRef, Int32)] {
   l.cells.filter_map(c => {
-    let n = c.lines(measure)
-    if c.wrap && n > limits.max_lines {
+    guard c.wrap else { return None }
+    let n = c.paragraph_lines(measure)
+    if n > limits.max_lines {
       Some((c.at, n))
     } else {
       None

@@ -193,6 +193,8 @@ pub fn note_json(@core.Note) -> @json.Json
 
 pub fn notes_json(@core.Sheet, range? : @core.Range) -> @json.Json
 
+pub fn paragraph_lines(String, Bool, Double, (String) -> Double) -> Int32
+
 pub fn parse_align(String) -> @core.HAlign?
 
 pub fn parse_autofilter_body(@json.Json, (String) -> @core.AutoFilter?) -> Result[AutoFilterBody, String]
@@ -1036,6 +1038,7 @@ pub(all) struct LaidCell {
   weight : FontWeight
 }
 pub fn LaidCell::lines(Self, (String, FontWeight) -> Double) -> Int32
+pub fn LaidCell::paragraph_lines(Self, (String, FontWeight) -> Double) -> Int32
 pub fn LaidCell::px(Self, (String, FontWeight) -> Double) -> Double
 
 #derive(Eq, @debug.Debug)

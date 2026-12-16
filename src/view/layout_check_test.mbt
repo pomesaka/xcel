@@ -125,11 +125,25 @@ test "column-too-wide: 数の表示が上限より広い列は、数が収まる
 }
 
 ///|
-test "too-many-lines: 折り返すセルの行の数が上限を超えると出す" {
+test "too-many-lines: 折り返すセルで、改行で分けた段落のどれかが折り返して上限より多い行になると出す" {
   let cases : Array[(String, @core.Value, @core.FormatPatch, Array[String])] = [
     ("2 行は出さない", Text(zen(10)), wrap_on(), []),
     ("3 行で出す", Text(zen(11)), wrap_on(), ["A1 lines=3"]),
-    ("改行で 3 段", Text("あ\nい\nう"), wrap_on(), ["A1 lines=3"]),
+    // 改行は書き手の区切りなので、セル全部で 5 行でも、段落ごとに 2 行までなら出さない
+    ("改行で 3 段", Text("あ\nい\nう"), wrap_on(), []),
+    (
+      "2 行の段落を改行で 3 つ",
+      Text(zen(10) + "\n" + zen(10) + "\n" + zen(1)),
+      wrap_on(),
+      [],
+    ),
+    // lines は一番多い段落の行の数
+    (
+      "3 行の段落が 1 つ",
+      Text("あ\n" + zen(11)),
+      wrap_on(),
+      ["A1 lines=3"],
+    ),
     ("折り返さないセル", Text(zen(20)), plain(), []),
     ("数は折り返さない", Number(123456789.0), wrap_on(), []),
   ]
