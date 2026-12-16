@@ -379,6 +379,55 @@ fn line_baseline(flags : Int32, y : Double, h : Double) -> Double {
 }
 
 ///|
+/// 折り返すセルの文字を、文字を置ける幅 avail（@view.span_avail_px。サーバーの見積もりと同じ関数）で行に分け、箱
+/// （x, y, w, h）の中に縦の揃えに従って texts に積む。箱の外へは描かない。結合したセルは、結合した列と行の全部を 1 つの箱
+/// として渡す。分けた行は d.wrapped に控え、幅が同じなら分け直さない。
+fn push_wrapped(
+  texts : Array[TextItem],
+  ctx : Ctx,
+  d : CellData,
+  x : Double,
+  y : Double,
+  w : Double,
+  h : Double,
+  avail : Double,
+) -> Unit {
+  let font = font_of(d.flags)
+  let align = align_of(d.flags)
+  let lines = match d.wrapped {
+    Some((at, lines)) if at == avail => lines
+    _ => {
+      let lines = @view.wrap_lines(d.text, avail, t => {
+        measure_text(ctx, t, font)
+      })
+      d.wrapped = Some((avail, lines))
+      lines
+    }
+  }
+  let v = @view.valign_of_flags(d.flags)
+  for i, line in lines {
+    guard wrap_baseline(v, lines.length(), i, y, h, @view.font_px) is Some(ly) else {
+      continue
+    }
+    texts.push({
+      text: line,
+      x: if align == 1 {
+        x + w - @view.cell_pad
+      } else if align == 2 {
+        x + w / 2.0
+      } else {
+        x + @view.cell_pad
+      },
+      y: ly,
+      align,
+      font,
+      color: d.color.unwrap_or("#1f1f1f"),
+      clip: Some((x, y, w, h)),
+    })
+  }
+}
+
+///|
 /// 横の揃え（0 左、1 右、2 中央）。
 fn align_of(flags : Int32) -> Int32 {
   (flags >> @view.FLAG_ALIGN_SHIFT) & 3
@@ -777,6 +826,12 @@ fn draw_block(
           None => ()
         }
         if d.text != "" && w > 0.0 && h > 0.0 {
+          if drawn_wrapped(d.flags) {
+            // 折り返す結合は、結合した見える列の幅の和で行に分ける
+            let avail = @view.span_avail_px(m.c0, m.c1, k => sv.cols.size(k))
+            push_wrapped(texts, ctx, d, x, y, w, h, avail)
+            continue
+          }
           let align = align_of(d.flags)
           texts.push({
             text: d.text,
@@ -822,44 +877,13 @@ fn draw_block(
         d.width = measure_text(ctx, d.text, font)
       }
       let x = ox + sv.cols.start(c)
-      let avail = w - 2.0 * @view.cell_pad
+      let avail = @view.span_avail_px(c, c, k => sv.cols.size(k))
       let align = align_of(d.flags)
       let color = d.color.unwrap_or("#1f1f1f")
       // 折り返すセルは、列の幅で行に分けて描き、隣へはみ出さない
       if drawn_wrapped(d.flags) {
         if c >= c0 {
-          let lines = match d.wrapped {
-            Some((at, lines)) if at == avail => lines
-            _ => {
-              let lines = @view.wrap_lines(d.text, avail, t => {
-                measure_text(ctx, t, font)
-              })
-              d.wrapped = Some((avail, lines))
-              lines
-            }
-          }
-          for i, line in lines {
-            let v = @view.valign_of_flags(d.flags)
-            guard wrap_baseline(v, lines.length(), i, y, h, @view.font_px)
-              is Some(ly) else {
-              continue
-            }
-            texts.push({
-              text: line,
-              x: if align == 1 {
-                x + w - @view.cell_pad
-              } else if align == 2 {
-                x + w / 2.0
-              } else {
-                x + @view.cell_pad
-              },
-              y: ly,
-              align,
-              font,
-              color,
-              clip: Some((x, y, w, h)),
-            })
-          }
+          push_wrapped(texts, ctx, d, x, y, w, h, avail)
         }
         continue
       }
