@@ -63,32 +63,40 @@ fn cell_in_view(
 }
 
 ///|
-/// シートを開き直すか、行と列が動いて番地がずれたら、札のメモを捨てる（打つ先のメモは load_input が取り直す）。
+/// ポインタの (x, y) の下のセル。結合なら左上のセル。見出しの上と、格子の外は None。
+fn pointed_cell(sv : SheetView, x : Double, y : Double) -> @core.CellRef? {
+  guard x >= gutter_w && y >= gutter_h else { return None }
+  let pos = scroll_pos()
+  match
+    (
+      hit_index(sv.rows, sv.freeze_rows, gutter_h, pos[1], y),
+      hit_index(sv.cols, sv.freeze_cols, gutter_w, pos[0], x),
+    ) {
+    (Some(r), Some(c)) => Some(merge_origin(sv.merges, { row: r, col: c, }))
+    _ => None
+  }
+}
+
+///|
+/// シートを開き直すか、行と列が動いて番地がずれたら、札のメモとポインタの下のセルを捨てる（打つ先のメモは load_input が
+/// 取り直す。リンクの札もポインタが次に動くまで出さない）。
 fn forget_notes(app : App) -> Unit {
   if app.cell.info() is Some(i) {
     i.note = None
   }
   app.note.hover = None
+  app.link.hover = None
+  // ⌘ を押したまま替えると、前のシートのリンクに載せた指のカーソルが残るので戻す（次に動かすと決め直す）
+  set_grid_cursor("")
 }
 
 ///|
-/// ポインタを (x, y) に載せた。メモのあるセルなら中身を取って札に出し、外れたら打つ先のセルの札に戻す。
-fn hover_note(app : App, sv : SheetView, x : Double, y : Double) -> Unit {
-  let pos = scroll_pos()
-  let at = match
-    (
-      hit_index(sv.rows, sv.freeze_rows, gutter_h, pos[1], y),
-      hit_index(sv.cols, sv.freeze_cols, gutter_w, pos[0], x),
-    ) {
-    (Some(r), Some(c)) if x >= gutter_w && y >= gutter_h => {
-      let p = merge_origin(sv.merges, { row: r, col: c, })
-      match sv.cell(p.row, p.col) {
-        Some(d) if (d.flags & @view.FLAG_NOTE) != 0 => Some(p)
-        _ => None
-      }
-    }
-    _ => None
-  }
+/// ポインタをセル at（結合なら左上。格子の外なら None）に載せた。メモのあるセルなら中身を取って札に出し、外れたら
+/// 打つ先のセルの札に戻す。
+fn hover_note(app : App, sv : SheetView, at : @core.CellRef?) -> Unit {
+  let at = at.filter(p => {
+    sv.cell(p.row, p.col) is Some(d) && (d.flags & @view.FLAG_NOTE) != 0
+  })
   match (at, app.note.hover) {
     (None, None) => ()
     (None, Some(_)) => {
