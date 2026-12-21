@@ -194,6 +194,41 @@ extern "js" fn open_link(url : String) -> Bool =
   #|}
 
 ///|
+/// Mac か。リンクを開くキー（⌘ か Ctrl）と、その綴りを決める。
+extern "js" fn is_mac() -> Bool =
+  #|() => /Mac/.test(navigator.platform)
+
+///|
+/// セルの下に出すリンクの札の中身。s は行き先 link と開き方 hint の JSON（render_link）。"" なら隠す。
+extern "js" fn show_link_card(s : String) -> Unit =
+  #|(s) => {
+  #|  const card = document.getElementById("link-card");
+  #|  if (!s) { card.hidden = true; return; }
+  #|  const v = JSON.parse(s);
+  #|  card.querySelector(".link-to").textContent = v.link;
+  #|  card.querySelector(".link-hint").textContent = v.hint;
+  #|  card.hidden = false;
+  #|}
+
+///|
+/// 札を置く。s は格子の左上からのセルの x、y、w、h と、上の端の下限 top の JSON。札が隠れていれば何もしない。
+/// セルの下に左を揃えて置き、窓の下に収まらず、セルの上なら列の見出しに掛からないときはセルの上に置く。右の端は格子の右より先へ出さない。
+extern "js" fn place_link_card(s : String) -> Unit =
+  #|(s) => {
+  #|  const card = document.getElementById("link-card");
+  #|  if (card.hidden) return;
+  #|  const v = JSON.parse(s), sc = document.getElementById("scroller").getBoundingClientRect();
+  #|  const r = card.getBoundingClientRect(), gap = 4;
+  #|  const left = Math.max(gap, Math.min(sc.left + v.x, Math.min(sc.right, window.innerWidth) - r.width - gap));
+  #|  let top = sc.top + v.y + v.h + gap;
+  #|  const above = sc.top + v.y - r.height - gap;
+  #|  if (top + r.height > window.innerHeight - gap && above >= sc.top + v.top) top = above;
+  #|  const l = left + "px", t = top + "px";
+  #|  if (card.style.left !== l) card.style.left = l;
+  #|  if (card.style.top !== t) card.style.top = t;
+  #|}
+
+///|
 extern "js" fn set_file_name(text : String) -> Unit =
   #|(text) => { document.getElementById("file").textContent = text; }
 
@@ -309,20 +344,24 @@ extern "js" fn set_hash_param(key : String, value : String) -> Unit =
 /// - on_input(from_bar): editor か数式バーの文字が変わった（打った、変換を確定した）。もう一方へ同じ文字を写してから呼ぶ
 /// - on_pointer(x, y, kind): 格子を押した。x、y は格子の左上からの CSS ピクセル。スクロールバーの上は渡さない。
 ///   kind は 0 押した、1 ダブルクリック、2 Shift を押しながら押した、3 押したまま動かした（ドラッグ）、4 離した、
-///   5 押さずに格子の上で動かした、6 ⌘（Mac の外では Ctrl）を押しながら押した（リンクを開く）
+///   5 押さずに格子の上で動かした、6 ⌘（Mac の外では Ctrl）を押しながら押した（リンクを開く）、7 ⌘ を押しながら押さずに
+///   動かしたか、載せたまま ⌘ を押した（リンクの上なら指のカーソル）。⌘ を離したときは、載せた所で 5 を送り直す
 /// - on_drag_tick(x, y, w, h): 押したまま動かしている間、毎フレーム呼ぶ（端での自動スクロール）。x、y は格子の左上からの
 ///   指の位置で、格子の外でも切り詰めない。w、h は見える格子の大きさ。false を返したら、指が次に動くまで呼ばない
 /// - is_typing(): モデルが打っている間か。editor が受けた押しを、打っていなければ格子の押しとして on_pointer へ回す。editor の
 ///   見た目（.editing と位置）は次の描画で変わるので、編集を終えた直後の 1 フレームは、前のセルの上に残った editor が押しを受ける。
 ///   右クリック（setup_context_menu）も同じ問い合わせで回す
+/// - mac: Mac か（is_mac）。リンクを開くキーを、Mac なら ⌘、ほかは Ctrl にする（Mac の Ctrl を押しながらの押しは右クリック）
 extern "js" fn setup_editing(
   on_key : (String, Bool, Bool, Bool, Bool) -> Bool,
   on_input : (Bool) -> Unit,
   on_pointer : (Double, Double, Int32) -> Unit,
   on_drag_tick : (Double, Double, Double, Double) -> Bool,
   is_typing : () -> Bool,
+  mac : Bool,
 ) -> Unit =
-  #|(on_key, on_input, on_pointer, on_drag_tick, is_typing) => {
+  #|(on_key, on_input, on_pointer, on_drag_tick, is_typing, mac) => {
+  #|  const linkKey = (e) => mac ? e.metaKey : e.ctrlKey;
   #|  const ed = document.getElementById("editor"), bar = document.getElementById("input");
   #|  const sc = document.getElementById("scroller");
   #|  for (const [el, from_bar] of [[ed, false], [bar, true]]) {
@@ -382,9 +421,7 @@ extern "js" fn setup_editing(
   #|    const p = at(e); if (!p || e.button !== 0) return;
   #|    // 押しても editor から focus を外さない（キーを受け続けるため）
   #|    e.preventDefault();
-  #|    // Mac の Ctrl を押しながらの押しは右クリック（メニュー）なので、リンクは ⌘ で開く
-  #|    const link = /Mac/.test(navigator.platform) ? e.metaKey : e.ctrlKey;
-  #|    on_pointer(p[0], p[1], e.shiftKey ? 2 : link ? 6 : 0);
+  #|    on_pointer(p[0], p[1], e.shiftKey ? 2 : linkKey(e) ? 6 : 0);
   #|    dragging = true;
   #|    if (!window.__xcelKeepFocus) ed.focus({ preventScroll: true });
   #|    window.__xcelKeepFocus = false;
@@ -394,11 +431,11 @@ extern "js" fn setup_editing(
   #|  ed.addEventListener("mousedown", (e) => { if (!is_typing()) press(e); });
   #|  // 格子の外へ出ても範囲を広げ続け（見出しの境は大きさを変え続け）、どこで離しても終える
   #|  // 格子の外へ出たら、外の座標 (-1, -1) で 1 回だけ知らせる（ポインタを載せたメモの札を消す）
-  #|  let outside = true;
-  #|  const leave = () => { if (!outside) { outside = true; on_pointer(-1, -1, 5); } };
+  #|  let outside = true, last = null, lastHeld = false;
+  #|  const leave = () => { if (!outside) { outside = true; last = null; on_pointer(-1, -1, 5); } };
   #|  document.documentElement.addEventListener("mouseleave", leave);
   #|  window.addEventListener("mousemove", (e) => {
-  #|    if (!dragging) { const p = at(e); if (p) { outside = false; on_pointer(p[0], p[1], 5); } else leave(); return; }
+  #|    if (!dragging) { const p = at(e); if (p) { outside = false; last = p; lastHeld = linkKey(e); on_pointer(p[0], p[1], lastHeld ? 7 : 5); } else leave(); return; }
   #|    // 窓の外で離した（mouseup が届かない）
   #|    if ((e.buttons & 1) === 0) { release(e); return; }
   #|    const p = clamped(e);
@@ -408,6 +445,14 @@ extern "js" fn setup_editing(
   #|    if (!ticking) { ticking = true; requestAnimationFrame(tick); }
   #|  });
   #|  window.addEventListener("mouseup", release);
+  #|  // 載せたまま開くキーを押す、離すと、動かさなくてもカーソルを変える
+  #|  const held = (e) => { if (!dragging && last && e.key === (mac ? "Meta" : "Control")) { lastHeld = e.type === "keydown"; on_pointer(last[0], last[1], lastHeld ? 7 : 5); } };
+  #|  window.addEventListener("keydown", held);
+  #|  window.addEventListener("keyup", held);
+  #|  // 押したまま窓を離れると keyup が届かないので、押していない形に戻す
+  #|  window.addEventListener("blur", () => { lastHeld = false; if (!dragging && last) on_pointer(last[0], last[1], 5); });
+  #|  // 指を動かさずにスクロールしても、指の下のセルが替わるので送り直す
+  #|  sc.addEventListener("scroll", () => { if (!dragging && last) on_pointer(last[0], last[1], lastHeld ? 7 : 5); });
   #|  const double = (e) => { const p = at(e); if (p) on_pointer(p[0], p[1], 1); };
   #|  sc.addEventListener("dblclick", double);
   #|  ed.addEventListener("dblclick", (e) => { if (!is_typing()) double(e); });

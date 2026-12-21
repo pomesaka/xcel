@@ -327,6 +327,13 @@ const INDEX_TAIL : String =
   #|    padding: var(--space-2) var(--space-3); background: var(--popover); color: var(--popover-foreground); border: 1px solid var(--border); border-radius: var(--radius-card);
   #|    box-shadow: var(--shadow-md); font: var(--weight-body) var(--text-body)/var(--text-body-line-height) var(--font-body); pointer-events: none; }
   #|  #note-card p { margin: 0; }
+  #|  /* リンクのセルの下の札。読むだけで押せない（下のセルを押せる）。メモの札より下 */
+  #|  #link-card { position: fixed; z-index: 0; box-sizing: border-box; max-width: min(24rem, calc(100vw - 2 * var(--space-2))); padding: var(--space-1) var(--space-2);
+  #|    background: var(--popover); color: var(--popover-foreground); border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: var(--shadow-md); pointer-events: none;
+  #|    font: var(--weight-body) var(--text-caption)/var(--text-caption-line-height) var(--font-control); }
+  #|  #link-card p { margin: 0; }
+  #|  #link-card .link-to { overflow-wrap: anywhere; }
+  #|  #link-card .link-hint { color: var(--reading-secondary); }
   #|  #note-card .note-kind, #note-card .note-foot { color: var(--reading-secondary); font: var(--weight-body) var(--text-caption)/var(--text-caption-line-height) var(--font-control); }
   #|  #note-card .note-entry { margin-top: var(--space-1); }
   #|  #note-card .note-entry.reply { padding-left: var(--space-3); border-left: 2px solid var(--border); }
@@ -606,6 +613,7 @@ const INDEX_TAIL : String =
   #|</div></div></div></header><div id="notice" role="group" aria-label="ほかの書き手の変更" hidden><span id="notice-text"></span><button id="notice-go" class="band-btn" type="button"></button><button id="notice-close" class="band-btn" type="button" aria-label="知らせを閉じる"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div><div id="status" hidden><p id="status-text" role="alert"></p><button id="status-close" type="button" aria-label="断りを閉じる"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
   #|<div id="scroller" data-theme="luma-light" role="tabpanel" tabindex="-1"><div id="spacer"></div></div><canvas id="grid"></canvas>
   #|<div id="note-card" role="note" aria-label="Excel のメモ" hidden></div>
+  #|<div id="link-card" role="note" aria-label="セルのリンク" hidden><p class="link-to"></p><p class="link-hint"></p></div>
   #|<form class="composer" id="compose" role="dialog" aria-labelledby="new-label" hidden>
   #|  <div class="compose-head"><label for="new-text" id="new-label"></label><button class="btn ghost icon" id="compose-close" type="button" aria-label="閉じる（書きかけは残る）"></button></div>
   #|  <div id="new-error"></div>

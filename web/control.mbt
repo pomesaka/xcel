@@ -1052,11 +1052,13 @@ priv enum PointerKind {
   Hover
   /// ⌘ を押しながら押した。Press と同じに選び、選んだセルのリンクを開く（link_ui.mbt）
   LinkPress
+  /// ⌘ を押しながら押さずに動かしたか、載せたまま ⌘ を押した。Hover と同じに扱い、リンクのセルの上なら指のカーソル
+  LinkHover
 }
 
 ///|
 /// setup_editing が渡す押し方の番号（0 押した、1 ダブルクリック、2 Shift、3 ドラッグ、4 離した、5 押さずに動かした、
-/// 6 ⌘ を押しながら押した）。知らない番号は None。
+/// 6 ⌘ を押しながら押した、7 ⌘ を押しながら押さずに動かした）。知らない番号は None。
 fn PointerKind::of_code(code : Int32) -> PointerKind? {
   match code {
     0 => Some(Press)
@@ -1066,6 +1068,7 @@ fn PointerKind::of_code(code : Int32) -> PointerKind? {
     4 => Some(Release)
     5 => Some(Hover)
     6 => Some(LinkPress)
+    7 => Some(LinkHover)
     _ => None
   }
 }
@@ -1077,7 +1080,12 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
   guard app.sheet is Some(sv) else { return }
   // ⌘ を押しながらの押しは、ふつうの押しとして選んでから、選んだセルのリンクを開く
   let link = kind is LinkPress
-  let kind = if link { Press } else { kind }
+  let link_held = kind is LinkHover
+  let kind = match kind {
+    LinkPress => Press
+    LinkHover => Hover
+    k => k
+  }
   let pos = scroll_pos()
   // 掴んでいる間は、動きと離すを掴んでいる操作に渡し、選ぶ、参照を差すの扱いをしない
   match app.gesture {
@@ -1160,13 +1168,16 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
   }
   match (kind, border) {
     (Hover, _) => {
-      hover_note(app, sv, x, y)
+      let at = pointed_cell(sv, x, y)
+      hover_note(app, sv, at)
+      hover_link(app, at)
       set_grid_cursor(
-        match border {
-          Some((Cols, _)) => "col-resize"
-          Some((Rows, _)) => "row-resize"
-          None => if on_fill_handle(app, sv, x, y) { "crosshair" } else { "" }
-        },
+        grid_cursor(
+          border.map(b => b.0),
+          on_fill=border is None && on_fill_handle(app, sv, x, y),
+          link_held~,
+          over_link=link_at(sv, at) is Some(_),
+        ),
       )
       return
     }
@@ -1248,8 +1259,8 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
           return
         }
         Press => ()
-        // LinkPress は冒頭で Press に読み替えたので来ない
-        Release | Hover | LinkPress => return
+        // LinkPress と LinkHover は冒頭で Press と Hover に読み替えたので来ない
+        Release | Hover | LinkPress | LinkHover => return
       }
       // 式の参照を差し込める位置で押したら、確定せずに押したセルを差し込む
       if app.is_editing() && point_press(app, sv, r, c, widen=false) {

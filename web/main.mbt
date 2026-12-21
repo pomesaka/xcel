@@ -274,6 +274,8 @@ priv struct App {
   agent : AgentPanel
   /// セルの右に出すメモの札（note_ui.mbt）
   note : NoteCard
+  /// セルの下に出すリンクの札（link_ui.mbt）
+  link : LinkCard
   /// ⌘A が値の続く範囲を聞いている間か（select_all.mbt）
   mut select_all_asking : Bool
   /// コメントのパネル。
@@ -1160,6 +1162,7 @@ fn draw(app : App, sv : SheetView) -> Unit {
   draw_comment_corners(app, sv, vw, vh)
   draw_note_corners(app, sv, vw, vh)
   render_note(app, sv, vw, vh)
+  render_link(app, sv, vw, vh)
   render_compose_anchor(app, sv, vw, vh)
   render_band(app)
   report("draw", now() - t0)
@@ -1534,6 +1537,7 @@ fn main {
     flash: { flashes: [], notices: [], },
     agent: AgentPanel::new(),
     note: { hover: None, drawn: "", },
+    link: LinkCard::new(),
     select_all_asking: false,
     comments: CommentPanel::new(),
     side: Closed,
@@ -1593,6 +1597,7 @@ fn main {
       },
       fn(x, y, w, h) { drag_tick(app, x, y, w, h) },
       fn() { app.is_editing() },
+      app.link.mac,
     )
     setup_suggest(fn(k) { accept_suggest(app, k) }, fn() {
       if app.is_editing() {
