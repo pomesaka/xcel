@@ -354,6 +354,10 @@ pub const FLAG_WRAP : Int32 = 32
 pub const FLAG_NOTE : Int32 = 64
 
 ///|
+/// 下線（フォントの `<u>`。種類は問わず、画面は一本線で描く）。xf だけで決まるので、塊の xfs の見た目の flags に入る。
+pub const FLAG_UNDERLINE : Int32 = 512
+
+///|
 /// 縦の揃えは 7 ビット目から 2 ビット（0 下、1 中央、2 上）。xf だけで決まるので、塊の xfs の見た目の flags に入る。
 /// 読むのは valign_of_flags。
 pub const FLAG_VALIGN_SHIFT : Int32 = 7
@@ -386,7 +390,7 @@ pub fn valign_of_flags(flags : Int32) -> @core.VAlign {
 ///   "cells": [[行, 列, 表示の文字, xf, flags, 上書き?], ...], "runs": [[行, 始めの列, 終わりの列, xf], ...]}。
 /// - xfs は、塊に出たセルの書式（styles.xml の cellXfs の番号）だけを、色を解いて持つ。鍵は番号の文字
 ///   - 塗りと文字の色は #RRGGBB か null（null は塗り無し、文字は既定の色）
-///   - 見た目の flags は FLAG_BOLD、FLAG_ITALIC、FLAG_WRAP、縦の揃え（valign_flags）の和。罫線の位置は borders の位置か null
+///   - 見た目の flags は FLAG_BOLD、FLAG_ITALIC、FLAG_UNDERLINE、FLAG_WRAP、縦の揃え（valign_flags）の和。罫線の位置は borders の位置か null
 /// - cells の flags は、揃え（FLAG_ALIGN_SHIFT から 2 ビット）、FLAG_NUMBER、FLAG_NOTE の和（値とセルで決まる分）
 /// - 上書きは、条件付き書式で見た目が xf と変わったセルだけに付く [塗り, 文字の色, FLAG_BOLD と FLAG_ITALIC の和]
 /// - runs は、文字もメモも上書きも無いセルのうち、同じ行で続く同じ xf のものを 1 件にまとめる（両端を含む）
@@ -464,7 +468,9 @@ pub fn grid_chunk(
       } else {
         Json::null()
       }
-      let flags = font_flags(font.bold, font.italic) | layout
+      let flags = font_flags(font.bold, font.italic) |
+        (if font.underline is Some(_) { FLAG_UNDERLINE } else { 0 }) |
+        layout
       xfs[style] = [
         opt(base_fill),
         opt(
@@ -647,7 +653,7 @@ pub struct ChunkCell {
   text : String
   fill : String?
   color : String?
-  /// FLAG_BOLD、FLAG_ITALIC、横と縦の揃え、FLAG_NUMBER、FLAG_WRAP、FLAG_NOTE の和
+  /// FLAG_BOLD、FLAG_ITALIC、FLAG_UNDERLINE、横と縦の揃え、FLAG_NUMBER、FLAG_WRAP、FLAG_NOTE の和
   flags : Int32
   /// 塊の borders の位置。罫線が無ければ None
   border : Int32?
@@ -707,7 +713,8 @@ pub fn each_chunk_cell(j : Json, f : (ChunkCell) -> Unit) -> Unit {
           (
             str(u.get(0)),
             str(u.get(1)),
-            // 上書きが替えるのは太字と斜体だけ。折り返しと縦の揃えは xf のまま
+            // 上書きが替えるのは太字と斜体だけ。下線、折り返し、縦の揃えは xf のまま
+            // FIXME: 条件付き書式の dxf の下線（<u>）を読まないので、dxf で付ける下線は描かない
             (look & (FLAG_BOLD | FLAG_ITALIC).lnot()) |
             int(u.get(2)).unwrap_or(0),
           )

@@ -6,7 +6,7 @@
 fn demo_book(rows : Int32, cols : Int32) -> @core.Workbook {
   let wb = @core.Workbook::new()
   let st = wb.styles
-  st.fonts.push({ bold: true, italic: false, color: None, })
+  st.fonts.push({ ..@core.Font::default(), bold: true, })
   st.fills.push(Solid(Rgb(0xDDEBF7)))
   st.fills.push(Solid(Theme(4, 0.4)))
   st.cell_formats.push(

@@ -62,6 +62,7 @@ fn draw_filter_buttons(
       "\{(bh * 0.55).to_int()}px sans-serif",
       fg,
       false,
+      false,
       0.0,
       0.0,
       0.0,

@@ -205,8 +205,8 @@ let commands : Array[CommandSpec] = [
   },
   {
     name: "format",
-    usage: "xcel format <book> [--sheet S] <A1:B2> [--num-fmt 書式] [--bold|--no-bold] [--fill #RRGGBB|none] [--align general|left|center|right] [--valign top|center|bottom]",
-    summary: "動いている xcel-serve を通して、範囲のセルの書式（表示の形式、太字、塗り、横と縦の揃え）を変える。渡した項目だけ変える",
+    usage: "xcel format <book> [--sheet S] <A1:B2> [--num-fmt 書式] [--bold|--no-bold] [--fill #RRGGBB|none] [--color #RRGGBB|none] [--underline|--no-underline] [--align general|left|center|right] [--valign top|center|bottom]",
+    summary: "動いている xcel-serve を通して、範囲のセルの書式（表示の形式、太字、塗り、文字の色、下線、横と縦の揃え）を変える。渡した項目だけ変える",
     kind: ThroughServer,
   },
   {

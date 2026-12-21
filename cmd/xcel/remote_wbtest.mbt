@@ -198,6 +198,14 @@ test "parse_remote: set、changes、save の引数" {
       "b.xlsx POST /api/format {\"sheet\":\"First\",\"range\":\"A1\",\"wrap\":false}",
     ),
     (
+      ["format", "b.xlsx", "A1", "--color", "#0563c1", "--underline"],
+      "b.xlsx POST /api/format {\"sheet\":\"First\",\"range\":\"A1\",\"color\":\"#0563C1\",\"underline\":true}",
+    ),
+    (
+      ["format", "b.xlsx", "A1", "--color", "none", "--no-underline"],
+      "b.xlsx POST /api/format {\"sheet\":\"First\",\"range\":\"A1\",\"color\":\"none\",\"underline\":false}",
+    ),
+    (
       ["format", "b.xlsx", "B2:A1", "--fill", "none"],
       "b.xlsx POST /api/format {\"sheet\":\"First\",\"range\":\"A1:B2\",\"fill\":\"none\"}",
     ),
@@ -354,6 +362,10 @@ test "parse_remote: 引数の誤りを断る" {
     ["format", "b", "A1", "--wrap", "--no-wrap"],
     ["format", "b", "A1", "--fill"],
     ["format", "b", "A1", "--fill", "red"],
+    ["format", "b", "A1", "--color", "blue"],
+    ["format", "b", "A1", "--color", "#FFF"],
+    ["format", "b", "A1", "--color"],
+    ["format", "b", "A1", "--underline", "--no-underline"],
     ["format", "b", "A1", "--align", "middle"],
     ["format", "b", "A1", "--valign", "justify"],
     ["format", "b", "A1", "--valign"],

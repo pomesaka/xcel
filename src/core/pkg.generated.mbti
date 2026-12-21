@@ -581,8 +581,15 @@ pub(all) struct Font {
   bold : Bool
   italic : Bool
   color : Color?
+  underline : Underline?
 }
 pub fn Font::default() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FontColorPatch {
+  AutoColor
+  SetColor(Color)
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct FormatPatch {
@@ -593,6 +600,8 @@ pub(all) struct FormatPatch {
   horizontal : HAlign?
   vertical : VAlign?
   wrap : Bool?
+  font_color : FontColorPatch?
+  underline : Bool?
 }
 pub fn FormatPatch::none() -> Self
 
@@ -1198,6 +1207,14 @@ pub(all) enum TemporalKind {
   DateValue
   TimeOfDay
   Duration
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Underline {
+  Single
+  Double
+  SingleAccounting
+  DoubleAccounting
 }
 
 #derive(Eq, @debug.Debug)

@@ -23,6 +23,8 @@ pub const FLAG_NOTE : Int32 = 64
 
 pub const FLAG_NUMBER : Int32 = 16
 
+pub const FLAG_UNDERLINE : Int32 = 512
+
 pub const FLAG_VALIGN_SHIFT : Int32 = 7
 
 pub const FLAG_WRAP : Int32 = 32
@@ -220,6 +222,8 @@ pub fn parse_find_query((String) -> String?) -> Result[FindQuery, String]
 pub fn parse_fit_body(@json.Json, @core.Axis) -> Result[FitBody, String]
 
 pub fn parse_fix_body(@json.Json) -> Result[FixBody, String]
+
+pub fn parse_font_color(String) -> @core.FontColorPatch?
 
 pub fn parse_format_body(@json.Json) -> Result[FormatBody, String]
 

@@ -7,7 +7,8 @@ pub let cell_write_limit : Int32 = 65536
 /// POST /api/format の本文。書式を当てるか、元に戻すかのどちらか。base は /api/set と同じ。
 #derive(Eq, Debug)
 pub(all) enum FormatBody {
-  /// `{"sheet", "range", "num_fmt"?（書式の文字か番号）, "bold"?, "fill"?, "align"?, "valign"?, "wrap"?, "border"?, "line"?}`。
+  /// `{"sheet", "range", "num_fmt"?（書式の文字か番号）, "bold"?, "fill"?, "color"?, "underline"?, "align"?, "valign"?, "wrap"?,
+  /// "border"?, "line"?}`。
   /// 範囲の全部のセルに、書いた項目だけを当てる。罫線（border）は範囲に対する操作で、サーバーが @core.border_patches で
   /// セルごとの辺の替え方に開く（範囲の外隣のセルも替わる）。patch の border は使わない（読むときに入れない）
   Apply(
@@ -83,6 +84,16 @@ pub fn parse_fill(s : String) -> @core.FillPatch? {
 }
 
 ///|
+/// `"color"` の綴りから。`#RRGGBB`（大文字小文字を問わない）か、自動の色に戻す `none`。
+pub fn parse_font_color(s : String) -> @core.FontColorPatch? {
+  match parse_fill(s) {
+    Some(ClearFill) => Some(AutoColor)
+    Some(SolidFill(c)) => Some(SetColor(c))
+    None => None
+  }
+}
+
+///|
 /// 本文を読む。範囲の大きさ、項目の綴り、書式の文字が読めるかをここで確かめる。
 pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
   guard j is Object(o) else {
@@ -101,7 +112,8 @@ pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
       }
   }
   let patch_keys = [
-    "num_fmt", "bold", "fill", "align", "valign", "wrap", "border", "line",
+    "num_fmt", "bold", "fill", "color", "underline", "align", "valign", "wrap", "border",
+    "line",
   ]
   let has_patch = patch_keys.iter().any(k => o.contains(k))
   match (o.get("restore"), o.get("range")) {
@@ -109,7 +121,7 @@ pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
     (Some(Array(list)), None) => {
       if has_patch {
         return Err(
-          "restore には num_fmt、bold、fill、align、valign、wrap、border、line を書けない",
+          "restore には num_fmt、bold、fill、color、underline、align、valign、wrap、border、line を書けない",
         )
       }
       guard list.length() <= cell_write_limit else {
@@ -144,7 +156,7 @@ pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
 
       guard has_patch else {
         return Err(
-          "num_fmt、bold、fill、align、valign、wrap、border のどれかを書く",
+          "num_fmt、bold、fill、color、underline、align、valign、wrap、border のどれかを書く",
         )
       }
       // 番号が組み込みか numFmts にあるかは、ブックを見るサーバーが確かめる
@@ -176,6 +188,21 @@ pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
             None => return Err("fill は #RRGGBB か none: \{s}")
           }
         Some(_) => return Err("fill は #RRGGBB か none")
+      }
+      let font_color = match o.get("color") {
+        None => None
+        Some(String(s)) =>
+          match parse_font_color(s) {
+            Some(c) => Some(c)
+            None => return Err("color は #RRGGBB か none: \{s}")
+          }
+        Some(_) => return Err("color は #RRGGBB か none")
+      }
+      let underline = match o.get("underline") {
+        None => None
+        Some(True) => Some(true)
+        Some(False) => Some(false)
+        Some(_) => return Err("underline は true か false")
       }
       let horizontal = match o.get("align") {
         None => None
@@ -246,6 +273,8 @@ pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
             horizontal,
             vertical,
             wrap,
+            font_color,
+            underline,
           },
           border~,
           base~,
@@ -363,6 +392,15 @@ pub fn FormatBody::to_json(self : FormatBody) -> Json {
         Some(SolidFill(Rgb(v))) => o["fill"] = Json::string(@core.rgb_hex(v))
         // parse_fill が作らない色（テーマの色など）は送らない
         _ => ()
+      }
+      match patch.font_color {
+        Some(AutoColor) => o["color"] = Json::string("none")
+        Some(SetColor(Rgb(v))) => o["color"] = Json::string(@core.rgb_hex(v))
+        // parse_font_color が作らない色（テーマの色など）は送らない
+        _ => ()
+      }
+      if patch.underline is Some(u) {
+        o["underline"] = Json::boolean(u)
       }
       if patch.horizontal.bind(align_name) is Some(a) {
         o["align"] = Json::string(a)
