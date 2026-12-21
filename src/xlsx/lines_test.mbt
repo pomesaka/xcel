@@ -401,7 +401,6 @@ test "どの部品にも触れない行の編集は、元と同じバイト列�
 ///|
 test "乱数の行の編集を保存して読み直すと、今のモデルと同じ" {
   let rng = @random.Rand::chacha8(seed=b"xcel-xlsx-row-edits-roundtrip-32")
-  let mut saved = 0
   for _ in 0..<50 {
     let book = @xlsx.Book::open(@testbook.build(rows_parts()))
     let calc = @calc.Calc::new(book.workbook, today=0)
@@ -416,20 +415,12 @@ test "乱数の行の編集を保存して読み直すと、今のモデルと�
       }
       calc.edit_lines(sheet, edit).unwrap() |> ignore
     }
-    // 固定した行を全部消した編集だけは、保存を断る（rows.mbt の freeze_views）
-    let frozen = book.workbook.sheet("S").unwrap().freeze()
-    match (Ok(book.save()) catch { e => Err(e) }) {
-      Ok(out) => {
-        saved += 1
-        assert_eq(
-          model_view(@xlsx.Book::open(out).workbook),
-          model_view(book.workbook),
-        )
-      }
-      Err(e) => assert_true(frozen is None, msg="\{e}")
-    }
+    // 固定した行を全部消した編集も保存できる（lines.mbt の freeze_views が pane を作り直す）
+    assert_eq(
+      model_view(@xlsx.Book::open(book.save()).workbook),
+      model_view(book.workbook),
+    )
   }
-  assert_true(saved > 30)
 }
 
 ///|
@@ -621,19 +612,13 @@ test "グループにした行と列の下か右を消して元に戻すと、�
 }
 
 ///|
-/// 保存して読み直したモデルが今のモデルと同じか確かめる。固定した行を全部消した間だけは保存を断る
-/// （rows.mbt の freeze_views）ので、そのときは確かめない。
+/// 保存して読み直したモデルが今のモデルと同じか確かめる。
 fn check_saved(book : @xlsx.Book, what : String) -> Unit raise {
-  let frozen = book.workbook.sheet("S").unwrap().freeze()
-  match (Ok(book.save()) catch { e => Err(e) }) {
-    Ok(out) =>
-      assert_eq(
-        model_view(@xlsx.Book::open(out).workbook),
-        model_view(book.workbook),
-        msg=what,
-      )
-    Err(e) => assert_true(frozen is None, msg="\{what} \{e}")
-  }
+  assert_eq(
+    model_view(@xlsx.Book::open(book.save()).workbook),
+    model_view(book.workbook),
+    msg=what,
+  )
 }
 
 ///|

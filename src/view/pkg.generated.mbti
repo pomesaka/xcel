@@ -143,6 +143,10 @@ pub fn formula_refs(String) -> Array[FormulaRef]
 
 pub fn formula_text(@core.Formula) -> String
 
+pub fn freeze_json(@core.Freeze?) -> @json.Json
+
+pub fn freeze_of_json(@json.Json) -> Result[@core.Freeze?, String]
+
 pub fn function_candidates(String, Int32) -> (Int32, Array[String])?
 
 pub fn general_align(@core.Value) -> Align
@@ -226,6 +230,8 @@ pub fn parse_fix_body(@json.Json) -> Result[FixBody, String]
 pub fn parse_font_color(String) -> @core.FontColorPatch?
 
 pub fn parse_format_body(@json.Json) -> Result[FormatBody, String]
+
+pub fn parse_freeze_body(@json.Json) -> Result[FreezeBody, String]
 
 pub fn parse_hidden_body(@json.Json, @core.Axis) -> Result[HiddenBody, String]
 
@@ -550,6 +556,7 @@ pub(all) enum Change {
   Move(MoveReply)
   Hidden(HiddenReply)
   AutoFilter(FilterReply)
+  Freeze(FreezeReply)
   Sort(SortReply)
   Fix(FixReply)
 }
@@ -582,6 +589,7 @@ pub(all) enum ChangeKind {
   Move
   Hidden
   AutoFilter
+  Freeze
   Sort
   Fix
 }
@@ -950,6 +958,26 @@ pub(all) struct FormulaRef {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct FreezeBody {
+  sheet : String
+  freeze : @core.Freeze?
+  expect : @core.Freeze??
+  base : Int32?
+}
+pub fn FreezeBody::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FreezeReply {
+  version : Int32
+  sheet : String
+  freeze : @core.Freeze?
+  before : @core.Freeze?
+}
+pub fn FreezeReply::of_json(@json.Json) -> Result[Self, String]
+pub fn FreezeReply::to_json(Self) -> @json.Json
+pub fn FreezeReply::undo_body(Self) -> FreezeBody
+
+#derive(Eq, @debug.Debug)
 pub(all) enum GoogleOriginal {
   Formula(String)
   ArrayPart
@@ -1312,6 +1340,7 @@ pub(all) enum Route {
   Move
   Sort
   AutoFilter
+  Freeze
   Sheets(SheetOp)
   Merge(MergeOp)
   Rules(RuleOp)

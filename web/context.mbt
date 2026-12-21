@@ -85,7 +85,12 @@ fn lines_target(
 
 ///|
 /// メニューの項目。can_format が偽（styles.xml の無いブック）なら「セルの書式…」を出さない。
-fn menu_items(t : MenuTarget, can_format~ : Bool = true) -> Array[MenuItem] {
+/// freeze は今の固定で、行と列のメニューに「固定を外す」を出すかを決める。
+fn menu_items(
+  t : MenuTarget,
+  can_format~ : Bool = true,
+  freeze~ : @core.Freeze? = None,
+) -> Array[MenuItem] {
   match t {
     Lines(axis~, count~, ..) => {
       let (line, _, size) = line_words(axis)
@@ -107,6 +112,10 @@ fn menu_items(t : MenuTarget, can_format~ : Bool = true) -> Array[MenuItem] {
           },
         ),
       )
+      items.push(menu_item("freeze", "ここまで\{line}を固定", sep=true))
+      if freeze is Some(_) {
+        items.push(menu_item("unfreeze", "固定を外す"))
+      }
       items
     }
     // FIXME: 並びを Microsoft の文書で確かめる。セルのメニューの並びを書いた support と learn の頁が見つからず、
@@ -159,6 +168,24 @@ fn insert_item(act : String, axis : @core.Axis, count : Int32) -> MenuItem {
 fn delete_item(act : String, axis : @core.Axis, count : Int32) -> MenuItem {
   let (line, _, _) = line_words(axis)
   menu_item(act, "\{line}を削除\{line_count(count, line)}", danger=true)
+}
+
+///|
+/// 見出しのメニューの「ここまで行を固定」「ここまで列を固定」で送る固定。last は押した（選んだ）行か列の最後で、
+/// その行か列までを固定する。もう片方の向きは今の固定（current）のまま。
+fn freeze_upto(
+  axis : @core.Axis,
+  last : Int32,
+  current : @core.Freeze?,
+) -> @core.Freeze {
+  let (rows, cols) = match current {
+    Some(f) => (f.rows, f.cols)
+    None => (0, 0)
+  }
+  match axis {
+    Rows => { rows: last + 1, cols, }
+    Cols => { rows, cols: last + 1, }
+  }
 }
 
 ///|

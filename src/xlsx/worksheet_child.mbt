@@ -451,9 +451,12 @@ fn model_rewrites(
             cur.validations(),
           )
         }
+      SheetViews =>
+        if orig.freeze() != cur.freeze() {
+          freeze_rewrite(part, layout, all, cur.freeze())
+        }
       SheetPr
       | Dimension
-      | SheetViews
       | SheetFormatPr
       | SheetData
       | SheetCalcPr

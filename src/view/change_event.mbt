@@ -13,6 +13,7 @@ pub(all) enum Change {
   Move(MoveReply)
   Hidden(HiddenReply)
   AutoFilter(FilterReply)
+  Freeze(FreezeReply)
   Sort(SortReply)
   Fix(FixReply)
 }
@@ -30,6 +31,7 @@ pub fn Change::kind(self : Change) -> ChangeKind {
     Move(_) => Move
     Hidden(_) => Hidden
     AutoFilter(_) => AutoFilter
+    Freeze(_) => Freeze
     Sort(_) => Sort
     Fix(_) => Fix
   }
@@ -49,6 +51,7 @@ pub fn Change::to_json(self : Change) -> Json {
     Move(r) => r.to_json()
     Hidden(r) => r.to_json()
     AutoFilter(r) => r.to_json()
+    Freeze(r) => r.to_json()
     Sort(r) => r.to_json()
     Fix(r) => r.to_json()
   }
@@ -69,6 +72,7 @@ pub fn Change::of_json(kind : ChangeKind, j : Json) -> Result[Change, String] {
     Move => MoveReply::of_json(j).map(r => Change::Move(r))
     Hidden => HiddenReply::of_json(j).map(r => Change::Hidden(r))
     AutoFilter => FilterReply::of_json(j).map(r => Change::AutoFilter(r))
+    Freeze => FreezeReply::of_json(j).map(r => Change::Freeze(r))
     Sort => SortReply::of_json(j).map(r => Change::Sort(r))
     Fix => FixReply::of_json(j).map(r => Change::Fix(r))
   }
@@ -93,6 +97,7 @@ pub fn Change::version(self : Change) -> Int32 {
     Move(r) => r.version
     Hidden(r) => r.version
     AutoFilter(r) => r.version
+    Freeze(r) => r.version
     Sort(r) => r.version
     Fix(r) => r.version
   }

@@ -134,13 +134,13 @@ fn check_sheet_unchanged(
   orig : @core.Sheet,
   cur : @core.Sheet,
 ) -> Unit raise XlsxError {
-  // 行と列の情報、結合、オートフィルター、規則は書ける（sheet_data_edits、cols_rewrite、merges_rewrite、filter.mbt、rules_write.mbt）ので、ここでは比べない
-  let same = orig.freeze() == cur.freeze() &&
-    orig.default_row_height() == cur.default_row_height() &&
+  // 行と列の情報、結合、オートフィルター、規則、固定は書ける（sheet_data_edits、cols_rewrite、merges_rewrite、filter.mbt、
+  // rules_write.mbt、views.mbt）ので、ここでは比べない
+  let same = orig.default_row_height() == cur.default_row_height() &&
     orig.default_col_width() == cur.default_col_width()
   guard same else {
     raise fail(
-      part, "only cells, row and column information, merges and rules can be saved; views and default sizes are not written",
+      part, "only cells, row and column information, merges, rules and frozen panes can be saved; default sizes are not written",
     )
   }
 }

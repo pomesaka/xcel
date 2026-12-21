@@ -129,7 +129,11 @@ fn show_menu(app : App, m : OpenMenu) -> Unit {
     at.1,
     label,
     Json::array(
-      menu_items(target, can_format=app.book.can_format).map(i => {
+      menu_items(
+        target,
+        can_format=app.book.can_format,
+        freeze=app.sheet.bind(sv => sv.freeze),
+      ).map(i => {
         Json::array([
           Json::string(i.act),
           Json::string(i.label),
@@ -184,6 +188,9 @@ fn on_menu_item(app : App, act : String) -> Unit {
     (Cells(_), "clear") => clear_range(app, sv)
     (Cells(_), "comment") => comment_action(app, "new", "")
     (Cells(_), "format") => open_format_bar()
+    (Lines(axis~, at~, count~), "freeze") =>
+      send_freeze(app, sv, Some(freeze_upto(axis, at + count - 1, sv.freeze)))
+    (Lines(_), "unfreeze") => send_freeze(app, sv, None)
     (Lines(axis~, at~, count~), "hide" | "show") => {
       let body : @view.HiddenBody = {
         sheet: sv.name,
@@ -393,4 +400,24 @@ priv struct OpenMenu {
   target : MenuTarget
   /// メニューを開いた画面の座標。2 段目（挿入と削除の向き）を同じ所に開く
   at : (Double, Double)
+}
+
+///|
+/// 固定を freeze にする（None で外す）。元に戻すの 1 歩になる。開いたときの固定を expect に送り、
+/// ほかで変わっていればサーバーが 409 で断る。断られたら、シートの形を読み直して今の固定にする。
+fn send_freeze(app : App, sv : SheetView, freeze : @core.Freeze?) -> Unit {
+  let body : @view.FreezeBody = {
+    sheet: sv.name,
+    freeze,
+    expect: Some(sv.freeze),
+    base: Some(app.version),
+  }
+  let sheet = sv.name
+  send_step(
+    app,
+    FreezeApi,
+    body.to_json(),
+    fn(step) { app.history.wrote(step) },
+    fn() { reload_layout(app, sheet) },
+  )
 }

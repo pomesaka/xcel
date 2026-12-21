@@ -34,6 +34,9 @@ priv struct SheetView {
   cols : Axis
   freeze_rows : Int32
   freeze_cols : Int32
+  /// 固定（/api/sheet の freeze）。freeze_rows と freeze_cols は描くために行と列の数で切り詰めた値で、こちらは
+  /// サーバーの値のまま。固定を変える本文の expect にする
+  freeze : @core.Freeze?
   merges : Array[Merge]
   chunk_rows : Int32
   chunk_cols : Int32
@@ -510,6 +513,11 @@ fn SheetView::of_shape(
     cols: Axis::new(widths),
     freeze_rows: @cmp.minimum(shape.freeze.0, n_rows),
     freeze_cols: @cmp.minimum(shape.freeze.1, n_cols),
+    freeze: if shape.freeze == (0, 0) {
+      None
+    } else {
+      Some({ rows: shape.freeze.0, cols: shape.freeze.1, })
+    },
     merges,
     chunk_rows: @cmp.maximum(1, shape.chunk.0),
     chunk_cols: @cmp.maximum(1, shape.chunk.1),
@@ -1898,6 +1906,8 @@ fn on_change_event(app : App, e : @view.ChangeEvent) -> Unit {
     Size(r) => on_layout_event(app, r.sheet)
     Hidden(r) => on_layout_and_values(app, r.sheet)
     AutoFilter(r) => on_layout_and_values(app, r.sheet)
+    // 固定はシートの形（/api/sheet の freeze）に入るので、形を読み直して描き直す
+    Freeze(r) => on_layout_event(app, r.sheet)
     Merge(r) => on_layout_and_values(app, r.sheet)
     // xcel fix は値と書式と列の幅と行の高さを 1 つの版で、いくつかのシートにまたがって変える。塊を取り直し、
     // 打つ先のセルの中身と書式も読み直す。開いているシートの大きさを変えたら、並びも読み直す

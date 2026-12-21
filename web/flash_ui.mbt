@@ -217,6 +217,7 @@ fn changed_of_event(change : @view.Change, now : String?) -> Changed? {
     Sort(r) => (r.sheet, [r.range], After("を並べ替えた"))
     Rules(r) =>
       (r.sheet, [], After("の条件付き書式か入力規則を変えた"))
+    Freeze(r) => (r.sheet, [], After("の行と列の固定を変えた"))
     // シートの足す、名前の変更、消す、移すを分けて書く。シートの名前は文の中に書く
     Sheets(r) => {
       let (sheet, verb, reachable) = match r.edit {

@@ -66,6 +66,8 @@ pub(all) enum Route {
   Move
   Sort
   AutoFilter
+  /// 行と列の固定（POST /api/freeze）
+  Freeze
   Sheets(SheetOp)
   Merge(MergeOp)
   Rules(RuleOp)
@@ -110,6 +112,7 @@ pub let routes : ReadOnlyArray[Route] = [
   Move,
   Sort,
   AutoFilter,
+  Freeze,
   Sheets(AddSheet),
   Sheets(RenameSheet),
   Sheets(DeleteSheet),
@@ -170,6 +173,7 @@ pub fn Route::path(self : Route) -> String {
     Move => "/api/move"
     Sort => "/api/sort"
     AutoFilter => "/api/autofilter"
+    Freeze => "/api/freeze"
     Sheets(AddSheet) => "/api/sheets/add"
     Sheets(RenameSheet) => "/api/sheets/rename"
     Sheets(DeleteSheet) => "/api/sheets/delete"
@@ -231,6 +235,7 @@ pub fn Route::verb(self : Route) -> Method {
     | Move
     | Sort
     | AutoFilter
+    | Freeze
     | Sheets(_)
     | Merge(_)
     | Rules(_)
@@ -303,6 +308,8 @@ pub(all) enum ChangeKind {
   Move
   Hidden
   AutoFilter
+  /// 行と列の固定（POST /api/freeze）
+  Freeze
   Sort
   /// xcel fix の直し（POST /api/fix）。値と書式が 1 つの版で変わる
   Fix
@@ -314,8 +321,15 @@ pub(all) enum ChangeKind {
 pub fn ChangeKind::shifts_addresses(self : ChangeKind) -> Bool {
   match self {
     Lines | Move | Sort | Sheets => true
-    CellValues | Format | Size | Merge | Rules | Hidden | AutoFilter | Fix =>
-      false
+    CellValues
+    | Format
+    | Size
+    | Merge
+    | Rules
+    | Hidden
+    | AutoFilter
+    | Freeze
+    | Fix => false
   }
 }
 
@@ -333,6 +347,7 @@ pub fn ChangeKind::event_name(self : ChangeKind) -> String {
     Move => "move"
     Hidden => "hidden"
     AutoFilter => "autofilter"
+    Freeze => "freeze"
     Sort => "sort"
     Fix => "fix"
   }
@@ -366,6 +381,7 @@ pub let sse_events : ReadOnlyArray[SseEvent] = [
   Changed(Move),
   Changed(Hidden),
   Changed(AutoFilter),
+  Changed(Freeze),
   Changed(Sort),
   Changed(Fix),
   CommentChanged,

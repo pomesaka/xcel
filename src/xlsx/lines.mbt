@@ -518,21 +518,20 @@ fn empty_drawing(
 }
 
 ///|
-/// 固定した行と列の数を書き直した sheetViews。固定した行か列が無くなる変更は、
-/// 枠の種類（activePane、selection の pane）も変わるので断る。
+/// 固定した行と列の数を書き直した sheetViews。pane の属性だけを書き換え、選んだセルは残す。
+/// 固定した行か列が全部無くなる編集は、枠の種類（activePane、selection の pane）も変わるので、pane を作り直す
+/// （freeze_views_text）。開いたときの固定を set_freeze で替えた後なら、今の固定は model_rewrites が書く。
 fn freeze_views(
   part : String,
   text : String,
   before : @core.Freeze?,
   after : @core.Freeze?,
 ) -> String raise XlsxError {
-  guard before is Some(b) &&
-    after is Some(a) &&
+  guard before is Some(b) else { raise fail(part, "no frozen pane") }
+  guard after is Some(a) &&
     !(b.rows > 0 && a.rows == 0) &&
     !(b.cols > 0 && a.cols == 0) else {
-    raise fail(
-      part, "an edit that removes all frozen rows or columns is not supported",
-    )
+    return freeze_views_text(part, Some(text), after, "")
   }
   let e = element_of(part, text)
   guard child(e, "sheetView").bind(v => child(v, "pane")) is Some(pane) else {

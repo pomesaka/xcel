@@ -258,6 +258,12 @@ let commands : Array[CommandSpec] = [
     kind: ThroughServer,
   },
   {
+    name: "freeze",
+    usage: "xcel freeze <book> [--sheet S] <行の数> [<列の数>] | --clear",
+    summary: "動いている xcel-serve を通して、上から行の数と左から列の数を固定する（列を省けば 0）。--clear で外す",
+    kind: ThroughServer,
+  },
+  {
     name: "add-sheet",
     usage: "xcel add-sheet <book> <名前>",
     summary: "動いている xcel-serve を通して、空のシートを末尾に足す",

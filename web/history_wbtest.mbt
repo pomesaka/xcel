@@ -286,6 +286,7 @@ fn step_rows(list : Array[Step]) -> Array[(String, Array[Int32])] {
       Sort(b) => (b.sheet, [b.range.start.row])
       Lines(l) => (l.sheet, [])
       SheetMove(sheet~, ..) => (sheet, [])
+      Freeze(b) => (b.sheet, [])
     }
   })
 }
@@ -412,7 +413,13 @@ test "History::shift_lines: 列の編集は列をずらし、消えた列を書�
 fn written_of(s : Step) -> Array[@view.Written] {
   match s {
     Write(w) => w.written
-    Format(..) | Move(_) | Filter(..) | Sort(_) | Lines(_) | SheetMove(..) => []
+    Format(..)
+    | Move(_)
+    | Filter(..)
+    | Sort(_)
+    | Lines(_)
+    | SheetMove(..)
+    | Freeze(_) => []
   }
 }
 
@@ -482,6 +489,7 @@ fn sheet_of(s : Step) -> String {
     Move(b) => b.mv.from_sheet
     Sort(b) => b.sheet
     Lines(l) => l.sheet
+    Freeze(b) => b.sheet
   }
 }
 
@@ -647,6 +655,60 @@ test "フィルターの 1 歩: 返事の before に sheet を足して戻し、
     "circular": null,
   }
   assert_true(step_of_reply(FilterApi, same) is None)
+}
+
+///|
+test "固定の 1 歩: 返事の undo をそのまま送り、同じ固定の送り直しは積まない" {
+  let reply : Json = {
+    "version": 4,
+    "sheet": "S",
+    "freeze": { "rows": 2, "cols": 0 },
+    "before": null,
+    "undo": { "sheet": "S", "freeze": null, "expect": { "rows": 2, "cols": 0 } },
+  }
+  let step = step_of_reply(FreezeApi, reply).unwrap()
+  assert_eq(step.api().route(), Freeze)
+  assert_eq(revert_request(step), {
+    "sheet": "S",
+    "freeze": null,
+    "expect": { "rows": 2, "cols": 0 },
+  })
+  // 戻した返事から作る歩は、やり直しの本文になる
+  let back : Json = {
+    "version": 5,
+    "sheet": "S",
+    "freeze": null,
+    "before": { "rows": 2, "cols": 0 },
+    "undo": { "sheet": "S", "freeze": { "rows": 2, "cols": 0 }, "expect": null },
+  }
+  assert_eq(revert_request(step_of_reply(FreezeApi, back).unwrap()), {
+    "sheet": "S",
+    "freeze": { "rows": 2, "cols": 0 },
+    "expect": null,
+  })
+  let same : Json = {
+    "version": 4,
+    "sheet": "S",
+    "freeze": { "rows": 2, "cols": 0 },
+    "before": { "rows": 2, "cols": 0 },
+    "undo": {
+      "sheet": "S",
+      "freeze": { "rows": 2, "cols": 0 },
+      "expect": { "rows": 2, "cols": 0 },
+    },
+  }
+  assert_true(step_of_reply(FreezeApi, same) is None)
+  // 409（ほかで固定が変わった）は、画面の人が取れる操作が無いので、サーバーの文でなく今の状態を言う
+  assert_eq(
+    FreezeApi.fail_text(
+      409, "固定が読んだ後に変わった。今の固定を読み直して送る",
+    ),
+    "ほかで固定が変わったので、固定を変えなかった。今の固定を表示している",
+  )
+  assert_eq(
+    FreezeApi.fail_text(400, "x"),
+    "固定を変えられなかった（400）: x",
+  )
 }
 
 ///|

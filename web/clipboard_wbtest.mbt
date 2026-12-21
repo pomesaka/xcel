@@ -367,6 +367,8 @@ test "clip_after_event: 番地のずれる編集で範囲を捨て、ほかの e
     (Hidden, true),
     (AutoFilter, true),
     (Fix, true),
+    // 固定は番地を変えない
+    (Freeze, true),
   ]
   // 画面が聞く版を上げる event は、どれも上の表にある
   for event in @view.sse_events {

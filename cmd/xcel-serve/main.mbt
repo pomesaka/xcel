@@ -446,6 +446,15 @@ async fn main {
           writer,
         )
         |> ignore
+      Freeze =>
+        route_write(
+          state,
+          edits,
+          conn,
+          body => handle_freeze(state, edits, body),
+          writer,
+        )
+        |> ignore
       Format =>
         route_write(
           state,

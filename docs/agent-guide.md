@@ -286,6 +286,7 @@ xcel shot <book> [--sheet S] [--range A1:I30] [--scale 1-4] --out out.png
 | `xcel hide-rows <book> [--sheet S] <行>[:<行>]` と `show-rows` | 行を隠すか見せる。下の「行と列を隠す」を見る |
 | `xcel hide-cols <book> [--sheet S] <列>[:<列>]` と `show-cols` | 列を隠すか見せる。下の「行と列を隠す」を見る |
 | `xcel filter <book> [--sheet S] '<JSON>'` と `--clear` | オートフィルターを置いて条件を当てるか、外す。下の「オートフィルター」を見る |
+| `xcel freeze <book> [--sheet S] <行の数> [<列の数>]` と `--clear` | 上から行の数、左から列の数を固定する（Excel のウィンドウ枠の固定）か、外す。下の「行と列の固定」を見る |
 | `xcel insert-rows <book> [--sheet S] <行> [<行の数>]` | `<行>`（1 から数える）の前に行を足す（行の数の既定は 1）。下の「行と列の挿入と削除」を見る |
 | `xcel delete-rows <book> [--sheet S] <行> [<行の数>]` | `<行>` から行を消す。下の「行と列の挿入と削除」を見る |
 | `xcel insert-cols <book> [--sheet S] <列> [<列の数>]` | `<列>`（`C` のような列の文字）の前に列を足す（列の数の既定は 1）。下の「行と列の挿入と削除」を見る |
@@ -499,6 +500,17 @@ xcel shot <book> [--sheet S] [--range A1:I30] [--scale 1-4] --out out.png
 - フィルターの変更は`xcel changes`に入らない
 - 保存は`<autoFilter>`を書き直す。条件の変わらない`<filterColumn>`と解釈しない条件の列は元の文字のまま残す。`<sortState>`（並べ替えの状態）も残すが、新しい範囲の外を指す並べ替えの条件は除く（条件が残らなければ`<sortState>`ごと）。行と列の挿入と削除では、`<sortState>`をフィルターと一緒にずらし、消えた列の条件を除く（開いたときからフィルターの外を指していた条件も、ずらして残す）。定義された名前`_xlnm._FilterDatabase`は書き換えない
 - HTTP は`POST /api/autofilter`。本文は`{"sheet", "filter": フィルター | null, "rows"?: [{"at", "count", "hidden"}], "expect"?: フィルター | null, "base"?}`。`rows`を書くと条件を当てずに、その隠れを置く。`expect`には、送る側が読んだ今のフィルターを書く（`kept`の列は`xml`を省いてよい）。今のフィルターと違えば 409 で断る。1つの列だけを直して送るとき、読んだ後にほかで変わった列の条件を上書きしないためだ。省けば比べない（CLI の`xcel filter`は条件を全部書いて置くので送らない）。元に戻すは、返事の`before`に`sheet`を足して送る（`kept`の列は、このときだけ書ける。`xml`の無い`kept`の列は、今のフィルターの同じ列の条件を使う）。変わったときは、返事と同じ data を`event: autofilter`で流す。値の変わったセルは流さないので、画面はシートの形と見えている塊を取り直す
+
+## 行と列の固定
+
+`xcel freeze`は、シートの上から`<行の数>`行と左から`<列の数>`列を固定する（Excel のウィンドウ枠の固定）。列の数を省けば 0 で、列だけなら`xcel freeze book 0 2`と書く。`--clear`で外す。前の固定は替わる。
+
+- 固定するのは見出しの行と列だけにする。人がブラウザでスクロールしても見出しが残るようにするためで、データの行まで固定すると、画面の残りが狭くなって表を読めなくなる
+- 行も列も 0 は、サーバーにつながずに断る（外すなら`--clear`）。シートの行と列の数を超える数も断る
+- 返事は`{"version", "sheet", "freeze": {"rows", "cols"} | null, "before": {"rows", "cols"} | null, "undo": 本文}`。`before`は前の固定。同じ固定を送り直しても版は上がらない。今の固定は`xcel sheets`の`freeze`で読める
+- 固定の変更は`xcel changes`に入らない
+- 保存は、1 つめの`<sheetView>`の`<pane>`を`state="frozen"`で書き、`<pane>`の`activePane`の`<selection>`を 1 つ書く（選んだセルは固定の右下の左上）。`pane`の無い`<selection>`は残し、スクロールの位置（`sheetView`の`topLeftCell`）は消す。分割（`state`の無い`<pane>`）は固定で置き換わる。`--clear`は`<pane>`と`pane`のある`<selection>`を消す。分割のシートで`--clear`を打っても、固定が無いので何も変えず、分割は残る
+- HTTP は`POST /api/freeze`。本文は`{"sheet", "freeze": {"rows", "cols"} | null, "expect"?: {"rows", "cols"} | null, "base"?}`。`expect`には送る側が読んだ固定を書き、今と違えば 409 で断る。省けば比べない（CLI は送らない）。元に戻すは、返事の`undo`（前の固定と、今の固定の`expect`）をそのまま送る。変わったときは、返事と同じ data を`event: freeze`で流す
 
 ## 行と列の挿入と削除
 

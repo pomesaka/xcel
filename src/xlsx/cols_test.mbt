@@ -181,7 +181,6 @@ test "列の改ページ、絞り込みを持つユーザー設定のビュー�
 ///|
 test "乱数の行と列の編集を混ぜて保存して読み直すと、今のモデルと同じ" {
   let rng = @random.Rand::chacha8(seed=b"xcel-xlsx-col-edits-roundtrip-32")
-  let mut saved = 0
   for round in 0..<60 {
     let parts = if round % 2 == 0 { cols_parts() } else { rows_parts() }
     let book = @xlsx.Book::open(@testbook.build(parts))
@@ -199,19 +198,11 @@ test "乱数の行と列の編集を混ぜて保存して読み直すと、今�
       // 配列数式は無いので、断るのは無い
       calc.edit_lines(sheet, edit).unwrap() |> ignore
     }
-    // 固定した行か列を全部消した編集だけは、保存を断る（lines.mbt の freeze_views）
-    let frozen = book.workbook.sheet("S").unwrap().freeze()
-    match (Ok(book.save()) catch { e => Err(e) }) {
-      Ok(out) => {
-        saved += 1
-        let reopened = @xlsx.Book::open(out).workbook
-        assert_eq(model_view(reopened), model_view(book.workbook))
-        assert_eq(column_view(reopened), column_view(book.workbook))
-      }
-      Err(e) => assert_true(frozen is None, msg="\{e}")
-    }
+    // 固定した行か列を全部消した編集も保存できる（lines.mbt の freeze_views が pane を作り直す）
+    let reopened = @xlsx.Book::open(book.save()).workbook
+    assert_eq(model_view(reopened), model_view(book.workbook))
+    assert_eq(column_view(reopened), column_view(book.workbook))
   }
-  assert_true(saved > 35, msg="saved \{saved}")
 }
 
 ///|

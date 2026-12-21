@@ -174,6 +174,23 @@ test "parse_remote: set、changes、save の引数" {
       ["filter", "b.xlsx", "--clear"],
       "b.xlsx POST /api/autofilter {\"sheet\":\"First\",\"filter\":null}",
     ),
+    // 列を省けば 0。列だけなら行を 0 にする
+    (
+      ["freeze", "b.xlsx", "3"],
+      "b.xlsx POST /api/freeze {\"sheet\":\"First\",\"freeze\":{\"rows\":3,\"cols\":0}}",
+    ),
+    (
+      ["freeze", "b.xlsx", "--sheet", "S", "2", "1"],
+      "b.xlsx POST /api/freeze {\"sheet\":\"S\",\"freeze\":{\"rows\":2,\"cols\":1}}",
+    ),
+    (
+      ["freeze", "b.xlsx", "0", "2"],
+      "b.xlsx POST /api/freeze {\"sheet\":\"First\",\"freeze\":{\"rows\":0,\"cols\":2}}",
+    ),
+    (
+      ["freeze", "b.xlsx", "--clear"],
+      "b.xlsx POST /api/freeze {\"sheet\":\"First\",\"freeze\":null}",
+    ),
     (
       ["format", "b.xlsx", "a1:b2", "--bold"],
       "b.xlsx POST /api/format {\"sheet\":\"First\",\"range\":\"A1:B2\",\"bold\":true}",
@@ -356,6 +373,13 @@ test "parse_remote: 引数の誤りを断る" {
     [
       "filter", "b", "{\"range\":\"A1:C9\",\"columns\":[{\"col\":\"B\",\"kept\":true}]}",
     ],
+    ["freeze", "b"],
+    ["freeze", "b", "0"],
+    ["freeze", "b", "0", "0"],
+    ["freeze", "b", "-1"],
+    ["freeze", "b", "x"],
+    ["freeze", "b", "--clear", "2"],
+    ["freeze", "b", "1", "2", "3"],
     ["format", "b", "--bold"],
     ["format", "b", "ZZZ", "--bold"],
     ["format", "b", "A1", "--bold", "--no-bold"],
