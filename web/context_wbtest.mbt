@@ -48,15 +48,73 @@ test "lines_target: 丸ごと選んだ行か列に入っていればその全部
 test "menu_items: 複数の行の数と、列の向きの言葉" {
   assert_eq(menu_items(Lines(axis=Rows, at=0, count=3)).map(i => i.label), [
     "上に行を挿入 3 行", "行を削除 3 行", "行を隠す", "行を表示する",
-    "行の高さ…", "高さを中身に合わせる",
+    "行の高さ…", "高さを中身に合わせる", "ここまで行を固定",
   ])
   assert_eq(menu_items(Lines(axis=Cols, at=0, count=1)).map(i => i.label), [
     "左に列を挿入", "列を削除", "列を隠す", "列を表示する", "列の幅…",
-    "幅を中身に合わせる",
+    "幅を中身に合わせる", "ここまで列を固定",
   ])
   assert_eq(menu_items(Lines(axis=Rows, at=0, count=1)).map(i => i.danger), [
-    false, true, false, false, false, false,
+    false, true, false, false, false, false, false,
   ])
+}
+
+///|
+test "menu_items: 固定は見出しのメニューにだけ出し、固定があれば「固定を外す」も出す" {
+  let freeze : @core.Freeze = { rows: 1, cols: 0, }
+  // (名前, 対象, 今の固定, 固定の項目の act)
+  let cases : Array[(String, MenuTarget, @core.Freeze?, Array[String])] = [
+    ("行、固定なし", Lines(axis=Rows, at=3, count=1), None, ["freeze"]),
+    (
+      "行、固定あり",
+      Lines(axis=Rows, at=3, count=1),
+      Some(freeze),
+      ["freeze", "unfreeze"],
+    ),
+    (
+      "列、固定あり",
+      Lines(axis=Cols, at=0, count=2),
+      Some(freeze),
+      ["freeze", "unfreeze"],
+    ),
+    (
+      "セル、固定あり",
+      Cells({ r0: 0, c0: 0, r1: 0, c1: 0, }),
+      Some(freeze),
+      [],
+    ),
+  ]
+  for c in cases {
+    let acts = menu_items(c.1, freeze=c.2)
+      .filter(i => i.act.has_suffix("freeze"))
+      .map(i => i.act)
+    assert_eq(acts, c.3, msg=c.0)
+  }
+}
+
+///|
+test "freeze_upto: 押した行か列の最後までを固定し、もう片方の向きは今の固定のまま" {
+  // (名前, 向き, 最後の行か列（0 から）, 今の固定, 送る固定)
+  let cases : Array[(String, @core.Axis, Int32, @core.Freeze?, @core.Freeze)] = [
+    ("固定なしで 4 行目", Rows, 3, None, { rows: 4, cols: 0, }),
+    (
+      "列の固定を残す",
+      Rows,
+      0,
+      Some({ rows: 5, cols: 2, }),
+      { rows: 1, cols: 2, },
+    ),
+    (
+      "行の固定を残して B 列まで",
+      Cols,
+      1,
+      Some({ rows: 3, cols: 0, }),
+      { rows: 3, cols: 2, },
+    ),
+  ]
+  for c in cases {
+    assert_eq(freeze_upto(c.1, c.2, c.3), c.4, msg=c.0)
+  }
 }
 
 ///|

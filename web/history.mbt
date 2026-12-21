@@ -28,6 +28,9 @@ priv enum Step {
   /// 同じ口（POST /api/sheets/move）で from へ送る。シートは名前で指すので、ほかの編集で名前が変われば付け替え、
   /// 消されれば捨てる
   SheetMove(sheet~ : String, from~ : Int32, to~ : Int32)
+  /// 行と列の固定（見出しのメニュー）。持つのは POST /api/freeze の返事の undo（前の固定と、今の固定の expect）で、戻すときは
+  /// そのまま送る。固定の数は行と列の番号に結び付くので、そのシートの行と列の編集で捨てる
+  Freeze(@view.FreezeBody)
 }
 
 ///|
@@ -312,6 +315,8 @@ priv enum Api {
   SortApi
   /// POST /api/sheets/move（シートの並べ替えと、その元に戻す）
   SheetMoveApi
+  /// POST /api/freeze（見出しのメニューの固定と、その元に戻す）
+  FreezeApi
 }
 
 ///|
@@ -323,6 +328,7 @@ fn Api::route(self : Api) -> @view.Route {
     FilterApi => AutoFilter
     SortApi => Sort
     SheetMoveApi => Sheets(MoveSheet)
+    FreezeApi => Freeze
   }
 }
 
@@ -347,6 +353,13 @@ fn Api::fail_text(self : Api, status : Int32, why : String) -> String {
       (if status == 409 { "。▼ から開き直す" } else { "" })
     SortApi => "並べ替えられなかった（\{status}）: " + why
     SheetMoveApi => "シートを移せなかった（\{status}）: " + why
+    // 409 は送るまでにほかで固定が変わったとき。断った後に send_freeze がシートの形を読み直すので、今の固定が見えている
+    FreezeApi =>
+      if status == 409 {
+        "ほかで固定が変わったので、固定を変えなかった。今の固定を表示している"
+      } else {
+        "固定を変えられなかった（\{status}）: " + why
+      }
   }
 }
 
@@ -360,6 +373,7 @@ fn Step::api(self : Step) -> Api {
     Filter(..) => FilterApi
     Sort(_) => SortApi
     SheetMove(..) => SheetMoveApi
+    Freeze(_) => FreezeApi
     // 行と列の歩は口を本文ごとに持ち、send_lines が送る（ここの口は使わない）
     Lines(_) => SetApi
   }
@@ -390,6 +404,13 @@ fn step_of_reply(api : Api, reply : Json) -> Step? {
           _ => None
         }
       })
+  }
+  if api is FreezeApi {
+    // 同じ固定の送り直しは版を上げず、戻す歩を積まない。読めない返事は skipped_text が帯に出す
+    guard @view.FreezeReply::of_json(reply) is Ok(r) && r.freeze != r.before else {
+      return None
+    }
+    return Some(Freeze(r.undo_body()))
   }
   if api is FilterApi {
     // 条件も隠れも変わらない送り直しは、戻す歩を積まない。読めない返事は skipped_text が帯に出す
@@ -450,6 +471,7 @@ fn revert_request(step : Step) -> Json {
     SheetMove(sheet~, from~, ..) =>
       @view.SheetBody::Move(sheet~, to=from, base=None).to_json()
     Lines(_) => Json::null()
+    Freeze(body) => body.to_json()
   }
 }
 
@@ -550,6 +572,12 @@ fn skipped_text(api : Api, reply : Json) -> String? {
     // フィルターの返事は、書かなかったセルを持たない
     FilterApi =>
       match @view.FilterReply::of_json(reply) {
+        Ok(_) => None
+        Err(m) => Some(unread_reply_text(m))
+      }
+    // 固定の返事も、書かなかったセルを持たない
+    FreezeApi =>
+      match @view.FreezeReply::of_json(reply) {
         Ok(_) => None
         Err(m) => Some(unread_reply_text(m))
       }
@@ -755,6 +783,7 @@ fn History::shift_lines(
             out.push(step)
           }
         Filter(sheet=home, ..) => if home != sheet { out.push(step) }
+        Freeze(body) => if body.sheet != sheet { out.push(step) }
         Sort(body) =>
           if body.base is Some(_) || body.sheet != sheet {
             out.push(step)
@@ -789,7 +818,7 @@ fn Step::rows_base(self : Step) -> Int32? {
     Sort(b) => b.base
     // 画面が作る移動の本文（revert_request）は base を持たない。shift_lines が編集したシートで捨てる
     Move(b) => b.base
-    Write(_) | Format(..) | Filter(..) | SheetMove(..) => None
+    Write(_) | Format(..) | Filter(..) | SheetMove(..) | Freeze(_) => None
   }
 }
 
@@ -916,6 +945,8 @@ fn History::apply_sheet_edit(
             }
             SheetMove(sheet~, from=position_after(from), to=position_after(to))
           })
+        Freeze(body) =>
+          home_after(body.sheet).map(sheet => Freeze({ ..body, sheet, }))
         Filter(sheet=home, body~) =>
           home_after(home).map(sheet => {
             guard body is Object(o) else { return Filter(sheet~, body~) }

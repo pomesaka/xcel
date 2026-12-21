@@ -108,6 +108,11 @@ test "changed_of_event: 版を上げる変更の種類ごとに、変えた所�
       Some(("S", [], After("の条件付き書式か入力規則を変えた"))),
     ),
     (
+      sample_change(Freeze),
+      None,
+      Some(("S", [], After("の行と列の固定を変えた"))),
+    ),
+    (
       sheets_change(Add(name="S")),
       None,
       Some(("S", [], Named("シート S を足した"))),

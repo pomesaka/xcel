@@ -33,6 +33,8 @@ priv enum SheetWrite {
   Hidden(axis~ : @core.Axis, at~ : Int32, count~ : Int32, hidden~ : Bool)
   /// オートフィルターを置くか外す（None）
   Filter(@core.AutoFilter?)
+  /// 行と列を固定するか外す（None）
+  Freeze(@core.Freeze?)
   /// 結合か解除
   Merge(op~ : @view.MergeOp, range~ : @core.Range)
   /// 入力規則か条件付き書式の規則を足す、置き換える、消す
@@ -337,6 +339,29 @@ fn parse_command_op(
       {
         path: pos[0],
         op: OnSheet(sheet=flags.get("sheet"), write=Filter(filter)),
+      }
+    }
+    "freeze" => {
+      let (pos, flags) = parse_flags(rest, ["sheet"], switches=["clear"])
+      let freeze : @core.Freeze? = match (pos, flags.has("clear")) {
+        ([_], true) => None
+        ([_, rows], false) =>
+          Some({ rows: freeze_count("行", rows), cols: 0, })
+        ([_, rows, cols], false) =>
+          Some({
+            rows: freeze_count("行", rows),
+            cols: freeze_count("列", cols),
+          })
+        _ => raise bad()
+      }
+      guard !(freeze is Some({ rows: 0, cols: 0, })) else {
+        raise UsageError(
+          "行も列も 0。固定を外すなら --clear を使う",
+        )
+      }
+      {
+        path: pos[0],
+        op: OnSheet(sheet=flags.get("sheet"), write=Freeze(freeze)),
       }
     }
     "add-sheet" => {
@@ -953,6 +978,16 @@ fn sheet_request(
       }
       Ok((AutoFilter, Some(body.to_json())))
     }
+    Freeze(freeze) => {
+      // CLI は固定の数を全部書いて置くので、今の固定と比べない
+      let body : @view.FreezeBody = {
+        sheet: name,
+        freeze,
+        expect: None,
+        base: None,
+      }
+      Ok((Freeze, Some(body.to_json())))
+    }
     Merge(op~, range~) => {
       let body : @view.MergeBody = { sheet: name, range, base: None, }
       Ok((Merge(op), Some(body.to_json())))
@@ -1258,4 +1293,12 @@ fn today_mismatch(served : Int32, today : Int32?) -> String? {
     None => served.to_string()
   }
   Some("xcel-serve は TODAY() を \{text} で計算している。" + restart)
+}
+
+///|
+/// xcel freeze の行か列（what）の数。0 以上の整数。
+fn freeze_count(what : String, s : String) -> Int32 raise UsageError {
+  parse_index(what, s) catch {
+    _ => raise UsageError("\{what}の数 \{s}: 0 以上の整数を書く")
+  }
 }

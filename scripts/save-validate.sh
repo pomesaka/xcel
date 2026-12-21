@@ -242,6 +242,24 @@ case_filter() {
 case_filter_clear() {
   x filter --sheet N --clear
 }
+# 固定は見出しの行と列。A は空の sheetView を持ち、B は sheetViews を持たない（差し込む）
+case_freeze_rows() {
+  x freeze --sheet A 1
+}
+case_freeze_cols() {
+  x freeze --sheet B 0 1
+}
+case_freeze_both() {
+  x freeze --sheet A 1 1
+}
+# 元は A の上 2 行と左 1 列を固定したブック（with_pane）
+case_freeze_clear() {
+  x freeze --sheet A --clear
+}
+# 元は A を分割したブック（with_pane）。分割を固定で置き換える
+case_freeze_split() {
+  x freeze --sheet A 2
+}
 case_placed() {
   x insert-rows --sheet P 4 2        # 表の中（伸びる）、メモ D4 と図の上
   x delete-rows --sheet P 7          # 表のデータの行
@@ -289,6 +307,22 @@ with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED
 PY
 }
 
+# with_pane <元> <先> <pane と selection の XML> : 1 つめのシートの空の sheetView に枠を入れた複製を作る
+with_pane() {
+  python3 -I - "$1" "$2" "$3" <<'PY'
+import sys, zipfile
+src, dst, pane = sys.argv[1], sys.argv[2], sys.argv[3]
+empty = b'<sheetView workbookViewId="0"/>'
+with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:
+    for info in zin.infolist():
+        data = zin.read(info.filename)
+        if info.filename == "xl/worksheets/sheet1.xml":
+            assert data.count(empty) == 1, "sheet1 に空の sheetView が無い"
+            data = data.replace(empty, b'<sheetView workbookViewId="0">' + pane.encode() + b'</sheetView>')
+        zout.writestr(info, data)
+PY
+}
+
 all_cases() {
   local b="$work/books"
   mkdir -p "$b"
@@ -297,6 +331,10 @@ all_cases() {
   done
   python3 -I "$root/scripts/make-check-book.py" "$b/full.xlsx"
   bare_styles "$b/sort.xlsx" "$b/bare.xlsx"
+  with_pane "$b/full.xlsx" "$b/frozen.xlsx" \
+    '<pane xSplit="1" ySplit="2" topLeftCell="B3" activePane="bottomRight" state="frozen"/><selection pane="topRight" activeCell="B1" sqref="B1"/><selection pane="bottomLeft" activeCell="A3" sqref="A3"/><selection pane="bottomRight" activeCell="B3" sqref="B3"/>'
+  with_pane "$b/full.xlsx" "$b/split.xlsx" \
+    '<pane xSplit="2400" ySplit="900" topLeftCell="C4" activePane="bottomRight"/><selection pane="topRight"/><selection pane="bottomLeft"/><selection pane="bottomRight" activeCell="C4" sqref="C4"/>'
   # xcel new が作ったままのブックは、元が無いので --baseline を付けずに確かめる
   "$cli" new "$b/new.xlsx" --sheet 表 --sheet メモ >/dev/null
   local blank
@@ -332,6 +370,11 @@ all_cases() {
   run hidden_full "$b/full.xlsx"
   run filter "$b/merge.xlsx"
   run filter_clear "$b/merge.xlsx"
+  run freeze_rows "$b/full.xlsx"
+  run freeze_cols "$b/full.xlsx"
+  run freeze_both "$b/full.xlsx"
+  run freeze_clear "$b/frozen.xlsx"
+  run freeze_split "$b/split.xlsx"
   run placed "$b/placed.xlsx"
   run add_children "$b/size.xlsx"
   run new "$b/new.xlsx"

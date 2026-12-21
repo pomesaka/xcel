@@ -162,6 +162,13 @@ fn sample_change(kind : @view.ChangeKind) -> @view.Change {
         changed: 0,
         circular: Json::null(),
       })
+    Freeze =>
+      Freeze({
+        version: 5,
+        sheet: "S",
+        freeze: Some({ rows: 1, cols: 0, }),
+        before: None,
+      })
     Lines => lines_change(Delete(axis=Rows, at=2, count=1, across=Whole))
     Move =>
       Move({
