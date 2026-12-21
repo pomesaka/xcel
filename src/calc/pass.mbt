@@ -345,7 +345,8 @@ fn Calc::run(
   let mut report : Report? = None
   let mut dirty = dirty
   let mut stale = stale
-  let mut resized : Array[CellKey] = []
+  // 回数の限りに達しても範囲が決まらなかった、値が入ったか空になったセル
+  let mut unsettled : Array[CellKey] = []
   let mut rounds = 0
   let mut owners : @hashset.HashSet[CellKey] = @hashset.HashSet([])
   while true {
@@ -356,12 +357,18 @@ fn Calc::run(
         None => first
       },
     )
-    resized = more
-    // こぼれる式の範囲が変わったら、値が入ったか空になったセルを読む式を計算し直す。
-    // 範囲が互いに押し合う式が止まらないときのために、回数を限る
-    while resized.length() > 0 && rounds < spill_rounds {
+    let mut resized = more
+    unsettled = []
+    // こぼれる式の範囲が変わったら、値が入ったか空になったセルを読む式を計算し直す
+    while resized.length() > 0 {
       let (d, s) = self.downstream([], resized, [], false)
+      // 読む式が無ければ、範囲はもう決まっている（回数の限りの回でも、決まらなかったとは言わない）
       if d.length() == 0 && s.length() == 0 {
+        break
+      }
+      // 範囲が互いに押し合う式が止まらないときのために、回数を限る
+      if rounds >= spill_rounds {
+        unsettled = resized
         break
       }
       computed.append(d.iter().collect())
@@ -391,7 +398,7 @@ fn Calc::run(
   }
   let mut report = report.unwrap()
   // 限りに達しても範囲が決まらない。その範囲のこぼれる式の持ち主を、循環参照として知らせる（値は最後の計算のまま）
-  for k in resized {
+  for k in unsettled {
     for a in self.arrays {
       if a.is_spill() && a.sheet == k.sheet && a.want.contains(k.at) {
         owners.insert(a.owner)
