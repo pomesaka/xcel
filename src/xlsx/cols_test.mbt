@@ -145,7 +145,7 @@ test "どのセルの列も変えない列の編集は、sheetData を元のバ�
 }
 
 ///|
-test "列の改ページ、絞り込みを持つユーザー設定のビュー、固定した列を全部消す編集は、列の編集の前に断る" {
+test "列の改ページと、絞り込みを持つユーザー設定のビューは、列の編集の前に断る。固定した列を全部消す編集は断らない" {
   let cases : Array[(String, @core.LineEdit, Bool)] = [
     (
       "<colBreaks count=\"1\"><brk id=\"3\" max=\"1048575\" man=\"1\"/></colBreaks>",
@@ -163,7 +163,7 @@ test "列の改ページ、絞り込みを持つユーザー設定のビュー�
       Insert(axis=Cols, at=1, count=1, across=Whole),
       false,
     ),
-    ("", Delete(axis=Cols, at=0, count=2, across=Whole), false),
+    ("", Delete(axis=Cols, at=0, count=2, across=Whole), true),
     ("", Delete(axis=Cols, at=0, count=1, across=Whole), true),
   ]
   for c in cases {
@@ -198,7 +198,6 @@ test "乱数の行と列の編集を混ぜて保存して読み直すと、今�
       // 配列数式は無いので、断るのは無い
       calc.edit_lines(sheet, edit).unwrap() |> ignore
     }
-    // 固定した行か列を全部消した編集も保存できる（lines.mbt の freeze_views が pane を作り直す）
     let reopened = @xlsx.Book::open(book.save()).workbook
     assert_eq(model_view(reopened), model_view(book.workbook))
     assert_eq(column_view(reopened), column_view(book.workbook))

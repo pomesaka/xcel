@@ -127,3 +127,76 @@ test "開いたときの固定を替えるか外した後に、元の固定の�
     assert_eq(reread.freeze(), c.2, msg=c.0)
   }
 }
+
+///|
+test "set_freeze の後に固定した行か列を全部消す編集は断らず、固定を減らすか外し、保存して読み直すと同じ固定" {
+  // (名前, 置く固定, 消す編集, 消した後の固定)
+  let cases : Array[(String, @core.Freeze?, @core.LineEdit, @core.Freeze?)] = [
+    (
+      "開いたときの 2 列を全部消す",
+      None,
+      Delete(axis=Cols, at=0, count=2, across=Whole),
+      None,
+    ),
+    (
+      "2 行 2 列の行だけを全部消す",
+      Some({ rows: 2, cols: 2, }),
+      Delete(axis=Rows, at=0, count=2, across=Whole),
+      Some({ rows: 0, cols: 2, }),
+    ),
+    (
+      "3 列のうち 2 列を消す",
+      Some({ rows: 0, cols: 3, }),
+      Delete(axis=Cols, at=0, count=2, across=Whole),
+      Some({ rows: 0, cols: 1, }),
+    ),
+  ]
+  for c in cases {
+    let book = @xlsx.Book::open(@testbook.build(cols_parts()))
+    let calc = @calc.Calc::new(book.workbook, today=0)
+    let s = book.workbook.sheet("S").unwrap()
+    if c.1 is Some(_) {
+      s.set_freeze(c.1).unwrap()
+    }
+    book.check_line_edit("S", c.2)
+    calc.edit_lines("S", c.2).unwrap() |> ignore
+    assert_eq(s.freeze(), c.3, msg=c.0)
+    let reread = @xlsx.Book::open(book.save()).workbook.sheet("S").unwrap()
+    assert_eq(reread.freeze(), c.3, msg=c.0)
+  }
+}
+
+///|
+/// 開いたときに 2 行 1 列を固定したブック。1〜4 行目に値を持つ。
+fn frozen_book() -> @xlsx.Book raise {
+  @xlsx.Book::open(
+    @testbook.build(
+      @testbook.with_part(
+        @testbook.minimal_parts(),
+        "xl/worksheets/sheet1.xml",
+        Some(
+          "<?xml version=\"1.0\"?><worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><dimension ref=\"A1:B4\"/><sheetViews><sheetView workbookViewId=\"0\"><pane xSplit=\"1\" ySplit=\"2\" topLeftCell=\"B3\" activePane=\"bottomRight\" state=\"frozen\"/><selection pane=\"bottomRight\" activeCell=\"B3\" sqref=\"B3\"/></sheetView></sheetViews><sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></c></row><row r=\"2\"><c r=\"A2\"><v>2</v></c></row><row r=\"3\"><c r=\"A3\"><v>3</v></c></row><row r=\"4\"><c r=\"B4\"><v>4</v></c></row></sheetData></worksheet>",
+        ),
+      ),
+    ),
+  )
+}
+
+///|
+test "開いたときの 2 行 1 列の固定の行を全部消すと、保存は列の固定だけを書き、元に戻して保存すると元の固定" {
+  let book = frozen_book()
+  let calc = @calc.Calc::new(book.workbook, today=0)
+  let s = first_sheet(book)
+  let name = s.name()
+  let edit : @core.LineEdit = Delete(axis=Rows, at=0, count=2, across=Whole)
+  book.check_line_edit(name, edit)
+  let (_, deleted) = calc.edit_lines(name, edit).unwrap()
+  let reread = (b : @xlsx.Book) => {
+    first_sheet(@xlsx.Book::open(b.save())).freeze()
+  }
+  assert_eq(s.freeze(), Some({ rows: 0, cols: 1, }))
+  assert_eq(reread(book), Some({ rows: 0, cols: 1, }))
+  calc.undo_delete(deleted.unwrap()).unwrap() |> ignore
+  assert_eq(s.freeze(), Some({ rows: 2, cols: 1, }))
+  assert_eq(reread(book), Some({ rows: 2, cols: 1, }))
+}

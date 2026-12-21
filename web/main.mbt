@@ -511,13 +511,9 @@ fn SheetView::of_shape(
     name: shape.name,
     rows: Axis::new(heights),
     cols: Axis::new(widths),
-    freeze_rows: @cmp.minimum(shape.freeze.0, n_rows),
-    freeze_cols: @cmp.minimum(shape.freeze.1, n_cols),
-    freeze: if shape.freeze == (0, 0) {
-      None
-    } else {
-      Some({ rows: shape.freeze.0, cols: shape.freeze.1, })
-    },
+    freeze_rows: @cmp.minimum(shape.freeze.map_or(0, f => f.rows), n_rows),
+    freeze_cols: @cmp.minimum(shape.freeze.map_or(0, f => f.cols), n_cols),
+    freeze: shape.freeze,
     merges,
     chunk_rows: @cmp.maximum(1, shape.chunk.0),
     chunk_cols: @cmp.maximum(1, shape.chunk.1),

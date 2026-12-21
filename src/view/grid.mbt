@@ -62,8 +62,8 @@ pub(all) struct SheetShape {
   hidden_rows : Array[Int32]
   /// (min, max)。JSON は [min, max]
   hidden_cols : Array[(Int32, Int32)]
-  /// (行の数, 列の数)。JSON は [行の数, 列の数]
-  freeze : (Int32, Int32)
+  /// 固定。JSON は [行の数, 列の数] で、固定が無ければ [0, 0]
+  freeze : @core.Freeze?
   /// JSON は [r0, c0, r1, c1]（両端を含む）
   merges : Array[@core.Range]
   /// オートフィルター（filter_to_json の形。kept の列の xml は入れない）か null。画面が見出しの ▼ と条件を出す。
@@ -163,7 +163,7 @@ pub fn SheetShape::of_sheet(sheet : @core.Sheet) -> SheetShape {
     row_heights,
     hidden_rows,
     hidden_cols,
-    freeze: (frozen_rows, frozen_cols),
+    freeze: sheet.freeze(),
     merges: merges.copy(),
     filter: match sheet.auto_filter() {
       Some(f) => filter_to_json(f)
@@ -193,7 +193,10 @@ pub fn SheetShape::to_json(self : SheetShape) -> Json {
     ),
     "hidden_rows": Json::array(self.hidden_rows.map(n)),
     "hidden_cols": Json::array(self.hidden_cols.map(c => [n(c.0), n(c.1)])),
-    "freeze": [n(self.freeze.0), n(self.freeze.1)],
+    "freeze": match self.freeze {
+      Some(f) => [n(f.rows), n(f.cols)]
+      None => [n(0), n(0)]
+    },
     "merges": Json::array(
       self.merges.map(m => {
         [n(m.start.row), n(m.start.col), n(m.end.row), n(m.end.col)]
@@ -292,7 +295,10 @@ pub fn SheetShape::of_json(j : Json) -> Result[SheetShape, String] {
     Ok(l) => l
     Err(m) => return Err(m)
   }
-  guard o.get("freeze").bind(f => ints(f, 2)) is Some(freeze) else {
+  // 固定の数は 0 以上（@core.Sheet::set_freeze と同じ決まり）。[0, 0] は固定が無い
+  guard o.get("freeze").bind(f => ints(f, 2)) is Some(freeze) &&
+    freeze[0] >= 0 &&
+    freeze[1] >= 0 else {
     return Err("freeze を読めない")
   }
   let merges = match
@@ -323,7 +329,11 @@ pub fn SheetShape::of_json(j : Json) -> Result[SheetShape, String] {
     row_heights,
     hidden_rows,
     hidden_cols,
-    freeze: (freeze[0], freeze[1]),
+    freeze: if freeze[0] == 0 && freeze[1] == 0 {
+      None
+    } else {
+      Some({ rows: freeze[0], cols: freeze[1], })
+    },
     merges,
     filter,
     chunk: (chunk[0], chunk[1]),

@@ -376,7 +376,7 @@ test "flash_seen: 固定した行と列の下、隠した行、画面の外、�
   // 既定の行は 20px、列は 75px。1 行目と A 列を固定、5 行目（0 から 4）を隠す
   let sv = SheetView::of_shape({
     ..blank_shape(),
-    freeze: (1, 1),
+    freeze: Some({ rows: 1, cols: 1, }),
     hidden_rows: [4],
   })
   let r = (s : String) => @core.Range::parse(s).unwrap()
@@ -407,7 +407,7 @@ test "flash_seen: 札（知らせ、狭い幅の断り）と一部でも重な�
   // 行 k（k ≥ 5）の canvas の上端は 22 + 20(k-1)
   let sv = SheetView::of_shape({
     ..blank_shape(),
-    freeze: (1, 0),
+    freeze: Some({ rows: 1, cols: 0, }),
     hidden_rows: [4],
   })
   let r = (s : String) => @core.Range::parse(s).unwrap()

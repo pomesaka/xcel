@@ -1518,7 +1518,7 @@ pub(all) struct SheetShape {
   row_heights : Array[(Int32, Double)]
   hidden_rows : Array[Int32]
   hidden_cols : Array[(Int32, Int32)]
-  freeze : (Int32, Int32)
+  freeze : @core.Freeze?
   merges : Array[@core.Range]
   filter : @json.Json
   chunk : (Int32, Int32)

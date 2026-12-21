@@ -285,7 +285,7 @@ test "ずらせない部品か、見つからない表、メモ、図のある�
 }
 
 ///|
-test "データテーブルと、シートを指すシートの外の部品と、固定した行を全部消す編集は、編集の前に断る" {
+test "データテーブルと、シートを指すシートの外の部品は、編集の前に断る。固定した行を全部消す編集は断らない" {
   // データテーブルのあるシート
   let data_table = @testbook.sheet_xml(
     "<row r=\"1\"><c r=\"A1\"><f t=\"dataTable\" ref=\"A1:A2\" dt2D=\"0\" dtr=\"0\" r1=\"B1\"/><v>1</v></c></row>",
@@ -333,8 +333,8 @@ test "データテーブルと、シートを指すシートの外の部品と�
       Insert(axis=Rows, at=0, count=1, across=Whole),
       true,
     ),
-    // 固定した 2 行を全部消す
-    (rows_parts(), "S", Delete(axis=Rows, at=0, count=2, across=Whole), true),
+    // 固定した 2 行を全部消しても断らない（固定は外れ、保存は pane を消す）
+    (rows_parts(), "S", Delete(axis=Rows, at=0, count=2, across=Whole), false),
     (rows_parts(), "S", Delete(axis=Rows, at=1, count=2, across=Whole), false),
   ]
   for i, c in cases {
@@ -415,7 +415,6 @@ test "乱数の行の編集を保存して読み直すと、今のモデルと�
       }
       calc.edit_lines(sheet, edit).unwrap() |> ignore
     }
-    // 固定した行を全部消した編集も保存できる（lines.mbt の freeze_views が pane を作り直す）
     assert_eq(
       model_view(@xlsx.Book::open(book.save()).workbook),
       model_view(book.workbook),

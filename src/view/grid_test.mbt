@@ -842,3 +842,20 @@ test "grid_chunk: 下線のあるフォントのセルは、種類に依らず F
     (3 << @view.FLAG_VALIGN_SHIFT)
   assert_eq(@view.FLAG_UNDERLINE & others, 0)
 }
+
+///|
+test "SheetShape: 固定は JSON で [行, 列]、無ければ [0, 0] で、読み戻すと同じ。負の数は読めない" {
+  let s = @core.SheetDraft::new("F")
+  let plain = @view.SheetShape::of_sheet(s.sheet())
+  assert_eq(plain.freeze, None)
+  assert_eq(plain.to_json().stringify().contains("\"freeze\":[0,0]"), true)
+  assert_eq(@view.SheetShape::of_json(plain.to_json()), Ok(plain))
+  s.sheet().set_freeze(Some({ rows: 0, cols: 2, })).unwrap()
+  let frozen = @view.SheetShape::of_sheet(s.sheet())
+  assert_eq(frozen.freeze, Some({ rows: 0, cols: 2, }))
+  assert_eq(@view.SheetShape::of_json(frozen.to_json()), Ok(frozen))
+  guard frozen.to_json() is Object(o) else { fail("object でない") }
+  let o = o.copy()
+  o["freeze"] = [Json::number(-1), Json::number(0)]
+  assert_true(@view.SheetShape::of_json(Json::object(o)) is Err(_))
+}
