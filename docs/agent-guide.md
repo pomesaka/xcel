@@ -394,7 +394,7 @@ xcel shot <book> [--sheet S] [--range A1:I30] [--scale 1-4] --out out.png
 
 - `merge`は 2 セル以上の範囲を受ける。次のときは断り（終了コード 1）、`{"error", "blocking": [番地, ...]}`を返す。`blocking`は塞いでいるセルの先頭 20 個
   - 左上のほかのセルに値か式がある。Excel は左上のほかの値を消して結合するが、xcel は消さずに断る。消すなら先に`xcel set`で空にする
-  - 配列数式かこぼれる式の範囲に掛かる。`blocking`は式の持ち主のセル
+  - 2 つ以上のセルの配列数式かこぼれた範囲に掛かる。`blocking`は式の持ち主のセル。`set`で打った式のように結果が 1 セルの式は、左上にあれば結合でき、左上でなければ上の「値か式がある」で断る
   - 既にある結合と重なる（`blocking`は無い）。先に`unmerge`する
 - `merge`の返事は`{"version", "sheet", "merged": "B2:D4"}`
 - `unmerge`の返事は`{"version", "sheet", "removed": ["B2:D4", ...]}`。何も外れなければ版は上がらない

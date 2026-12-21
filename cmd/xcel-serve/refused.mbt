@@ -100,7 +100,7 @@ fn refused_of_calc(e : @calc.CalcError) -> Refused {
     MergeBlocked(b) => {
       let why = match b.kind {
         ArrayFormula =>
-          "配列数式かこぼれる式の範囲に掛かる（blocking は式の持ち主のセル）"
+          "2 つ以上のセルの配列数式かこぼれた範囲に掛かる（blocking は式の持ち主のセル）"
         Filled =>
           "左上のほかのセルに値か式がある。消してから結合する"
       }

@@ -221,3 +221,19 @@ test "POST /api/unmerge: こぼれる先の結合を解くと、持ち主がこ�
   // こぼした H2 と H3 の値が変わった（H1 は #SPILL! から 1 に）
   assert_eq(get(reply, "changed"), 3)
 }
+
+///|
+test "POST /api/merge: set で打った式（1 セルのこぼれる式）を左上にすれば結合できる" {
+  let s = write_state()
+  let e = Edits::new()
+  let (status, _, _) = send(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"D1\",\"formula\":\"=HYPERLINK(\\\"https://example.com\\\",\\\"例\\\")\"}]}",
+  )
+  assert_eq((status, e.version.now), (200, 1))
+  let (status, reply, changed) = parts_of(
+    handle_merge(s, e, Merge, "{\"sheet\":\"Zeta\",\"range\":\"D1:E1\"}"),
+    e,
+  )
+  assert_eq((status, changed, e.version.now), (200, true, 2))
+  assert_eq(get(reply, "merged"), "D1:E1")
+}

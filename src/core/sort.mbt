@@ -195,13 +195,10 @@ fn Workbook::plan_sort(
       return Err(SplitsMerge(s.name, m))
     }
   }
-  let single = (r : Range) => r.start == r.end
   for p in s.content_cells() {
     let (at, cell) = p
-    match cell.formula {
-      Some({ kind: Array(r) | Spill(r), .. }) if !single(r) && r.overlaps(range) =>
-        return Err(SplitsArray("\{s.name}!\{at.to_a1()}", r))
-      _ => ()
+    if cell.formula.bind(f => f.spread()) is Some(r) && r.overlaps(range) {
+      return Err(SplitsArray("\{s.name}!\{at.to_a1()}", r))
     }
   }
   if order.is_identity() {
