@@ -219,6 +219,13 @@ fn sheet_fixes(
       p.patch = { ..p.patch, italic: Some(false), }
     }
   }
+  if rules.contains(NumberInTextColumn) {
+    let converted = rules.contains(NumberAsText)
+    for at in number_in_text_cells(book, sheet, converted~).filter(inside) {
+      let p = at_cell(at, NumberInTextColumn)
+      p.patch = { ..p.patch, horizontal: Some(@core.HAlign::Left), }
+    }
+  }
   if rules.contains(HeavyBorders) {
     let hits = border_hits(book, sheet)
     let border_at = (at : @core.CellRef) => {

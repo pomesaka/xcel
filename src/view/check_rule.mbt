@@ -47,6 +47,8 @@ pub(all) enum CheckRule {
   TextClipped
   /// 折り返す行に、下に揃ったセルがある
   WrapBottomAligned
+  /// 文字の多い連なりに、標準の揃え（右に寄る）の数がある
+  NumberInTextColumn
 }
 
 ///|
@@ -193,6 +195,13 @@ pub fn CheckRule::spec(self : CheckRule) -> RuleSpec {
       { name: "text-clipped", unit: Cell, fix: Fixes, profiles: report, }
     WrapBottomAligned =>
       { name: "wrap-bottom-aligned", unit: Row, fix: Fixes, profiles: report, }
+    NumberInTextColumn =>
+      {
+        name: "number-in-text-column",
+        unit: Column,
+        fix: Fixes,
+        profiles: report,
+      }
   }
 }
 
@@ -219,6 +228,7 @@ pub fn CheckRule::all() -> Array[CheckRule] {
     RowHeightOff,
     TextClipped,
     WrapBottomAligned,
+    NumberInTextColumn,
   ]
 }
 

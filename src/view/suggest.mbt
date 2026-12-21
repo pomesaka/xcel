@@ -34,6 +34,7 @@ pub(all) enum Suggestion {
   PaddingSpaces(ColumnHits)
   LeadingDecimalPoint(ColumnHits)
   MissingThousandsSeparator(ColumnHits)
+  NumberInTextColumn(ColumnHits)
   UnitInCell(ColumnHits, unit~ : String)
   ItalicOrUnderline(SheetHits)
   HeavyBorders(SheetHits)
@@ -87,6 +88,7 @@ pub fn Suggestion::rule(self : Suggestion) -> CheckRule {
     PaddingSpaces(_) => PaddingSpaces
     LeadingDecimalPoint(_) => LeadingDecimalPoint
     MissingThousandsSeparator(_) => MissingThousandsSeparator
+    NumberInTextColumn(_) => NumberInTextColumn
     UnitInCell(_, ..) => UnitInCell
     ItalicOrUnderline(_) => ItalicOrUnderline
     HeavyBorders(_) => HeavyBorders
@@ -113,6 +115,7 @@ fn Suggestion::position(self : Suggestion) -> (Int32, Int32) {
     | PaddingSpaces(h)
     | LeadingDecimalPoint(h)
     | MissingThousandsSeparator(h)
+    | NumberInTextColumn(h)
     | UnitInCell(h, ..) => (-1, h.col)
     MergedCells(_)
     | HiddenLines(..)
@@ -156,7 +159,8 @@ pub fn Suggestion::to_json(self : Suggestion) -> Json {
     NumberAsText(h)
     | PaddingSpaces(h)
     | LeadingDecimalPoint(h)
-    | MissingThousandsSeparator(h) => h.put_json(o)
+    | MissingThousandsSeparator(h)
+    | NumberInTextColumn(h) => h.put_json(o)
     UnitInCell(h, unit~) => {
       h.put_json(o)
       o["unit"] = Json::string(unit)

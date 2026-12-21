@@ -679,3 +679,222 @@ test "並び: シートの単位を頭に規則の順、列の単位を列の順
   ])
   assert_eq(got.truncated, true)
 }
+
+///|
+/// number-in-text-column のテストの、列 A の上から 1 つのセル。
+priv enum ColCell {
+  /// 文字
+  T(String)
+  /// 揃えが標準の数
+  N(Double)
+  /// 右揃えの数
+  R(Double)
+  /// 日付の形式の数
+  D(Double)
+  /// 式とその結果
+  F(String, @core.Value)
+  /// 真偽かエラー
+  V(@core.Value)
+  /// セルが無い
+  Blank
+  /// 書式だけのセル（値も式も無い）
+  StyleOnly
+}
+
+///|
+/// 列 col に cells を上から並べたシート S のブック。setup で下書きに隠れと結合を書く。
+fn column_book(
+  wb_cols : Array[(String, Array[ColCell])],
+  setup~ : (@core.SheetDraft) -> Unit = _ => (),
+) -> @core.Workbook {
+  let formulas = []
+  for col in wb_cols {
+    for i, c in col.1 {
+      if c is F(f, v) {
+        formulas.push(sc("\{col.0}\{i + 1}", "=" + f, value=v))
+      }
+    }
+  }
+  let wb = one_sheet(formulas, setup~)
+  let right = styled(wb, {
+    ..@core.FormatPatch::none(),
+    horizontal: Some(@core.HAlign::Right),
+  })
+  let left = styled(wb, {
+    ..@core.FormatPatch::none(),
+    horizontal: Some(@core.HAlign::Left),
+  })
+  let date = styled(wb, num_fmt("yyyy/mm/dd"))
+  for col in wb_cols {
+    for i, c in col.1 {
+      let at = "\{col.0}\{i + 1}"
+      match c {
+        T(t) => put(wb, at, Text(t), 0)
+        N(n) => put(wb, at, Number(n), 0)
+        R(n) => put(wb, at, Number(n), right)
+        D(n) => put(wb, at, Number(n), date)
+        V(v) => put(wb, at, v, 0)
+        StyleOnly => put(wb, at, Empty, left)
+        F(_, _) | Blank => ()
+      }
+    }
+  }
+  wb
+}
+
+///|
+test "number-in-text-column: 空のセルで区切った連なりで文字が数より多ければ、揃えが標準の数を当てる" {
+  let hide_row = (r : Int32) => {
+    (d : @core.SheetDraft) => d.set_row_hidden(r - 1, r - 1, true).unwrap()
+  }
+  let cases : Array[
+    (String, Array[ColCell], (@core.SheetDraft) -> Unit, Array[String]),
+  ] = [
+    // 見出しも数える。見出しを外すと文字 1 と数 1 で当たらない
+    (
+      "文字 2 と数 1",
+      [T("品名"), T("a"), N(1.0)],
+      _ => (),
+      ["S A:A 1 [A3]"],
+    ),
+    (
+      "文字 2 と数 2 は同じ数",
+      [T("品名"), T("a"), N(1.0), N(2.0)],
+      _ => (),
+      [],
+    ),
+    (
+      "縦に積んだ 2 つの表の、下の数の表は当たらない",
+      [
+        T("品名"),
+        T("りんご"),
+        T("みかん"),
+        Blank,
+        T("金額"),
+        N(100.0),
+        N(200.0),
+      ],
+      _ => (),
+      [],
+    ),
+    (
+      "空の行を除いて詰めれば、1 つの連なりで当たる",
+      [
+        T("品名"),
+        T("りんご"),
+        T("みかん"),
+        T("金額"),
+        N(100.0),
+        N(200.0),
+      ],
+      _ => (),
+      ["S A:A 2 [A5:A6]"],
+    ),
+    (
+      "上の文字の表の数だけ当たる",
+      [T("品名"), T("りんご"), N(5.0), Blank, T("金額"), N(100.0)],
+      _ => (),
+      ["S A:A 1 [A3]"],
+    ),
+    (
+      "書式だけのセルは空で区切る",
+      [T("a"), T("b"), StyleOnly, N(1.0)],
+      _ => (),
+      [],
+    ),
+    (
+      "=\"\" の式は空でなく文字",
+      [T("a"), F("\"\"", Text("")), N(1.0)],
+      _ => (),
+      ["S A:A 1 [A3]"],
+    ),
+    (
+      "隠した行の文字は数えない",
+      [T("a"), T("b"), N(1.0)],
+      hide_row(2),
+      [],
+    ),
+    (
+      "隠した空の行では区切らない",
+      [T("a"), T("b"), Blank, N(1.0)],
+      hide_row(3),
+      ["S A:A 1 [A4]"],
+    ),
+    (
+      "結合の中の空では区切らない",
+      [T("a"), T("b"), Blank, N(1.0)],
+      d => d.add_merge(@core.Range::parse("A2:A3").unwrap()).unwrap(),
+      ["S A:A 1 [A4]"],
+    ),
+    (
+      "隠した列は見ない",
+      [T("品名"), T("a"), N(1.0)],
+      d => d.set_column_hidden(0, 0, true).unwrap(),
+      [],
+    ),
+    // 数に数えなければ 2 対 1 で当たる
+    (
+      "数に読める文字は数に数える",
+      [T("a"), T("b"), T("123"), N(1.0)],
+      _ => (),
+      [],
+    ),
+    (
+      "列をまたぐ結合の左上の数は、ほかの列を区切らない",
+      [T("a"), N(1.0), T("b")],
+      d => d.add_merge(@core.Range::parse("A2:C2").unwrap()).unwrap(),
+      ["S A:A 1 [A2]"],
+    ),
+    // 文字に数えれば 2 対 1 で当たる
+    (
+      "数に読める文字は文字に数えない",
+      [T("a"), T("123"), N(1.0)],
+      _ => (),
+      [],
+    ),
+    (
+      "真偽とエラーは数えず、区切りにもしない",
+      [T("a"), T("b"), V(Bool(true)), V(Error(NA)), N(1.0), N(2.0)],
+      _ => (),
+      [],
+    ),
+    (
+      "真偽を挟んでも同じ連なり",
+      [T("a"), T("b"), V(Bool(true)), N(1.0)],
+      _ => (),
+      ["S A:A 1 [A4]"],
+    ),
+    (
+      "式の結果の文字と数も数える",
+      [F("\"x\"", Text("x")), F("\"y\"", Text("y")), F("1+1", Number(2.0))],
+      _ => (),
+      ["S A:A 1 [A3]"],
+    ),
+    ("日付も数", [T("a"), T("b"), D(45000.0)], _ => (), ["S A:A 1 [A3]"]),
+    (
+      "右揃えの数は当てない",
+      [T("a"), T("b"), T("c"), R(1.0), N(2.0)],
+      _ => (),
+      ["S A:A 1 [A5]"],
+    ),
+    (
+      "右揃えの数も数には数える",
+      [T("a"), T("b"), R(1.0), N(2.0)],
+      _ => (),
+      [],
+    ),
+  ]
+  for c in cases {
+    let wb = column_book([("A", c.1)], setup=c.2)
+    assert_eq(only(wb, NumberInTextColumn), c.3, msg=c.0)
+  }
+  // 件数と見本は列ごとに 1 件、列の順
+  let wb = column_book([
+    (
+      "A",
+      [T("a"), T("b"), T("c"), T("d"), T("e"), N(1.0), N(2.0), T("f"), N(3.0)],
+    ),
+    ("C", [T("a"), T("b"), N(1.0)]),
+  ])
+  assert_eq(only(wb, NumberInTextColumn), ["S A:A 3 [A6:A7,A9]", "S C:C 1 [C3]"])
+}

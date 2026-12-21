@@ -649,6 +649,7 @@ pub(all) enum CheckRule {
   RowHeightOff
   TextClipped
   WrapBottomAligned
+  NumberInTextColumn
 }
 pub fn CheckRule::all() -> Array[Self]
 pub fn CheckRule::parse(String) -> Self?
@@ -869,7 +870,7 @@ pub fn Fixed::to_json(Self) -> @json.Json
 #derive(Eq, @debug.Debug)
 pub(all) enum FixedChange {
   Value(before~ : Entry?, after~ : Entry)
-  Format(num_fmt~ : @core.NumFmtSpec?, italic~ : Bool?, border~ : BorderFix?, wrap~ : Bool?, vertical~ : @core.VAlign?, styles~ : (Int32, Int32)?)
+  Format(num_fmt~ : @core.NumFmtSpec?, italic~ : Bool?, border~ : BorderFix?, wrap~ : Bool?, horizontal~ : @core.HAlign?, vertical~ : @core.VAlign?, styles~ : (Int32, Int32)?)
   Width(before~ : Double?, after~ : Double)
   Height(before~ : @core.RowHeight?, after~ : @core.RowHeight?)
 }
@@ -1700,6 +1701,7 @@ pub(all) enum Suggestion {
   PaddingSpaces(ColumnHits)
   LeadingDecimalPoint(ColumnHits)
   MissingThousandsSeparator(ColumnHits)
+  NumberInTextColumn(ColumnHits)
   UnitInCell(ColumnHits, unit~ : String)
   ItalicOrUnderline(SheetHits)
   HeavyBorders(SheetHits)

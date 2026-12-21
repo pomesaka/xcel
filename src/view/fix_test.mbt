@@ -339,3 +339,62 @@ test "fix_edits と parse_fix_body: 直せない規則、知らないシート�
     }
   }
 }
+
+///|
+test "number-in-text-column: 当たった数だけを左揃えにし、range の中だけ直す。当たるかは連なりの全体で決める" {
+  let wb = one_sheet([])
+  let right = styled(wb, {
+    ..@core.FormatPatch::none(),
+    horizontal: Some(@core.HAlign::Right),
+  })
+  put(wb, "A1", Text("a"), 0)
+  put(wb, "A2", Text("b"), 0)
+  put(wb, "A3", Text("c"), 0)
+  put(wb, "A4", Number(1.0), 0)
+  put(wb, "A5", Number(2.0), right)
+  assert_eq(fixed_brief(fix_of(wb, [NumberInTextColumn])), [
+    "number-in-text-column A4 {\"horizontal\":\"left\"}",
+  ])
+  // number-as-text と一緒なら、数に直す文字も左揃えにする（直した後の check に残さない）
+  let wb2 = one_sheet([])
+  for i, t in ["a", "b", "c", "123"] {
+    put(wb2, "D\{i + 1}", Text(t), 0)
+  }
+  assert_eq(
+    fixed_brief(fix_of(wb2, [NumberInTextColumn])),
+    [],
+    msg="数に読める文字は数に数えるが、文字のままなら揃えない",
+  )
+  assert_eq(fixed_brief(fix_of(wb2, [NumberAsText, NumberInTextColumn])), [
+    "number-as-text D4 {\"before\":{\"value\":\"123\"},\"after\":{\"value\":123}}",
+    "number-in-text-column D4 {\"horizontal\":\"left\"}",
+  ])
+  assert_eq(
+    fixed_brief(fix_of(wb, [NumberInTextColumn], sheet="S", range="A4")),
+    ["number-in-text-column A4 {\"horizontal\":\"left\"}"],
+  )
+  assert_eq(
+    fixed_brief(fix_of(wb, [NumberInTextColumn], sheet="S", range="A5")),
+    [],
+  )
+  // 見本の 5 件で切らない
+  let wb = one_sheet([])
+  for i in 1..<=7 {
+    put(wb, "B\{i}", Text("t"), 0)
+  }
+  for i in 8..<=13 {
+    put(wb, "B\{i}", Number(i.to_double()), 0)
+  }
+  assert_eq(fix_of(wb, [NumberInTextColumn]).edits.length(), 6)
+  // ほかの書式の規則と同じセルなら 1 つの直し
+  let wb = one_sheet([])
+  put(wb, "C1", Text("a"), 0)
+  put(wb, "C2", Text("b"), 0)
+  put(wb, "C3", Number(12345.0), 0)
+  assert_eq(
+    fixed_brief(fix_of(wb, [MissingThousandsSeparator, NumberInTextColumn])),
+    [
+      "missing-thousands-separator,number-in-text-column C3 {\"horizontal\":\"left\",\"num_fmt\":\"#,##0\"}",
+    ],
+  )
+}
