@@ -31,7 +31,7 @@ fn[P : PartSource] read_styles(
     table.fonts.clear()
     for f in children(fonts, "font") {
       table.fonts.push(read_font(part, f))
-      font_keys.push(canonical(f, skip_child=c => local_name(c.name) == "b"))
+      font_keys.push(canonical(f, skip_child=xcel_font_child))
     }
   }
   if child(root, "fills") is Some(fills) {
@@ -201,6 +201,26 @@ fn flag(
   match child(e, name) {
     Some(c) => Some(attr_bool(part, c, "val", true))
     None => None
+  }
+}
+
+///|
+/// フォントの読み比べ（font_kin の組）から外す子。太字の `<b>`、斜体の `<i>` と、xcel が足したフォントに書く形の
+/// 下線（`<u/>`）、文字の色（`<color rgb="FFRRGGBB"/>`）。これらだけが違うフォントは同じ組になり、中身（Font）が
+/// 同じなら使い回す。外さないと、保存して開き直した後に同じ指定を当てるたびに、前に足したフォントを使い回せず
+/// 足し直す。ほかの形（テーマの色、`val` のある下線、小文字の rgb）は組の違いとして残し、元のバイトの違うフォントを
+/// 使い回さない。
+fn xcel_font_child(c : @xml.Element) -> Bool {
+  let attrs = c.attrs.map(a => (a.name, a.value()))
+  match (local_name(c.name), attrs) {
+    // 太字と斜体は、足したフォントでいつも書き直す（変わらなくても <b/> と <i/> の形にする）ので、形に依らず外す
+    ("b" | "i", _) => true
+    ("u", []) => true
+    ("color", [("rgb", v)]) =>
+      v.length() == 8 &&
+      v.has_prefix("FF") &&
+      v.iter().all(ch => ch is ('0'..<='9' | 'A'..<='F'))
+    _ => false
   }
 }
 

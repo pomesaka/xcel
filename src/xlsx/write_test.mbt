@@ -1685,15 +1685,78 @@ test "足したフォントは、変わった下線と色だけを書き換え�
 }
 
 ///|
-test "一本線を頼んでも、知らない val や二重線のフォントは使い回さず、元を写して足す" {
+test "一本線を頼むと、xcel の書く形の <u/> のフォントは使い回し、知らない val のフォントは使い回さない" {
   let book = underline_book()
   let st = book.workbook.styles
-  let n = st.fonts.length()
-  // 下線も色も無い書式 4 に下線を付けると、モデルでは一本線の 3 と知らない val の 2 と同じ中身になるが、
-  // 同じ組（読み比べのバイト）でないので使い回さない
+  // 下線も色も無い書式 4 に下線を付けると、モデルでは一本線の 3 と知らない val の 2 と同じ中身になる。
+  // 3 は <u/> のほかが同じバイトなので使い回し、2 は <u val="wavy"/> が組を分けるので使い回さない
   let got = st.with_format(4, patch(underline=true)).unwrap().value
-  let font = st.cell_formats[got].font_id
-  assert_eq(st.fonts[font], st.fonts[3])
-  assert_eq(st.fonts[font], st.fonts[2])
-  assert_true(font >= n, msg="\{font}")
+  assert_eq(st.cell_formats[got].font_id, 3)
+  assert_eq(st.fonts[2], st.fonts[3])
+}
+
+///|
+test "開き直して同じ文字の書式を当て直しても、前に足したフォントと書式を使い回し、増えない" {
+  let blue : @core.FontColorPatch = SetColor(Rgb(0xFF0563C1))
+  // (名前, 書式 4（下線も色も無い）に当てる指定)
+  let cases : Array[(String, @core.FormatPatch)] = [
+    ("下線", patch(underline=true)),
+    ("色", patch(font_color=blue)),
+    ("斜体", patch(italic=true)),
+    ("色と下線", patch(font_color=blue, underline=true)),
+  ]
+  for c in cases {
+    let book = underline_book()
+    let first = book.workbook.styles.with_format(4, c.1).unwrap().value
+    let mut bytes = book.save()
+    let counts = []
+    for _ in 0..<3 {
+      let b = @xlsx.Book::open(bytes)
+      let st = b.workbook.styles
+      let again = st.with_format(4, c.1).unwrap().value
+      assert_eq(again, first, msg=c.0)
+      counts.push((st.fonts.length(), st.cell_formats.length()))
+      bytes = b.save()
+    }
+    assert_eq(counts[0], counts[2], msg=c.0)
+  }
+}
+
+///|
+test "色を付けるとき、モデルで同じ色でも、xcel の書く形でない <color> のフォントは使い回さない" {
+  // (名前, 読んだフォントの <color>)。どれも Rgb(0xFF0563C1) に読む
+  let cases : Array[(String, String)] = [
+    ("xcel の書く形は使い回す", "<color rgb=\"FF0563C1\"/>"),
+    ("テーマも書いた色", "<color rgb=\"FF0563C1\" theme=\"1\"/>"),
+    ("小文字の rgb", "<color rgb=\"ff0563c1\"/>"),
+  ]
+  for i, c in cases {
+    let fonts = [
+      "<font><sz val=\"11\"/><name val=\"Calibri\"/></font>",
+      "<font>\{c.1}<sz val=\"11\"/><name val=\"Calibri\"/></font>",
+    ]
+    let xfs = fonts
+      .mapi((i, _) => {
+        "<xf numFmtId=\"0\" fontId=\"\{i}\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>"
+      })
+      .join("")
+    let parts = @testbook.with_part(
+      wb_parts(),
+      "xl/styles.xml",
+      Some(
+        @testbook.styles_xml(
+          "<fonts count=\"2\">\{fonts.join("")}</fonts>" +
+          "<fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills>" +
+          "<borders count=\"1\"><border/></borders>" +
+          "<cellXfs count=\"2\">\{xfs}</cellXfs>",
+        ),
+      ),
+    )
+    let st = @xlsx.Book::open(@testbook.build(parts)).workbook.styles
+    assert_eq(st.fonts[1].color, Some(Rgb(0xFF0563C1)), msg=c.0)
+    let got = st
+      .with_format(0, patch(font_color=SetColor(Rgb(0xFF0563C1))))
+      .unwrap().value
+    assert_eq(st.cell_formats[got].font_id == 1, i == 0, msg=c.0)
+  }
 }
