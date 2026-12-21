@@ -99,16 +99,13 @@ pub fn Book::check_line_edit(
   edit : @core.LineEdit,
 ) -> Unit raise XlsxError {
   let wb = self.workbook
-  guard wb.sheet_index(sheet) is Some(i) && wb.sheet_at(i) is Some(s) else {
+  guard wb.sheet_index(sheet) is Some(i) && wb.sheet_at(i) is Some(_) else {
     raise fail(self.parts.workbook, "no sheet \{sheet}")
   }
   // シートの編集の後は、今の位置と開いたときの部品の位置が違う。足したシートは部品が無く、保存で空の部品と比べるので
   // 部品の決まりを確かめない
   let history = sheet_history(self)
-  guard history.origins[i] is Some(k) else {
-    check_freeze(self.parts.workbook, s, edit)
-    return
-  }
+  guard history.origins[i] is Some(k) else { return }
   guard self.parts.sheets.get(k) is Some(Some(part)) else {
     raise fail(self.parts.workbook, "the sheet \{sheet} is a chart sheet")
   }
@@ -139,7 +136,6 @@ pub fn Book::check_line_edit(
     }
   }
   self.check_outside(archive, [name])
-  check_freeze(part, s, edit)
   // 範囲の移動は当て直さない（比べで書く）ので、移動の後の行の編集は、保存で移動の前の位置に当て直す。
   // 移動の前の位置で断る編集（配列数式を割る、値を端の外へ押し出す）は、保存で初めて断ることになるので、ここで試す
   if wb.range_moves() > 0 {
@@ -281,25 +277,4 @@ pub fn Book::line_delete_loses(
     }
   }
   None
-}
-
-///|
-/// 固定した行か列を全部消す編集を断る。
-fn check_freeze(
-  part : String,
-  s : @core.Sheet,
-  edit : @core.LineEdit,
-) -> Unit raise XlsxError {
-  // 帯の編集は固定を変えない
-  if edit.across() is Whole && s.freeze() is Some(fz) {
-    let frozen = match edit.axis() {
-      Rows => fz.rows
-      Cols => fz.cols
-    }
-    if frozen > 0 && edit.span(0, frozen - 1) is None {
-      raise fail(
-        part, "an edit that removes all frozen rows or columns is not supported",
-      )
-    }
-  }
 }

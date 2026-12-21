@@ -143,9 +143,7 @@ test "乱数の結合と、行と列の編集を混ぜて保存して読み直�
           msg="round \{round}",
         )
       }
-      // 固定した行か列を全部消した編集だけは、保存を断る
-      Err(e) =>
-        assert_true("\{e}".contains("frozen"), msg="round \{round}: \{e}")
+      Err(e) => fail("round \{round}: \{e}")
     }
   }
   assert_true(saved > 35, msg="saved \{saved}")

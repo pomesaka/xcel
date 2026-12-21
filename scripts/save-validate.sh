@@ -260,6 +260,10 @@ case_freeze_clear() {
 case_freeze_split() {
   x freeze --sheet A 2
 }
+# 元は 2 行 1 列を固定したブック（with_pane）。固定した行を全部消すと、行の固定が外れて列だけが残る
+case_freeze_delete() {
+  x delete-rows --sheet A 1 2
+}
 case_placed() {
   x insert-rows --sheet P 4 2        # 表の中（伸びる）、メモ D4 と図の上
   x delete-rows --sheet P 7          # 表のデータの行
@@ -375,6 +379,7 @@ all_cases() {
   run freeze_both "$b/full.xlsx"
   run freeze_clear "$b/frozen.xlsx"
   run freeze_split "$b/split.xlsx"
+  run freeze_delete "$b/frozen.xlsx"
   run placed "$b/placed.xlsx"
   run add_children "$b/size.xlsx"
   run new "$b/new.xlsx"

@@ -18,7 +18,7 @@ fn shot_shape(
     row_heights,
     hidden_rows,
     hidden_cols,
-    freeze: (0, 0),
+    freeze: None,
     merges: [],
     filter: Json::null(),
     chunk: (64, 32),

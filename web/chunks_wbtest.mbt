@@ -66,7 +66,7 @@ test "chunk_of_key: chunk_key の逆" {
 ///|
 /// 塊を 2 行 × 2 列にしたシートの形。lookback は塊の列の数（2 列）。
 fn small_chunk_view(
-  freeze~ : (Int32, Int32) = (0, 0),
+  freeze~ : @core.Freeze? = None,
   merges~ : Array[@core.Range] = [],
 ) -> SheetView {
   SheetView::of_shape({
@@ -110,13 +110,13 @@ test "chunks_for: 範囲を描くのに要る塊" {
     ),
     (
       "cmin（画面では固定した列の右端）より左へは広げない",
-      small_chunk_view(freeze=(0, 4)),
+      small_chunk_view(freeze=Some({ rows: 0, cols: 4, })),
       (0, 2, 4, 6, 4),
       [(0, 2)],
     ),
     (
       "固定した列の中の範囲",
-      small_chunk_view(freeze=(0, 4)),
+      small_chunk_view(freeze=Some({ rows: 0, cols: 4, })),
       (0, 2, 0, 2, 0),
       [(0, 0)],
     ),
