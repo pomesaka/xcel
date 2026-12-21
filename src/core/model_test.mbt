@@ -191,7 +191,7 @@ test "結合" {
 }
 
 ///|
-test "Sheet::merge_blocker: 範囲に掛かる配列数式とこぼれる式、左上でないセルの中身が、編集としての結合を塞ぐ" {
+test "Sheet::merge_blocker: 範囲に掛かる、広がった配列数式とこぼれる式と、左上でないセルの中身（1 セルの式を含む）が、編集としての結合を塞ぐ" {
   let s = @core.SheetDraft::new("S")
   s.set(at("A1"), @core.Cell::new(Number(1.0))) |> ignore
   s.set(at("A3"), @core.Cell::new(Number(3.0))) |> ignore
@@ -206,6 +206,35 @@ test "Sheet::merge_blocker: 範囲に掛かる配列数式とこぼれる式、�
   )
   |> ignore
   s.set(at("D2"), @core.Cell::new(Number(2.0))) |> ignore
+  // 1 セルのこぼれる式（画面と CLI で打った式）と、1 セルの配列数式。持ち主の外へ広がっていない
+  s.set(
+    at("H1"),
+    @core.Cell::new(
+      Text("例"),
+      formula=@core.Formula::spill(
+        "HYPERLINK(\"https://example.com\",\"例\")",
+        at("H1"),
+      ),
+    ),
+  )
+  |> ignore
+  s.set(
+    at("H3"),
+    @core.Cell::new(Number(3.0), formula={
+      text: "SUM(A1:A3)",
+      kind: Array(rng("H3")),
+    }),
+  )
+  |> ignore
+  // 広がった配列数式
+  s.set(
+    at("J1"),
+    @core.Cell::new(Number(1.0), formula={
+      text: "A1:A2",
+      kind: Array(rng("J1:J2")),
+    }),
+  )
+  |> ignore
   // (範囲, 塞ぐ種類と番地)。None は塞がない
   let cases : Array[(String, (@core.MergeBlockKind, Array[String])?)] = [
     // 左上だけに値がある
@@ -218,6 +247,18 @@ test "Sheet::merge_blocker: 範囲に掛かる配列数式とこぼれる式、�
     ("A1:B5", Some((Filled, ["A3", "B5"]))),
     // こぼれる式の範囲に掛かる。番地は持ち主。値のあるこぼれたセル D2 より、こちらを先に返す
     ("C2:D3", Some((ArrayFormula, ["D1"]))),
+    // 広がったこぼれる式は、持ち主が範囲の外でも、こぼれた所に掛かれば塞ぐ
+    ("D2:E2", Some((ArrayFormula, ["D1"]))),
+    // 広がった式は、持ち主が結合の左上でも塞ぐ（左上なら塞がないのは 1 セルの式だけ）
+    ("D1:E2", Some((ArrayFormula, ["D1"]))),
+    // 広がった配列数式も同じ
+    ("J2:K2", Some((ArrayFormula, ["J1"]))),
+    // 1 セルのこぼれる式と配列数式は、左上なら塞がない
+    ("H1:I1", None),
+    ("H3:I4", None),
+    // 左上でなければ、ふつうの式と同じく中身として塞ぐ
+    ("G1:H1", Some((Filled, ["H1"]))),
+    ("G3:H3", Some((Filled, ["H3"]))),
   ]
   for c in cases {
     let got = s

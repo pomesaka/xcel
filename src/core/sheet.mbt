@@ -95,6 +95,16 @@ pub fn Formula::spill(text : String, at : CellRef) -> Formula {
 }
 
 ///|
+/// 配列数式かこぼれる式の範囲が、持ち主のセルの外へ広がっていれば、その範囲。1 セルの範囲（画面と CLI で打った、
+/// 結果が 1 つのこぼれる式など）と、ふつうの式は None。範囲を割る編集が塞ぐかを決めるのに使う。
+pub fn Formula::spread(self : Formula) -> Range? {
+  match self.kind {
+    Array(r) | Spill(r) if r.start != r.end => Some(r)
+    _ => None
+  }
+}
+
+///|
 /// xlsx のメモかスレッドのコメントの 1 件。at は書いた日時（ISO 8601）で、legacy のメモには無い。
 #derive(Eq, Debug)
 pub(all) struct NoteEntry {
@@ -1511,15 +1521,17 @@ fn Sheet::remove_merge(self : Sheet, r : Range) -> Unit {
 }
 
 ///|
-/// 編集として range を結合できないなら、塞ぐもの。配列数式かこぼれる式の範囲に掛かるなら ArrayFormula を、そうでなく
-/// 左上でないセルに値か式があれば Filled を返す。開くときの結合（ファイルの結合）には使わない（Excel のファイルは、
-/// 左上でないセルに値を持つ結合を持てる）。
+/// 編集として range を結合できないなら、塞ぐもの。持ち主の外へ広がった配列数式かこぼれる式の範囲（Formula::spread）に
+/// 掛かるなら ArrayFormula を、そうでなく左上でないセルに値か式があれば Filled を返す。1 セルの式は、ふつうの式と同じく
+/// 左上なら塞がない。こぼれる式は、後で結果が広がれば、結合に当たって #SPILL! になる（calc の fenced）。
+/// 開くときの結合（ファイルの結合）には使わない（Excel のファイルは、左上でないセルに値を持つ結合を持てる）。
+/// FIXME: 1 セルの CSE 配列数式（Array）を左上に持つ結合を Excel が受けるかは確かめていない
 pub fn Sheet::merge_blocker(self : Sheet, range : Range) -> MergeBlock? {
   let arrays = []
   let filled = []
   for p in self.content_cells() {
     let (at, c) = p
-    if c.formula is Some({ kind: Array(r) | Spill(r), .. }) && r.overlaps(range) {
+    if c.formula.bind(f => f.spread()) is Some(r) && r.overlaps(range) {
       arrays.push(at)
     }
     if range.contains(at) &&

@@ -603,6 +603,7 @@ pub(all) struct Formula {
 }
 pub fn Formula::normal(String) -> Self
 pub fn Formula::spill(String, CellRef) -> Self
+pub fn Formula::spread(Self) -> Range?
 
 #derive(Eq, @debug.Debug)
 pub(all) struct FormulaChange {
