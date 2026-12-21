@@ -697,3 +697,22 @@ test "Calc::merge と unmerge: 重なる結合と無いシートは断り、何�
     "F1:G1",
   ])
 }
+
+///|
+/// 書いた式がこぼれても、範囲が決まったなら循環参照と言わない。主に守るのは、こぼれた所を読む式が無いとき
+/// （範囲の変わったセルを読み直す式が無く、範囲が決まらなかったと取り違えていた）。読む式があるときも同じ。
+test "書いた式がこぼれても、範囲が決まれば circular に入れない" {
+  // (名前, 前から置くセル)
+  let cases : Array[(String, Array[(String, Spec)])] = [
+    ("こぼれた所を読む式が無い", []),
+    ("こぼれた所を読む式がある", [("B1", F("A2*10", Empty))]),
+  ]
+  for c in cases {
+    let book = book_of(c.1)
+    let calc = @calc.Calc::new(book, today=0)
+    let r = set_spill(calc, "A1", "SEQUENCE(3)")
+    assert_eq(value(book, "A3"), n(3.0), msg=c.0)
+    assert_eq(r.circular, [], msg=c.0)
+    assert_eq(calc.circular(), [], msg=c.0)
+  }
+}
