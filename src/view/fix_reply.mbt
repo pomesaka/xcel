@@ -75,6 +75,7 @@ pub(all) enum FixedChange {
     italic~ : Bool?,
     border~ : BorderFix?,
     wrap~ : Bool?,
+    horizontal~ : @core.HAlign?,
     vertical~ : @core.VAlign?,
     styles~ : (Int32, Int32)?,
   )
@@ -129,6 +130,7 @@ pub fn Fixed::of_edit(
           num_fmt=patch.num_fmt,
           italic=patch.italic,
           wrap=patch.wrap,
+          horizontal=patch.horizontal,
           vertical=patch.vertical,
           border=border.map(b => {
             left: side(b.left),
@@ -145,7 +147,8 @@ pub fn Fixed::of_edit(
 
 ///|
 /// `{"rules", "sheet", "at", …}`。値は `before`（無ければ null）と `after`（set の written と同じ Entry::to_json の形）、
-/// 書式は替える所だけ（`num_fmt`、`italic`、`border`: 辺ごとに `"thin"` などの線か `"erase"`）と、当てたら `style_before` と `style_after`。
+/// 書式は替える所だけ（`num_fmt`、`italic`、`border`: 辺ごとに `"thin"` などの線か `"erase"`、`wrap`、`horizontal`、`vertical`）と、
+/// 当てたら `style_before` と `style_after`。
 pub fn Fixed::to_json(self : Fixed) -> Json {
   let o : Map[String, Json] = {
     "rules": Json::array(self.rules.map(r => Json::string(r.spec().name))),
@@ -179,9 +182,12 @@ pub fn Fixed::to_json(self : Fixed) -> Json {
       }
       o["after"] = after.to_json()
     }
-    Format(num_fmt~, italic~, border~, wrap~, vertical~, styles~) => {
+    Format(num_fmt~, italic~, border~, wrap~, horizontal~, vertical~, styles~) => {
       if wrap is Some(w) {
         o["wrap"] = Json::boolean(w)
+      }
+      if horizontal.bind(align_name) is Some(h) {
+        o["horizontal"] = Json::string(h)
       }
       if vertical is Some(v) {
         o["vertical"] = Json::string(v.to_attr())
@@ -351,6 +357,11 @@ pub fn Fixed::of_json(j : Json) -> Result[Fixed, String] {
             Some(False) => Some(false)
             Some(_) => return Err("fixed の wrap が真偽でない")
           }
+          let horizontal = match o.get("horizontal") {
+            None => None
+            Some(String(h)) if parse_align(h) is Some(ha) => Some(ha)
+            Some(_) => return Err("fixed の horizontal を読めない")
+          }
           let vertical = match o.get("vertical") {
             None => None
             Some(String(v)) if @core.VAlign::parse(v) is Some(va) => Some(va)
@@ -361,6 +372,7 @@ pub fn Fixed::of_json(j : Json) -> Result[Fixed, String] {
             italic~,
             border~,
             wrap~,
+            horizontal~,
             vertical~,
             styles~,
           )

@@ -52,6 +52,13 @@ fn sheet_suggestions(
   if on(UnitInCell) {
     out.append(unit_columns(sheet))
   }
+  if on(NumberInTextColumn) {
+    out.append(
+      column_hits(name, number_in_text_cells(book, sheet)).map(h => {
+        NumberInTextColumn(h)
+      }),
+    )
+  }
   if on(ItalicOrUnderline) &&
     sheet_hits(name, runs(italic_cells(book, sheet))) is Some(h) {
     out.push(ItalicOrUnderline(h))
@@ -309,6 +316,88 @@ fn number_cells(
     }
     out.push((at, v, sum))
   }
+  out
+}
+
+///|
+/// number-in-text-column。列を、空のセル（値も式も無いセル）で区切った連なりに分け、文字のセルが数のセルより多い連なり
+/// にある、横の揃えが標準（General。数は右に寄る）の数のセル。行、列の順。
+/// - 文字は Text の値のセル（式の結果も。`=""` も、値があるので空でなく文字）
+/// - 数は Number の値のセル（式の結果、日付も）と、number-as-text が拾う数に読める文字。後者は number-as-text の直しで
+///   数になるので、直す前から数に数える（直す前と後で、当たるかを変えない）
+/// - 真偽とエラーは Excel が中央に描くので、どちらにも数えない
+/// - 隠した行と列のセルと、結合の中の左上以外のセルは見ない。数えず、区切りにもしない
+/// converted が真なら（fix で number-as-text も直すとき）、当たる連なりの数に読める文字のうち揃えが標準のものも返す。
+/// その直しで数になり、右に寄るため。
+/// WHY 連なり: 1 つのシートに表を縦に積んだブックで、文字の表の下の数の表が、上の表の文字に負けて当たらないように。
+/// 代わりに、空の行を挟まずに積んだ表は 1 つの連なりとして数える。
+/// FIXME: 表の形（段 D）が入ったら、連なりでなく表の列で数える
+fn number_in_text_cells(
+  book : @core.Workbook,
+  sheet : @core.Sheet,
+  converted~ : Bool = false,
+) -> Array[@core.CellRef] {
+  let numeric_text : Set[@core.CellRef] = Set::from_array(
+    text_cells(book, sheet).0,
+  )
+  let unseen = (at : @core.CellRef) => {
+    sheet.row_hidden(at.row) ||
+    sheet.column_hidden(at.col) ||
+    (sheet.merge_at(at) is Some(m) && m.start != at)
+  }
+  // 列ごとの、見るセル（空でないもの）の行の順の並び
+  let by_col : Map[Int32, Array[(@core.CellRef, @core.Cell)]] = Map([])
+  for p in sheet.content_cells() {
+    let (at, cell) = p
+    guard !(cell.value is Empty && cell.formula is None) && !unseen(at) else {
+      continue
+    }
+    by_col.get_or_init(at.col, () => []).push(p)
+  }
+  let out : Array[@core.CellRef] = []
+  // 1 つの連なりの、文字が多ければ標準の揃えの数を out に積む
+  let flush = (run : Array[(@core.CellRef, @core.Cell)]) => {
+    let mut texts = 0
+    let mut numbers = 0
+    for p in run {
+      match p.1.value {
+        Text(_) if numeric_text.contains(p.0) => numbers += 1
+        Text(_) => texts += 1
+        Number(_) => numbers += 1
+        _ => ()
+      }
+    }
+    guard texts > numbers else { return }
+    for p in run {
+      let number = p.1.value is Number(_) ||
+        (converted && numeric_text.contains(p.0))
+      if number && look_of(book.styles, p.1.style).horizontal is General {
+        out.push(p.0)
+      }
+    }
+  }
+  // 列 col の行 from から to の手前までに、見る空のセルがあるか
+  let gap = (col : Int32, from : Int32, to : Int32) => {
+    for r in from..<to {
+      if !unseen({ row: r, col, }) {
+        return true
+      }
+    }
+    false
+  }
+  for col, cells in by_col {
+    let run : Array[(@core.CellRef, @core.Cell)] = []
+    for p in cells {
+      // 前のセルとの間に、見る空のセルがあれば区切る
+      if run.last() is Some((prev, _)) && gap(col, prev.row + 1, p.0.row) {
+        flush(run)
+        run.clear()
+      }
+      run.push(p)
+    }
+    flush(run)
+  }
+  out.sort()
   out
 }
 

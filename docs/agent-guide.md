@@ -170,6 +170,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - `row-height-off`: 文字のある行で、書かれた高さ（`height`。ポイント、`null`は既定の高さ）と、`row-height … fit`が書く高さ（`fit`。`null`は既定の高さ）のずれが`--height-slack`行分を超える。見積もりは画面の測りより広めで 1 行多く数えることがあるので、既定では 1 行のずれを出さない
 - `text-clipped`: 折り返さない文字のセルが列に収まらず、はみ出す先（左と標準の揃えは右、右揃えは左、中央は両側）の空のセルを越える前に値のあるセルに当たって、途中で切れて見える。はみ出す先が空で文字が見えるセル（A1 の長い題）と数（`###`で見せる）は出さない
 - `wrap-bottom-aligned`: 2 行以上に描くセルのある行で、それより行の少ない、縦の揃えが下（既定）のセル。`count`はそのセルの数、`samples`は横に続いたセルの最初の 5 つの範囲
+- `number-in-text-column`: 列を空のセル（値も式も無いセル）で区切った連なりのうち、文字のセルが数のセルより多い連なりにある、横の揃えが標準（数が右に寄る）の数のセル。文字の列の中で右に寄った数が浮いて見える。`number-as-text`が拾う数に読める文字は、その直しで数になるので数に数え、真偽とエラーはどちらにも数えない。揃えを決めた数は出さない。隠した行と列のセルと、結合の中の左上以外のセルは、数えず区切りにもしない。表を縦に積んだシートで、文字の表の下の数の表は当たらない
 
 規則の一覧（`xcel rules --markdown`と同じ。食い違えば scripts/check.sh が落ちる）:
 
@@ -195,6 +196,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 | `row-height-off` | row | fix |  | ○ |  |
 | `text-clipped` | cell | fix |  | ○ |  |
 | `wrap-bottom-aligned` | row | fix |  | ○ |  |
+| `number-in-text-column` | column | fix |  | ○ |  |
 
 
 <!-- rules:end -->
@@ -341,8 +343,9 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
   - `row-height-off`: 行の高さを`row-height … fit`と同じ高さにする（1 行なら既定の高さ）
   - `text-clipped`: 先に、文字が収まる幅までそのセルの列を広げる（`column-too-wide`の上限まで。今より狭くはしない）。上限まで広げても収まらないセルだけ折り返し、その行の高さを中身に合わせる。広げた列は`fixed`に列の幅（`at`は`E:E`）で出る。`column-too-wide`と同じく、幅を変えた列の折り返すセルの行は、`--range`の外でも高さを合わせる。折り返したセルは行が増えるので、直した後の`check`に`too-many-lines`が出ることがある。その文は短くするか、補足の列か外の資料へ移す
   - `wrap-bottom-aligned`: 当たったセルを上揃えにする
+  - `number-in-text-column`: 当たったセルを左揃えにする（値は変えない）。`number-as-text`と一緒に名指すと、数に直す文字のうち当たる連なりにあるものも左揃えにする
   - 行の高さと縦の揃えは、同じ`fix`で直す列の幅と折り返しを当てた後の行の数で決める。書式、列の幅、行の高さ、値の順に当てるので、`padding-spaces`や`number-as-text`と一緒に名指すと、行の高さは値を直す前の文字で数える。値の直しを先に当ててから、段 C の規則を名指す
-- 返事は`{"version", "sheet"?, "dry_run", "fixed", "skipped", "failed", "renamed"?}`。`fixed`は当てた直し（`--dry-run`なら当てる直し）で、並びはシートの順、番地の順。1 件は`{"rules", "sheet", "at", …}`で、`at`はセル（`C7`）か列（`E:E`）か行（`5:5`）。値の直しは`before`と`after`（`set`の`written`と同じ`{"value": …}`の形）、書式の直しは替えた所（`num_fmt`、`italic`、`border`: 辺ごとに`"thin"`か`"erase"`、`wrap`、`vertical`）と、当てたときだけ`style_before`と`style_after`。列の幅の直しは`before`（`null`は既定の幅）と`after`、行の高さの直しは`before`と`after`が`{"height", "fit"}`（`row-height`の返事の`before`と同じ。`height`の`null`は既定の高さ）。列と行の大きさは、`before`を`col-width`と`row-height`に渡せば戻る。`sheet`は直した最初のシート
+- 返事は`{"version", "sheet"?, "dry_run", "fixed", "skipped", "failed", "renamed"?}`。`fixed`は当てた直し（`--dry-run`なら当てる直し）で、並びはシートの順、番地の順。1 件は`{"rules", "sheet", "at", …}`で、`at`はセル（`C7`）か列（`E:E`）か行（`5:5`）。値の直しは`before`と`after`（`set`の`written`と同じ`{"value": …}`の形）、書式の直しは替えた所（`num_fmt`、`italic`、`border`: 辺ごとに`"thin"`か`"erase"`、`wrap`、`horizontal`、`vertical`）と、当てたときだけ`style_before`と`style_after`。列の幅の直しは`before`（`null`は既定の幅）と`after`、行の高さの直しは`before`と`after`が`{"height", "fit"}`（`row-height`の返事の`before`と同じ。`height`の`null`は既定の高さ）。列と行の大きさは、`before`を`col-width`と`row-height`に渡せば戻る。`sheet`は直した最初のシート
 - `skipped`は直さないと決めたセル（`{"rule", "sheet", "at", "why"}`。`why`は`complex-format`か`unreadable-format`）で、終了コードは 0 のまま。`failed`は当てようとして書けなかったもの（`{"sheet", "at"?, "why"}`。`set`の`skipped`と同じ理由か、シートが断った文）で、1 件でもあれば終了コード 1。版は当てる前に上げるので、`failed`だけのときも 1 つ上がる
 - 表の見出しのセルを直して列の名前が変わると、`renamed`に`set`と同じ形で入る
 - 直すものが無いか`--dry-run`なら、版を上げない。直した後に同じ規則で`check`すると、そのセルは当たらない

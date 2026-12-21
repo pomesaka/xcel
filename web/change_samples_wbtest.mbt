@@ -94,6 +94,7 @@ fn fix_change(
           italic=None,
           border=None,
           wrap=None,
+          horizontal=None,
           vertical=None,
           styles=None,
         )
