@@ -119,11 +119,14 @@ case_format() {
   x format --sheet A B3 --border none
   x format --sheet A A1:C2 --valign center     # 縦の揃え
   x format --sheet A A2 --valign bottom         # 既定に戻す（vertical を消す）
+  x format --sheet A D1:D2 --color '#0563C1' --underline   # 元の <font> を写して <color> と <u> を足す
+  x format --sheet A D2 --color none --no-underline         # 外す
 }
 # 書式の部品（numFmts、fonts、fills、borders）の無い styles.xml に、それぞれを足す
 case_format_bare() {
   x format --sheet S A1:B2 --bold --fill '#FFFF00' --num-fmt '0.000' --border all
   x format --sheet S A1 --valign top
+  x format --sheet S B2 --color '#0563C1' --underline   # fonts の無い styles.xml に font_xml で足す
 }
 case_format_styled() {
   x format F3:G3 --num-fmt 0.00

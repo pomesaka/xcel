@@ -275,7 +275,7 @@ test "POST /api/format の後に保存でき、開き直すと同じ書式に読
   let e = Edits::new()
   let (status, _, _) = parts_of(
     handle_format(
-      s, e, "{\"sheet\":\"S\",\"range\":\"A1:B1\",\"num_fmt\":\"0.000\",\"bold\":true,\"fill\":\"#00FF00\",\"align\":\"center\",\"valign\":\"top\",\"wrap\":true}",
+      s, e, "{\"sheet\":\"S\",\"range\":\"A1:B1\",\"num_fmt\":\"0.000\",\"bold\":true,\"fill\":\"#00FF00\",\"align\":\"center\",\"valign\":\"top\",\"wrap\":true,\"color\":\"#0563C1\",\"underline\":true}",
     ),
     e,
   )
@@ -287,7 +287,16 @@ test "POST /api/format の後に保存でき、開き直すと同じ書式に読
     let style = sheet.get(@core.CellRef::parse(a1).unwrap()).unwrap().style
     let f = wb.styles.cell_formats[style]
     assert_eq(wb.styles.num_fmt_code(f.num_fmt_id), Some("0.000"), msg=a1)
-    assert_true(wb.styles.fonts[f.font_id].bold, msg=a1)
+    assert_eq(
+      wb.styles.fonts[f.font_id],
+      {
+        ..@core.Font::default(),
+        bold: true,
+        color: Some(Rgb(0xFF0563C1)),
+        underline: Some(Single),
+      },
+      msg=a1,
+    )
     assert_eq(wb.styles.fills[f.fill_id], Solid(Rgb(0xFF00FF00)), msg=a1)
     assert_eq(f.horizontal, Center, msg=a1)
     assert_eq(f.vertical, Top, msg=a1)

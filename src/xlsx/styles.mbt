@@ -205,6 +205,19 @@ fn flag(
 }
 
 ///|
+/// `<u val>` の下線の種類。val を省けば一本線、`none` は下線なし。知らない val は一本線として読む（描くのは一本線。
+/// 保存では、下線を替えないフォントの `<u>` は元のバイトのまま残る）。
+fn read_underline(val : String?) -> @core.Underline? {
+  match val {
+    Some("none") => None
+    Some("double") => Some(Double)
+    Some("singleAccounting") => Some(SingleAccounting)
+    Some("doubleAccounting") => Some(DoubleAccounting)
+    _ => Some(Single)
+  }
+}
+
+///|
 fn read_font(part : String, f : @xml.Element) -> @core.Font raise XlsxError {
   {
     bold: flag(part, f, "b").unwrap_or(false),
@@ -213,6 +226,7 @@ fn read_font(part : String, f : @xml.Element) -> @core.Font raise XlsxError {
       Some(c) => Some(read_color(part, c))
       None => None
     },
+    underline: child(f, "u").bind(u => read_underline(u.attr("val"))),
   }
 }
 

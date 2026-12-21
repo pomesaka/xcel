@@ -1009,6 +1009,8 @@ fn patch(
   horizontal? : @core.HAlign,
   vertical? : @core.VAlign,
   wrap? : Bool,
+  font_color? : @core.FontColorPatch,
+  underline? : Bool,
 ) -> @core.FormatPatch {
   {
     num_fmt: num_fmt.map(c => @core.NumFmtSpec::Code(c)),
@@ -1018,6 +1020,8 @@ fn patch(
     horizontal,
     vertical,
     wrap,
+    font_color,
+    underline,
   }
 }
 
@@ -1582,4 +1586,114 @@ test "blank_book: Sheet1 だけの空のブックで、書式を足せ、何も�
   assert_true(book.can_add_formats())
   assert_eq(book.warnings(), [])
   assert_true(book.save() == bytes)
+}
+
+///|
+/// 下線と色のフォントを並べた styles.xml のブック。0 は下線なし（テーマの色）、1 は二重線、2 は知らない val、
+/// 3 は一本線、4 は下線も色も無い。書式 n はフォント n。
+fn underline_book() -> @xlsx.Book raise {
+  let fonts = [
+    "<font><sz val=\"11\"/><color theme=\"1\"/><name val=\"Calibri\"/></font>", "<font><u val=\"double\"/><sz val=\"11\"/><name val=\"Calibri\"/></font>",
+    "<font><u val=\"wavy\"/><sz val=\"11\"/><name val=\"Calibri\"/></font>", "<font><u/><sz val=\"11\"/><name val=\"Calibri\"/></font>",
+    "<font><sz val=\"11\"/><name val=\"Calibri\"/></font>",
+  ]
+  let xfs = fonts
+    .mapi((i, _) => {
+      "<xf numFmtId=\"0\" fontId=\"\{i}\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>"
+    })
+    .join("")
+  let parts = @testbook.with_part(
+    wb_parts(),
+    "xl/styles.xml",
+    Some(
+      @testbook.styles_xml(
+        "<fonts count=\"\{fonts.length()}\">\{fonts.join("")}</fonts>" +
+        "<fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills>" +
+        "<borders count=\"1\"><border/></borders>" +
+        "<cellXfs count=\"\{fonts.length()}\">\{xfs}</cellXfs>",
+      ),
+    ),
+  )
+  @xlsx.Book::open(@testbook.build(parts))
+}
+
+///|
+test "下線を読む: val を省けば一本線、種類はそのまま、知らない val は一本線" {
+  let st = underline_book().workbook.styles
+  assert_eq(st.fonts.map(f => f.underline), [
+    None,
+    Some(Double),
+    Some(Single),
+    Some(Single),
+    None,
+  ])
+}
+
+///|
+test "足したフォントは、変わった下線と色だけを書き換え、二重線、知らない val、テーマの色のバイトを残す" {
+  let book = underline_book()
+  let st = book.workbook.styles
+  let blue : @core.FontColorPatch = SetColor(Rgb(0xFF0563C1))
+  // (元の書式, 指定, 足したフォントの <font>)
+  let cases : Array[(Int32, @core.FormatPatch, String)] = [
+    // 下線だけを付ける。テーマの色は残す
+    (
+      0,
+      patch(underline=true),
+      "<font><u/><sz val=\"11\"/><color theme=\"1\"/><name val=\"Calibri\"/></font>",
+    ),
+    // 色だけを替える。二重線は残す
+    (
+      1,
+      patch(font_color=blue),
+      "<font><color rgb=\"FF0563C1\"/><u val=\"double\"/><sz val=\"11\"/><name val=\"Calibri\"/></font>",
+    ),
+    // 知らない val のフォントに下線を付けても替わらず、色だけを替える
+    (
+      2,
+      patch(underline=true, font_color=blue),
+      "<font><color rgb=\"FF0563C1\"/><u val=\"wavy\"/><sz val=\"11\"/><name val=\"Calibri\"/></font>",
+    ),
+    // 色を自動に戻すと <color> を消す
+    (
+      0,
+      patch(font_color=AutoColor),
+      "<font><sz val=\"11\"/><name val=\"Calibri\"/></font>",
+    ),
+    // 下線を外す
+    (
+      3,
+      patch(underline=false),
+      "<font><sz val=\"11\"/><name val=\"Calibri\"/></font>",
+    ),
+  ]
+  for c in cases {
+    st.with_format(c.0, c.1).unwrap() |> ignore
+  }
+  let saved = book.save()
+  let styles = unzip(saved).get("xl/styles.xml").unwrap()
+  for c in cases {
+    assert_true(styles.contains(c.2), msg="\{c.2}\n\{styles}")
+  }
+  // 読み直すと、同じ中身のフォント
+  let reopened = @xlsx.Book::open(saved).workbook.styles
+  assert_eq(reopened.fonts.length(), st.fonts.length())
+  for i, f in st.fonts {
+    // 知らない val は読み直しても一本線
+    assert_eq(reopened.fonts[i], f, msg="\{i}")
+  }
+}
+
+///|
+test "一本線を頼んでも、知らない val や二重線のフォントは使い回さず、元を写して足す" {
+  let book = underline_book()
+  let st = book.workbook.styles
+  let n = st.fonts.length()
+  // 下線も色も無い書式 4 に下線を付けると、モデルでは一本線の 3 と知らない val の 2 と同じ中身になるが、
+  // 同じ組（読み比べのバイト）でないので使い回さない
+  let got = st.with_format(4, patch(underline=true)).unwrap().value
+  let font = st.cell_formats[got].font_id
+  assert_eq(st.fonts[font], st.fonts[3])
+  assert_eq(st.fonts[font], st.fonts[2])
+  assert_true(font >= n, msg="\{font}")
 }

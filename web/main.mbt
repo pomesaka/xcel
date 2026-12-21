@@ -424,6 +424,7 @@ fn push_wrapped(
       align,
       font,
       color: d.color.unwrap_or("#1f1f1f"),
+      underline: (d.flags & @view.FLAG_UNDERLINE) != 0,
       clip: Some((x, y, w, h)),
     })
   }
@@ -677,6 +678,8 @@ priv struct TextItem {
   align : Int32
   font : String
   color : String
+  /// 文字の下に線を引くか（FLAG_UNDERLINE）
+  underline : Bool
   /// はみ出す分を切る範囲。None なら切らない。
   clip : (Double, Double, Double, Double)?
 }
@@ -824,6 +827,7 @@ fn draw_block(
             align,
             font: font_of(d.flags),
             color: d.color.unwrap_or("#1f1f1f"),
+            underline: (d.flags & @view.FLAG_UNDERLINE) != 0,
             clip: Some((x, y, w, h)),
           })
         }
@@ -876,6 +880,7 @@ fn draw_block(
             align: 0,
             font,
             color,
+            underline: (d.flags & @view.FLAG_UNDERLINE) != 0,
             clip: Some((x, y, w, h)),
           })
         }
@@ -901,6 +906,7 @@ fn draw_block(
           align: 0,
           font,
           color,
+          underline: (d.flags & @view.FLAG_UNDERLINE) != 0,
           clip: if d.width + 2.0 * @view.cell_pad > span {
             Some((x, y, span, h))
           } else {
@@ -921,6 +927,7 @@ fn draw_block(
           align,
           font,
           color,
+          underline: (d.flags & @view.FLAG_UNDERLINE) != 0,
           clip: if d.width > avail {
             Some((x, y, w, h))
           } else {
@@ -967,6 +974,7 @@ fn draw_block(
       t.align,
       t.font,
       t.color,
+      t.underline,
       t.clip is Some(_),
       kx,
       ky,
@@ -1077,6 +1085,7 @@ fn draw(app : App, sv : SheetView) -> Unit {
           head_font,
           "#555555",
           false,
+          false,
           0.0,
           0.0,
           0.0,
@@ -1107,6 +1116,7 @@ fn draw(app : App, sv : SheetView) -> Unit {
           1,
           head_font,
           "#555555",
+          false,
           false,
           0.0,
           0.0,

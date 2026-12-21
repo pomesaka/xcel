@@ -47,6 +47,8 @@ fn patch(
   horizontal? : @core.HAlign,
   vertical? : @core.VAlign,
   wrap? : Bool,
+  font_color? : @core.FontColorPatch,
+  underline? : Bool,
 ) -> @core.FormatPatch {
   {
     num_fmt: num_fmt.map(c => @core.NumFmtSpec::Code(c)),
@@ -56,6 +58,8 @@ fn patch(
     horizontal,
     vertical,
     wrap,
+    font_color,
+    underline,
   }
 }
 
@@ -487,4 +491,64 @@ test "with_format: 斜体と太字は、元のフォントのほかの項目を�
   let off = st.with_format(on, patch(italic=false)).unwrap().value
   assert_eq(st.cell_formats[off].font_id, 0)
   assert_eq(st.fonts.length(), fonts)
+}
+
+///|
+test "with_format: 文字の色と下線は、元のフォントのほかの項目を残して替え、下線の種類を保つ" {
+  let blue : @core.Color = Rgb(0x0563C1)
+  // (名前, 元のフォント, 指定, 期待するフォント)
+  let cases : Array[(String, @core.Font, @core.FormatPatch, @core.Font)] = [
+    (
+      "太字に色を付ける",
+      { ..@core.Font::default(), bold: true, },
+      patch(font_color=SetColor(blue)),
+      { ..@core.Font::default(), bold: true, color: Some(blue), },
+    ),
+    (
+      "none は色を外して自動の色にする",
+      { ..@core.Font::default(), color: Some(Theme(1, 0.0)), },
+      patch(font_color=AutoColor),
+      @core.Font::default(),
+    ),
+    (
+      "下線の無いフォントには一本線",
+      @core.Font::default(),
+      patch(underline=true),
+      { ..@core.Font::default(), underline: Some(Single), },
+    ),
+    (
+      "二重線のフォントに付けても二重線のまま",
+      { ..@core.Font::default(), underline: Some(Double), },
+      patch(underline=true, font_color=SetColor(blue)),
+      { ..@core.Font::default(), underline: Some(Double), color: Some(blue), },
+    ),
+    (
+      "会計の下線も外す",
+      { ..@core.Font::default(), underline: Some(DoubleAccounting), },
+      patch(underline=false),
+      @core.Font::default(),
+    ),
+  ]
+  for c in cases {
+    let st = @core.StyleTable::new()
+    st.fonts.push(c.1)
+    st.cell_formats.push(@core.CellFormat::new(font_id=1))
+    let got = st.with_format(1, c.2).unwrap().value
+    assert_eq(st.fonts[st.cell_formats[got].font_id], c.3, msg=c.0)
+  }
+}
+
+///|
+test "with_format: 下線と色が変わらない指定は、フォントも書式も足さない" {
+  let st = @core.StyleTable::new()
+  st.fonts.push({ ..@core.Font::default(), underline: Some(Double), })
+  st.cell_formats.push(@core.CellFormat::new(font_id=1))
+  let fonts = st.fonts.length()
+  let got = st.with_format(1, patch(underline=true)).unwrap().value
+  assert_eq(got, 1)
+  assert_eq(st.fonts.length(), fonts)
+  // 付けて外すと、元のフォントに戻る
+  let on = st.with_format(0, patch(underline=true)).unwrap().value
+  let off = st.with_format(on, patch(underline=false)).unwrap().value
+  assert_eq(st.cell_formats[off].font_id, 0)
 }

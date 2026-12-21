@@ -493,8 +493,12 @@ fn parse_command_op(
     "format" => {
       let (pos, flags) = parse_flags(
         rest,
-        ["sheet", "num-fmt", "fill", "align", "valign", "border", "line"],
-        switches=["bold", "no-bold", "wrap", "no-wrap"],
+        [
+          "sheet", "num-fmt", "fill", "color", "align", "valign", "border", "line",
+        ],
+        switches=[
+          "bold", "no-bold", "wrap", "no-wrap", "underline", "no-underline",
+        ],
       )
       guard pos is [path, r] else { raise bad() }
       // 番地は Excel と同じく小文字でも受ける
@@ -514,6 +518,24 @@ fn parse_command_op(
         (true, false) => Some(true)
         (false, true) => Some(false)
         (false, false) => None
+      }
+      let underline = match
+        (flags.has("underline"), flags.has("no-underline")) {
+        (true, true) =>
+          raise UsageError(
+            "--underline と --no-underline は一緒に使えない",
+          )
+        (true, false) => Some(true)
+        (false, true) => Some(false)
+        (false, false) => None
+      }
+      let font_color = match flags.get("color") {
+        Some(c) =>
+          match @view.parse_font_color(c) {
+            Some(x) => Some(x)
+            None => raise UsageError("bad --color \{c}: #RRGGBB or none")
+          }
+        None => None
       }
       let fill = match flags.get("fill") {
         Some(f) =>
@@ -551,6 +573,8 @@ fn parse_command_op(
         horizontal,
         vertical,
         wrap,
+        font_color,
+        underline,
       }
       // 名前の検査と line だけの指定は、本文と同じ @view.parse_range_border で断る
       let border = match
@@ -560,7 +584,7 @@ fn parse_command_op(
       }
       guard border is Some(_) || patch != @core.FormatPatch::none() else {
         raise UsageError(
-          "--num-fmt、--bold、--no-bold、--fill、--align、--valign、--wrap、--no-wrap、--border のどれかを渡す",
+          "--num-fmt、--bold、--no-bold、--fill、--color、--underline、--no-underline、--align、--valign、--wrap、--no-wrap、--border のどれかを渡す",
         )
       }
       {

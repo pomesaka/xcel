@@ -130,11 +130,14 @@ fn save_styles(
     let items = StringBuilder()
     let n = first("fonts", parts.fonts.length())
     for i, f in styles.fonts[n:] {
-      match styles.font_derived_from(n + i).bind(base => old_fonts.get(base)) {
-        // フォントの大きさと名前をモデルが持たないので、元の <font> を写して太字と斜体だけを替える。CT_Font の子は
+      match
+        styles
+        .font_derived_from(n + i)
+        .bind(b => old_fonts.get(b).map(text => (b, text))) {
+        // フォントの大きさと名前をモデルが持たないので、元の <font> を写して太字、斜体、下線、色だけを替える。CT_Font の子は
         // 順を問わない（sml.xsd の CT_Font は xsd:choice maxOccurs="unbounded"。scripts/save-validate.sh が取る
         // ECMA-376 の版で確かめた）ので、足す子は先頭に置いてよい
-        Some(text) => {
+        Some((base, text)) => {
           let flag = (on : Bool, name : String) => {
             if on {
               Some("<\{p}\{name}/>")
@@ -143,7 +146,30 @@ fn save_styles(
             }
           }
           let text = set_child(part, text, "b", flag(f.bold, "b"))
-          items.write_string(set_child(part, text, "i", flag(f.italic, "i")))
+          let text = set_child(part, text, "i", flag(f.italic, "i"))
+          // 下線と色は、元のフォントから変わったときだけ書き換える（読んだ二重線や知らない val、テーマの色のバイトを残す）
+          let from = styles.fonts[base]
+          let text = if f.underline != from.underline {
+            set_child(
+              part,
+              text,
+              "u",
+              f.underline.map(u => underline_xml(p, u)),
+            )
+          } else {
+            text
+          }
+          let text = if f.color != from.color {
+            set_child(
+              part,
+              text,
+              "color",
+              f.color.map(c => "<\{p}color \{color_attrs(c)}/>"),
+            )
+          } else {
+            text
+          }
+          items.write_string(text)
         }
         None if n == 0 => items.write_string(font_xml(p, f))
         None =>
@@ -234,7 +260,7 @@ fn stylesheet_insert_at(
 }
 
 ///|
-/// 元の `<font>` の無いフォントを書く `<font>`。モデルが持つ太字、斜体、色だけを書き、大きさと名前は書かない（CT_Font の子はどれも省ける）。
+/// 元の `<font>` の無いフォントを書く `<font>`。モデルが持つ太字、斜体、色、下線だけを書き、大きさと名前は書かない（CT_Font の子はどれも省ける）。
 fn font_xml(p : String, f : @core.Font) -> String {
   let out = StringBuilder()
   if f.bold {
@@ -246,9 +272,23 @@ fn font_xml(p : String, f : @core.Font) -> String {
   if f.color is Some(c) {
     out.write_string("<\{p}color \{color_attrs(c)}/>")
   }
+  if f.underline is Some(u) {
+    out.write_string(underline_xml(p, u))
+  }
   match out.to_string() {
     "" => "<\{p}font/>"
     inner => "<\{p}font>\{inner}</\{p}font>"
+  }
+}
+
+///|
+/// 下線の `<u>`。一本線は val を省く（Excel が書く形）。
+fn underline_xml(p : String, u : @core.Underline) -> String {
+  match u {
+    Single => "<\{p}u/>"
+    Double => "<\{p}u val=\"double\"/>"
+    SingleAccounting => "<\{p}u val=\"singleAccounting\"/>"
+    DoubleAccounting => "<\{p}u val=\"doubleAccounting\"/>"
   }
 }
 

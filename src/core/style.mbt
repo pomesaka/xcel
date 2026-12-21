@@ -5,11 +5,37 @@ pub(all) struct Font {
   bold : Bool
   italic : Bool
   color : Color?
+  /// 下線の種類。None は下線なし（`<u>` が無いか `val="none"`）
+  underline : Underline?
 }
 
 ///|
 pub fn Font::default() -> Font {
-  { bold: false, italic: false, color: None, }
+  { bold: false, italic: false, color: None, underline: None, }
+}
+
+///|
+/// 下線の種類。xlsx の `<u val>`（ST_UnderlineValues の none 以外）。
+#derive(Eq, Debug)
+pub(all) enum Underline {
+  /// `<u/>`、`val="single"`
+  Single
+  /// `val="double"`
+  Double
+  /// `val="singleAccounting"`
+  SingleAccounting
+  /// `val="doubleAccounting"`
+  DoubleAccounting
+}
+
+///|
+/// 文字の色の替え方。
+#derive(Eq, Debug)
+pub(all) enum FontColorPatch {
+  /// 自動の色に戻す（Font.color を None にし、`<color>` を消す）
+  AutoColor
+  /// 色を付ける
+  SetColor(Color)
 }
 
 ///|
@@ -401,6 +427,10 @@ pub(all) struct FormatPatch {
   vertical : VAlign?
   /// 折り返す（wrapText）か
   wrap : Bool?
+  /// 文字の色
+  font_color : FontColorPatch?
+  /// 下線を付けるか外すか。付けるとき、元のフォントに下線があればその種類を保ち、無ければ一本線（Single）にする
+  underline : Bool?
 }
 
 ///|
@@ -414,6 +444,8 @@ pub fn FormatPatch::none() -> FormatPatch {
     horizontal: None,
     vertical: None,
     wrap: None,
+    font_color: None,
+    underline: None,
   }
 }
 
@@ -441,6 +473,8 @@ pub fn StyleTable::with_checked(
     cur.font_id,
     bold=patch.bold,
     italic=patch.italic,
+    color=patch.font_color,
+    underline=patch.underline,
   )
   let fill_id = match patch.fill {
     Some(f) => self.fill_id_for(f.to_fill())
@@ -720,14 +754,17 @@ fn StyleTable::num_fmt_id_for(self : StyleTable, code : String) -> Int32 {
 }
 
 ///|
-/// フォント font_id の太字と斜体だけを替えたフォントの番号（None の項目は替えない）。
+/// フォント font_id の太字、斜体、文字の色、下線だけを替えたフォントの番号（None の項目は替えない）。
+/// 下線を付けるとき、今のフォントに下線があればその種類（二重線など）を保ち、無ければ一本線にする。
 fn StyleTable::font_with(
   self : StyleTable,
   font_id : Int32,
   bold~ : Bool?,
   italic~ : Bool?,
+  color~ : FontColorPatch?,
+  underline~ : Bool?,
 ) -> Int32 {
-  if bold is None && italic is None {
+  if bold is None && italic is None && color is None && underline is None {
     return font_id
   }
   let id = if font_id >= 0 && font_id < self.fonts.length() {
@@ -736,10 +773,23 @@ fn StyleTable::font_with(
     0
   }
   let cur = self.fonts[id]
-  let f = {
-    ..cur,
+  let f : Font = {
     bold: bold.unwrap_or(cur.bold),
     italic: italic.unwrap_or(cur.italic),
+    color: match color {
+      None => cur.color
+      Some(AutoColor) => None
+      Some(SetColor(c)) => Some(c)
+    },
+    underline: match underline {
+      None => cur.underline
+      Some(false) => None
+      Some(true) =>
+        match cur.underline {
+          Some(u) => Some(u)
+          None => Some(Single)
+        }
+    },
   }
   if f == cur {
     return id

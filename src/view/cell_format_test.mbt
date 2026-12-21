@@ -2,7 +2,7 @@
 test "cell_format: セルの xf の太字、塗り、横と縦の揃え、表示の形式を読み、無いものは null にする" {
   let wb = @core.Workbook::new()
   let st = wb.styles
-  st.fonts.push({ bold: true, italic: false, color: None, }) // 1
+  st.fonts.push({ ..@core.Font::default(), bold: true, }) // 1
   st.fills.push(Solid(Rgb(0xFFF2CC))) // 2
   st.cell_formats.push(
     @core.CellFormat::new(font_id=1, horizontal=Center, vertical=Top),

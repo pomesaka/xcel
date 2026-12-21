@@ -2,7 +2,7 @@
 test "SheetShape: 大きさ、固定、結合" {
   let wb = @core.Workbook::new()
   let st = wb.styles
-  st.fonts.push({ bold: true, italic: false, color: None, })
+  st.fonts.push({ ..@core.Font::default(), bold: true, })
   st.fills.push(Solid(Rgb(0xFF0000)))
   st.cell_formats.push(
     @core.CellFormat::new(num_fmt_id=0, font_id=1, fill_id=2),
@@ -191,8 +191,8 @@ test "general_align: 値の型で揃える" {
 fn chunk_book() -> (@core.Workbook, @core.Sheet) {
   let wb = @core.Workbook::new()
   let st = wb.styles
-  st.fonts.push({ bold: true, italic: true, color: None, }) // 1
-  st.fonts.push({ bold: false, italic: false, color: Some(Rgb(0x0000FF)), }) // 2
+  st.fonts.push({ ..@core.Font::default(), bold: true, italic: true, }) // 1
+  st.fonts.push({ ..@core.Font::default(), color: Some(Rgb(0x0000FF)), }) // 2
   st.fills.push(Solid(Rgb(0xFF0000))) // 2
   st.cell_formats.push(
     @core.CellFormat::new(num_fmt_id=0, font_id=1, fill_id=0),
@@ -796,4 +796,49 @@ fn grid_chunk_of(
   cf : (@core.CfPlan, @core.CfEvaluator)?,
 ) -> Json {
   @view.grid_chunk(wb, s, range, colors, cf)
+}
+
+///|
+test "grid_chunk: 下線のあるフォントのセルは、種類に依らず FLAG_UNDERLINE と文字の色を持つ" {
+  let wb = @core.Workbook::new()
+  let st = wb.styles
+  // (下線, 文字の色, 期待する flags の下線のビット)
+  let cases : Array[(@core.Underline?, Int32)] = [
+    (None, 0),
+    (Some(Single), @view.FLAG_UNDERLINE),
+    (Some(Double), @view.FLAG_UNDERLINE),
+    (Some(DoubleAccounting), @view.FLAG_UNDERLINE),
+  ]
+  let s = @core.SheetDraft::new("S")
+  for i, c in cases {
+    st.fonts.push({
+      ..@core.Font::default(),
+      underline: c.0,
+      color: Some(Rgb(0xFF0563C1)),
+    })
+    st.cell_formats.push(@core.CellFormat::new(font_id=i + 1))
+    s.set({ row: i, col: 0, }, @core.Cell::new(Text("x"), style=i + 1)).unwrap()
+  }
+  let s = wb.add_sheet(s).unwrap()
+  let j = @view.grid_chunk(
+    wb,
+    s,
+    @core.Range::parse("A1:A4").unwrap(),
+    { theme: [], indexed: None, },
+    None,
+  )
+  for i, c in cases {
+    let d = cell_of(j, i, 0).unwrap()
+    assert_eq(d.flags & @view.FLAG_UNDERLINE, c.1, msg="\{i}")
+    assert_eq(d.color, Some("#0563C1"), msg="\{i}")
+  }
+  // ほかの旗（太字、斜体、揃えの 2 ビット、数、折り返し、メモ、縦の揃えの 2 ビット）と重ならない
+  let others = @view.FLAG_BOLD |
+    @view.FLAG_ITALIC |
+    (3 << @view.FLAG_ALIGN_SHIFT) |
+    @view.FLAG_NUMBER |
+    @view.FLAG_WRAP |
+    @view.FLAG_NOTE |
+    (3 << @view.FLAG_VALIGN_SHIFT)
+  assert_eq(@view.FLAG_UNDERLINE & others, 0)
 }

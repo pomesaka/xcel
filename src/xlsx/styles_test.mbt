@@ -15,9 +15,9 @@ test "styles: 表示の形式、文字、塗り、セルの書式、差分の書
   let st = book.workbook.styles
   assert_eq(st.custom_num_fmts(), [(164, "\"Q\"0")])
   assert_eq(st.fonts, [
-    { bold: false, italic: false, color: None, },
-    { bold: true, italic: true, color: None, },
-    { bold: false, italic: false, color: None, },
+    { ..@core.Font::default(), },
+    { ..@core.Font::default(), bold: true, italic: true, },
+    { ..@core.Font::default(), },
   ])
   assert_eq(st.fills, [
     NoFill,

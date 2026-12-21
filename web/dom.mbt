@@ -247,6 +247,7 @@ extern "js" fn measure_text(ctx : Ctx, text : String, font : String) -> Double =
 
 ///|
 /// 文字を 1 つ描く。y は文字の下端（ベースライン）。align は 0 左（x が左端）、1 右（x が右端）、2 中央（x が中心）。
+/// underline が真なら、文字の幅だけベースラインの少し下に 1 ピクセルの線を文字の色で引く（canvas の font は下線を持たない）。
 /// clip が真なら (cx, cy, cw, ch) の外を描かない。
 extern "js" fn draw_text(
   ctx : Ctx,
@@ -256,18 +257,24 @@ extern "js" fn draw_text(
   align : Int32,
   font : String,
   color : String,
+  underline : Bool,
   clip : Bool,
   cx : Double,
   cy : Double,
   cw : Double,
   ch : Double,
 ) -> Unit =
-  #|(ctx, text, x, y, align, font, color, clip, cx, cy, cw, ch) => {
+  #|(ctx, text, x, y, align, font, color, underline, clip, cx, cy, cw, ch) => {
   #|  if (clip) { ctx.save(); ctx.beginPath(); ctx.rect(cx, cy, cw, ch); ctx.clip(); ctx.__font = null; }
   #|  if (ctx.__font !== font) { ctx.font = font; ctx.__font = font; }
   #|  ctx.fillStyle = color;
   #|  ctx.textAlign = align === 1 ? "right" : align === 2 ? "center" : "left";
   #|  ctx.fillText(text, x, y);
+  #|  if (underline) {
+  #|    const w = ctx.measureText(text).width;
+  #|    const x0 = align === 1 ? x - w : align === 2 ? x - w / 2 : x;
+  #|    ctx.fillRect(Math.round(x0), Math.round(y) + 2, Math.round(w), 1);
+  #|  }
   #|  if (clip) { ctx.restore(); ctx.__font = null; }
   #|}
 
