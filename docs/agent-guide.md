@@ -337,7 +337,7 @@ xcel shot <book> [--sheet S] [--range A1:I30] [--scale 1-4] --out out.png
 - 範囲の空のセルも、書式だけのセルにする。範囲は 65,536 セルまで（`--border`を渡したときは、外隣の 1 行と 1 列も数える）
 - 返事は `{"version", "sheet", "range", "formatted": [{"at", "style_before", "style_after"}], "skipped": [], "cells": [{"at", "text"}]}`。`formatted`は書式が変わったセル、`cells`は表示の形式が変わって表示の文字が変わった、値のあるセル。何も変わらなければ版は上がらない
 - 書式の変更は`xcel changes`（人の変更の記録）に入らない
-- styles.xml の無いブックは断る。保存は、足した書式、フォント、塗り、罫線、表示の形式を styles.xml の後ろに足し、元の項目は書き換えない。ブックに同じ中身の書式（前の保存で足したものも）があればそれを使うので、開き直して同じ書式を当てても styles.xml は増えない。ただし文字の色、下線、斜体を替えたフォントは、開き直してから同じ指定を当てると、フォントと書式を 1 つずつ足し直す（読んだフォントは、太字のほかが同じバイトのものだけを使い回すため）
+- styles.xml の無いブックは断る。保存は、足した書式、フォント、塗り、罫線、表示の形式を styles.xml の後ろに足し、元の項目は書き換えない。ブックに同じ中身の書式（前の保存で足したものも）があればそれを使うので、開き直して同じ書式を当てても styles.xml は増えない。ただし、テーマの色の文字（Excel の新しいブックの既定のフォント）に`--color`を当てたフォントは、開き直してから同じ指定を当てると、フォントと書式を 1 つずつ足し直す
 - HTTP の`POST /api/format`は、同じ本文（`{"sheet", "range", "num_fmt"?, "bold"?, "fill"?, "color"?, "underline"?, "align"?, "valign"?, "wrap"?, "border"?, "line"?, "base"?}`）を受ける。`border`と`line`は`--border`と`--line`と同じ綴りで、`line`だけを書くと 400。`num_fmt`は表示の形式の文字か、組み込みか numFmts の番号（`14` は開く Excel の言語の日付）。無い番号は 400。東アジアの番号（27〜36、50〜81）は、ブックの numFmts に無ければ地域に依らず 400（形式の文字で渡す）。元に戻すは`{"sheet", "restore": [{"at", "style": style_before, "expect": style_after}]}`で、今の書式の番号が`expect`と違うセルは戻さず`skipped`（`{"at", "why": "changed", "now"}`）に入れる
 
 ## check の提案を直す
