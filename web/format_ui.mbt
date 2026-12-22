@@ -40,7 +40,7 @@ fn FormatAction::parse(kind : String, arg : String) -> FormatAction? {
               @view.parse_border_op(op.to_owned()),
               @view.parse_border_line(line.to_owned()),
             ) {
-            (Some(op), Some(line)) => Some(Border({ op, line, }))
+            (Some(op), Some(line)) => Some(Border({ op, line, color: None, }))
             _ => None
           }
         _ => None
@@ -118,14 +118,14 @@ fn decimals_step(
 /// 罫線のメニューの項目（見せる名前, 引く罫線）。消す「罫線なし」は最後に置く。
 /// 罫線なしは線を引かないが、本文の line は要るので Thin を入れる。
 let border_items : Array[(String, @core.RangeBorder)] = [
-  ("下罫線", { op: Bottom, line: Thin, }),
-  ("上罫線", { op: Top, line: Thin, }),
-  ("左罫線", { op: Left, line: Thin, }),
-  ("右罫線", { op: Right, line: Thin, }),
-  ("外枠", { op: Outside, line: Thin, }),
-  ("格子", { op: All, line: Thin, }),
-  ("太い外枠", { op: Outside, line: Medium, }),
-  ("罫線なし", { op: NoBorder, line: Thin, }),
+  ("下罫線", { op: Bottom, line: Thin, color: None, }),
+  ("上罫線", { op: Top, line: Thin, color: None, }),
+  ("左罫線", { op: Left, line: Thin, color: None, }),
+  ("右罫線", { op: Right, line: Thin, color: None, }),
+  ("外枠", { op: Outside, line: Thin, color: None, }),
+  ("格子", { op: All, line: Thin, color: None, }),
+  ("太い外枠", { op: Outside, line: Medium, color: None, }),
+  ("罫線なし", { op: NoBorder, line: Thin, color: None, }),
 ]
 
 ///|

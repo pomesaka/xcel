@@ -520,6 +520,7 @@ fn parse_command_op(
         rest,
         [
           "sheet", "num-fmt", "fill", "color", "align", "valign", "border", "line",
+          "border-color",
         ],
         switches=[
           "bold", "no-bold", "wrap", "no-wrap", "underline", "no-underline",
@@ -558,7 +559,7 @@ fn parse_command_op(
         Some(c) =>
           match @view.parse_font_color(c) {
             Some(x) => Some(x)
-            None => raise UsageError("bad --color \{c}: #RRGGBB or none")
+            None => raise UsageError("--color は #RRGGBB か none: \{c}")
           }
         None => None
       }
@@ -566,7 +567,7 @@ fn parse_command_op(
         Some(f) =>
           match @view.parse_fill(f) {
             Some(x) => Some(x)
-            None => raise UsageError("bad --fill \{f}: #RRGGBB or none")
+            None => raise UsageError("--fill は #RRGGBB か none: \{f}")
           }
         None => None
       }
@@ -601,9 +602,13 @@ fn parse_command_op(
         font_color,
         underline,
       }
-      // 名前の検査と line だけの指定は、本文と同じ @view.parse_range_border で断る
+      // 名前と色の綴りの検査と、border の無い line と border-color は、本文と同じ @view.parse_range_border で断る
       let border = match
-        @view.parse_range_border(flags.get("border"), flags.get("line")) {
+        @view.parse_range_border(
+          flags.get("border"),
+          flags.get("line"),
+          flags.get("border-color"),
+        ) {
         Ok(b) => b
         Err(m) => raise UsageError(m)
       }

@@ -233,6 +233,18 @@ test "parse_remote: set、changes、save の引数" {
     (
       ["format", "b.xlsx", "A1", "--border", "none", "--bold"],
       "b.xlsx POST /api/format {\"sheet\":\"First\",\"range\":\"A1\",\"border\":\"none\",\"line\":\"thin\",\"bold\":true}",
+    ),
+    // 罫線の色は大文字の #RRGGBB で送る。none は自動の色で、省いたときと同じく送らない
+    (
+      [
+        "format", "b.xlsx", "A8:J8", "--fill", "#F2F2F2", "--border", "all", "--border-color",
+        "#d9d9d9",
+      ],
+      "b.xlsx POST /api/format {\"sheet\":\"First\",\"range\":\"A8:J8\",\"border\":\"all\",\"line\":\"thin\",\"border_color\":\"#D9D9D9\",\"fill\":\"#F2F2F2\"}",
+    ),
+    (
+      ["format", "b.xlsx", "A1", "--border", "bottom", "--border-color", "none"],
+      "b.xlsx POST /api/format {\"sheet\":\"First\",\"range\":\"A1\",\"border\":\"bottom\",\"line\":\"thin\"}",
     ), // --sheet を省いた fix は全部のシートを直すので、最初のシートで埋めない
     (
       ["fix", "b.xlsx", "--rule", "number-as-text,padding-spaces"],
@@ -290,6 +302,9 @@ test "parse_remote: 引数の誤りを断る" {
     ["fix", "b", "--rule", "heavy-borders", "--range", "x", "--sheet", "S"],
     ["format", "b", "A1", "--border", "all", "--line", "thick"],
     ["format", "b", "A1", "--line", "thin"],
+    ["format", "b", "A1", "--bold", "--border-color", "#D9D9D9"],
+    ["format", "b", "A1", "--border", "all", "--border-color", "#D9D9D"],
+    ["format", "b", "A1", "--border", "none", "--border-color", "#D9D9D9"],
     ["set", "b"],
     ["set", "b", "A1"],
     ["set", "b", "A1", "x", "y"],
@@ -739,5 +754,36 @@ test "json_error_at: 標準ライブラリの JSON の誤りの文から、位�
       e => json_error_at(e)
     }
     assert_eq((c.0, got), (c.0, c.1))
+  }
+}
+
+///|
+test "parse_remote: format の色の誤りを日本語で断る（--border-color は --line と同じく本文の欄の名前で返す）" {
+  // (引数, 断りの文)
+  let cases : Array[(Array[String], String)] = [
+    (
+      ["format", "b", "A1", "--color", "red"],
+      "--color は #RRGGBB か none: red",
+    ),
+    (
+      ["format", "b", "A1", "--fill", "#FFF"],
+      "--fill は #RRGGBB か none: #FFF",
+    ),
+    (
+      ["format", "b", "A1", "--border", "all", "--border-color", "gray"],
+      "border_color は #RRGGBB か none: gray",
+    ),
+    (
+      ["format", "b", "A1", "--border-color", "#D9D9D9"],
+      "border_color は border と一緒に書く",
+    ),
+  ]
+  for c in cases {
+    let msg = try remote_args(c.0) catch {
+      UsageError(m) => m
+    } noraise {
+      _ => fail("断らなかった: " + c.0.join(" "))
+    }
+    assert_eq(msg, c.1, msg=c.0.join(" "))
   }
 }

@@ -896,6 +896,7 @@ pub fn Range::to_a1(Self) -> String
 pub(all) struct RangeBorder {
   op : BorderOp
   line : BorderLine
+  color : Color?
 }
 
 #derive(Eq, @debug.Debug)

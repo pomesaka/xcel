@@ -243,7 +243,7 @@ pub fn parse_merge_body(@json.Json, MergeOp) -> Result[MergeBody, String]
 
 pub fn parse_move_body(@json.Json) -> Result[MoveBody, String]
 
-pub fn parse_range_border(String?, String?) -> Result[@core.RangeBorder?, String]
+pub fn parse_range_border(String?, String?, String?) -> Result[@core.RangeBorder?, String]
 
 pub fn parse_read_query(@json.Json) -> Result[ReadQuery, String]
 

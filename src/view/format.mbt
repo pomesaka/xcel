@@ -8,7 +8,7 @@ pub let cell_write_limit : Int32 = 65536
 #derive(Eq, Debug)
 pub(all) enum FormatBody {
   /// `{"sheet", "range", "num_fmt"?（書式の文字か番号）, "bold"?, "fill"?, "color"?, "underline"?, "align"?, "valign"?, "wrap"?,
-  /// "border"?, "line"?}`。
+  /// "border"?, "line"?, "border_color"?}`。
   /// 範囲の全部のセルに、書いた項目だけを当てる。罫線（border）は範囲に対する操作で、サーバーが @core.border_patches で
   /// セルごとの辺の替え方に開く（範囲の外隣のセルも替わる）。patch の border は使わない（読むときに入れない）
   Apply(
@@ -113,7 +113,7 @@ pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
   }
   let patch_keys = [
     "num_fmt", "bold", "fill", "color", "underline", "align", "valign", "wrap", "border",
-    "line",
+    "line", "border_color",
   ]
   let has_patch = patch_keys.iter().any(k => o.contains(k))
   match (o.get("restore"), o.get("range")) {
@@ -121,7 +121,7 @@ pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
     (Some(Array(list)), None) => {
       if has_patch {
         return Err(
-          "restore には num_fmt、bold、fill、color、underline、align、valign、wrap、border、line を書けない",
+          "restore には num_fmt、bold、fill、color、underline、align、valign、wrap、border、line、border_color を書けない",
         )
       }
       guard list.length() <= cell_write_limit else {
@@ -242,7 +242,9 @@ pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
       }
       let border = match
         text("border").bind(b => {
-          text("line").bind(l => parse_range_border(b, l))
+          text("line").bind(l => {
+            text("border_color").bind(c => parse_range_border(b, l, c))
+          })
         }) {
         Ok(b) => b
         Err(m) => return Err(m)
@@ -335,11 +337,13 @@ pub fn parse_border_line(s : String) -> @core.BorderLine? {
 }
 
 ///|
-/// 本文の border と line（CLI の --border と --line）を読む。どちらも無ければ None。line だけ、知らない名前は Err。
-/// line を省けば thin。
+/// 本文の border、line、border_color（CLI の --border、--line、--border-color）を読む。どれも無ければ None。
+/// line を省けば thin。border_color は #RRGGBB（大文字小文字を問わない）か、自動の色の none で、省けば自動の色。
+/// 断るのは、名前と綴りの誤り、border の無い line と border_color、線を引かない border none と border_color の組。
 pub fn parse_range_border(
   border : String?,
   line : String?,
+  color : String?,
 ) -> Result[@core.RangeBorder?, String] {
   let line = match line {
     None => None
@@ -349,12 +353,35 @@ pub fn parse_range_border(
         None => return Err("line は thin か medium: \{s}")
       }
   }
+  // 外の None は書いていない、内の None は自動の色。綴りは文字の色（--color）と同じ
+  let color : @core.Color?? = match color {
+    None => None
+    Some(s) =>
+      match parse_font_color(s) {
+        Some(AutoColor) => Some(None)
+        Some(SetColor(c)) => Some(Some(c))
+        None => return Err("border_color は #RRGGBB か none: \{s}")
+      }
+  }
   match border {
     None if line is Some(_) => Err("line は border と一緒に書く")
+    None if color is Some(_) =>
+      Err("border_color は border と一緒に書く")
     None => Ok(None)
     Some(s) =>
       match parse_border_op(s) {
-        Some(op) => Ok(Some({ op, line: line.unwrap_or(Thin), }))
+        Some(NoBorder) if color is Some(_) =>
+          Err(
+            "border が none のときは線を引かないので、border_color を書けない",
+          )
+        Some(op) =>
+          Ok(
+            Some({
+              op,
+              line: line.unwrap_or(Thin),
+              color: color.unwrap_or(None),
+            }),
+          )
         None =>
           Err(
             "border は bottom、top、left、right、outside、all、none のどれか: \{s}",
@@ -377,9 +404,13 @@ pub fn FormatBody::to_json(self : FormatBody) -> Json {
   match self {
     Apply(range~, patch~, border~, ..) => {
       o["range"] = Json::string(range.to_a1())
-      if border is Some({ op, line, }) {
+      if border is Some({ op, line, color, }) {
         o["border"] = Json::string(border_op_name(op))
         o["line"] = Json::string(border_line_name(line))
+        // 自動の色は書かない（省けば自動）。parse_range_border が作らない色（テーマの色など）も送らない
+        if color is Some(Rgb(v)) {
+          o["border_color"] = Json::string(@core.rgb_hex(v))
+        }
       }
       if patch.num_fmt is Some(spec) {
         o["num_fmt"] = spec.to_json()
