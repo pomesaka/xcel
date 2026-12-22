@@ -58,17 +58,67 @@ test "border_patches: 範囲の操作をセルごとの辺に開き、触れる�
   ]
   for c in cases {
     assert_eq(
-      patches_text(@core.border_patches({ op: c.1, line: Thin, }, c.2)),
+      patches_text(
+        @core.border_patches({ op: c.1, line: Thin, color: None, }, c.2),
+      ),
       c.3,
       msg=c.0,
     )
   }
   // 線は操作の線で、色は自動
   let medium = @core.border_patches(
-    { op: Bottom, line: Medium, },
+    { op: Bottom, line: Medium, color: None, },
     @core.Range::parse("A1").unwrap(),
   )
   assert_eq(medium[0].1.bottom, Some(Draw({ style: Medium, color: None, })))
+}
+
+///|
+test "border_patches: 色は引く辺だけに付き、消す辺は色に依らない" {
+  let gray : @core.Color = Rgb(0xFFD9D9D9)
+  let thin_gray = Some(
+    @core.SidePatch::Draw({ style: Thin, color: Some(gray), }),
+  )
+  // B2:C2 に格子: 中の辺は全部灰色の細い線、外隣の向き合う辺は消すだけ
+  let all = @core.border_patches(
+    { op: All, line: Thin, color: Some(gray), },
+    @core.Range::parse("B2:C2").unwrap(),
+  )
+  for p in all {
+    let (at, patch) = p
+    let sides = [patch.top, patch.right, patch.bottom, patch.left]
+    let inside = at.row == 1 && (at.col == 1 || at.col == 2)
+    for s in sides {
+      match s {
+        None => ()
+        Some(Erase) => assert_false(inside, msg=at.to_a1())
+        Some(Draw(_)) => assert_eq(s, thin_gray, msg=at.to_a1())
+      }
+    }
+  }
+  assert_eq(all.filter(p => p.0.to_a1() == "B2").map(p => p.1), [
+    { top: thin_gray, right: thin_gray, bottom: thin_gray, left: thin_gray, },
+  ])
+  // 太い線にも色が付く
+  let medium = @core.border_patches(
+    { op: Bottom, line: Medium, color: Some(gray), },
+    @core.Range::parse("A1").unwrap(),
+  )
+  assert_eq(
+    medium[0].1.bottom,
+    Some(Draw({ style: Medium, color: Some(gray), })),
+  )
+  // 罫線なしは色に依らず消すだけ
+  assert_eq(
+    @core.border_patches(
+      { op: NoBorder, line: Thin, color: Some(gray), },
+      @core.Range::parse("B2").unwrap(),
+    ),
+    @core.border_patches(
+      { op: NoBorder, line: Thin, color: None, },
+      @core.Range::parse("B2").unwrap(),
+    ),
+  )
 }
 
 ///|

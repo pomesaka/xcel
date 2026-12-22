@@ -170,8 +170,9 @@ test "POST /api/format: 誤った要求は断り、何も変えない" {
       "{\"sheet\":\"Zeta\",\"range\":\"A1\",\"border\":\"all\",\"line\":\"thick\"}",
       400,
     ),
-    // line は border と一緒に書く
+    // line と border_color は border と一緒に書く
     ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"line\":\"thin\"}", 400),
+    ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"border_color\":\"#D9D9D9\"}", 400),
     ("{\"sheet\":\"Zeta\",\"restore\":[],\"border\":\"all\"}", 400),
     // 書式の番号が無ければ、外隣のセルの罫線も替えずに断る
     (
@@ -424,6 +425,67 @@ test "POST /api/format の border: 範囲に罫線を引き、外隣の向き合
   )
   |> ignore
   assert_eq(view(s.book), ["11.1", "....", "....", "111.", "...."])
+}
+
+///|
+test "POST /api/format の border_color: 引く辺に色を付け、保存した <border> に <color rgb> が出て、開き直しても同じ色" {
+  let s = border_state()
+  let e = Edits::new()
+  let (status, _, changed) = parts_of(
+    handle_format(
+      s, e, "{\"sheet\":\"S\",\"range\":\"B2:C2\",\"fill\":\"#F2F2F2\",\"border\":\"all\",\"border_color\":\"#D9D9D9\"}",
+    ),
+    e,
+  )
+  assert_eq((status, changed), (200, true))
+  let gray : @core.BorderSide? = Some({
+    style: Thin,
+    color: Some(Rgb(0xFFD9D9D9)),
+  })
+  let border_of = (wb : @core.Workbook, a1 : String) => {
+    let st = wb.styles
+    let style = wb
+      .sheet_at(0)
+      .unwrap()
+      .get(@core.CellRef::parse(a1).unwrap())
+      .map(c => c.style)
+      .unwrap_or(0)
+    st.borders[st.cell_formats[style].border_id]
+  }
+  let boxed : @core.Border = {
+    left: gray,
+    right: gray,
+    top: gray,
+    bottom: gray,
+  }
+  assert_eq(border_of(s.book, "B2"), boxed)
+  assert_eq(border_of(s.book, "C2"), boxed)
+  let styles = saved_styles(s)
+  assert_true(
+    styles.contains(
+      "<left style=\"thin\"><color rgb=\"FFD9D9D9\"/></left><right style=\"thin\"><color rgb=\"FFD9D9D9\"/></right>",
+    ),
+    msg=styles,
+  )
+  let reopened = @xlsx.Book::open(saved_bytes(s)) catch { e => abort("\{e}") }
+  assert_eq(border_of(reopened.workbook, "B2"), boxed)
+  // 開き直して、離れたセル E5 に同じ色の 4 辺を引いても、読んだ罫線を使い、<borders> は増えない
+  let again = State::new(
+    "b.xlsx",
+    File(path="/w/b.xlsx", book=reopened),
+    46024.0,
+  )
+  let before = again.book.styles.borders.length()
+  let e2 = Edits::new()
+  let (status, _, _) = parts_of(
+    handle_format(
+      again, e2, "{\"sheet\":\"S\",\"range\":\"E5\",\"border\":\"outside\",\"border_color\":\"#d9d9d9\"}",
+    ),
+    e2,
+  )
+  assert_eq(status, 200)
+  assert_eq(border_of(again.book, "E5"), boxed)
+  assert_eq(again.book.styles.borders.length(), before)
 }
 
 ///|

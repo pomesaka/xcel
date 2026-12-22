@@ -21,7 +21,7 @@ pub(all) enum BorderOp {
 }
 
 ///|
-/// 操作で引く線。色は自動（黒）だけ。
+/// 操作で引く線の太さ。色は RangeBorder の color が持つ。
 #derive(Eq, Debug)
 pub(all) enum BorderLine {
   Thin
@@ -37,11 +37,13 @@ pub fn BorderLine::side(self : BorderLine) -> BorderSide {
 }
 
 ///|
-/// 範囲に引く罫線。操作と線の組。
+/// 範囲に引く罫線。操作、線、色の組。color が None なら自動の色（BorderSide.color の写し）。
+/// NoBorder では線と色を使わない。
 #derive(Eq, Debug)
 pub(all) struct RangeBorder {
   op : BorderOp
   line : BorderLine
+  color : Color?
 }
 
 ///|
@@ -94,10 +96,10 @@ pub fn border_patches(
   border : RangeBorder,
   range : Range,
 ) -> Array[(CellRef, BorderPatch)] {
-  let { op, line, } = border
+  let { op, line, color, } = border
   let edge = match op {
     NoBorder => Some(SidePatch::Erase)
-    _ => Some(Draw(line.side()))
+    _ => Some(Draw({ ..line.side(), color, }))
   }
   let inner = match op {
     All => edge

@@ -109,7 +109,7 @@ test "format_patch: 操作を書式の差分にし、太字と揃えは打つ先
     ),
     (
       "罫線は差分に入れない（本文の border で送る）",
-      Border({ op: All, line: Thin, }),
+      Border({ op: All, line: Thin, color: None, }),
       Some(plain),
       none,
     ),
@@ -134,9 +134,21 @@ test "FormatAction::parse: 帯のボタンの綴りを読み、読めないも�
     ("num", "0.00", Some(NumFmt("0.00"))),
     ("num", "", None),
     ("italic", "", None),
-    ("border", "bottom thin", Some(Border({ op: Bottom, line: Thin, }))),
-    ("border", "outside medium", Some(Border({ op: Outside, line: Medium, }))),
-    ("border", "none thin", Some(Border({ op: NoBorder, line: Thin, }))),
+    (
+      "border",
+      "bottom thin",
+      Some(Border({ op: Bottom, line: Thin, color: None, })),
+    ),
+    (
+      "border",
+      "outside medium",
+      Some(Border({ op: Outside, line: Medium, color: None, })),
+    ),
+    (
+      "border",
+      "none thin",
+      Some(Border({ op: NoBorder, line: Thin, color: None, })),
+    ),
     ("border", "diagonal thin", None),
     ("border", "bottom thick", None),
     ("border", "bottom", None),
