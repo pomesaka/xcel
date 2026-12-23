@@ -139,3 +139,22 @@ test "hyperlink_target: いちばん外の HYPERLINK の第 1 引数" {
     assert_eq(@formula.hyperlink_target(@formula.parse(c.0), env), c.1, msg=c.0)
   }
 }
+
+///|
+test "is_hyperlink: いちばん外（括弧は外す）が引数の数の合う HYPERLINK の呼び出しか" {
+  let cases : Array[(String, Bool)] = [
+    ("HYPERLINK(\"https://example.com\",\"表示\")", true),
+    ("hyperlink(\"#S!A1\")", true),
+    ("((HYPERLINK(A1)))", true),
+    // 行き先が空でも、式の形はリンク
+    ("HYPERLINK(\"\")", true),
+    ("HYPERLINK()", false),
+    ("HYPERLINK(\"a\",\"b\",\"c\")", false),
+    ("IF(TRUE,HYPERLINK(\"a\"))", false),
+    ("HYPERLINK(\"a\")&\"x\"", false),
+    ("SUM(A1)", false),
+  ]
+  for c in cases {
+    assert_eq(@formula.is_hyperlink(@formula.parse(c.0)), c.1, msg=c.0)
+  }
+}

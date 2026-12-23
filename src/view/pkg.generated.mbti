@@ -135,7 +135,9 @@ pub fn fit_row_spans(TextLayout, Array[Int32], (Int32) -> Double?, (String, Font
 
 pub fn fit_rows(@core.Workbook, @core.Sheet, Int32, Int32, (String, FontWeight) -> Double) -> Array[SizeSpan]
 
-pub fn fix_edits(@core.Workbook, Array[CheckRule], sheet? : String, range? : @core.Range, limits? : LayoutLimits) -> Result[FixPlan, String]
+pub fn fix_edits(@core.Workbook, Array[CheckRule], sheet? : String, range? : @core.Range, limits? : LayoutLimits, hyperlinks~ : (String) -> Array[(@core.Range, String)]) -> Result[FixPlan, String]
+
+pub fn font_color_name(@core.FontColorPatch) -> String?
 
 pub let font_px : Double
 
@@ -345,7 +347,7 @@ pub fn span_avail_px(Int32, Int32, (Int32) -> Double) -> Double
 
 pub let sse_events : ReadOnlyArray[SseEvent]
 
-pub fn suggestions(@core.Workbook, CheckOptions) -> Suggestions
+pub fn suggestions(@core.Workbook, CheckOptions, hyperlinks~ : (String) -> Array[(@core.Range, String)]) -> Suggestions
 
 pub fn table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[Table, ViewError]
 
@@ -654,6 +656,7 @@ pub(all) enum CheckRule {
   MissingThousandsSeparator
   UnitInCell
   ItalicOrUnderline
+  UnstyledLink
   HeavyBorders
   LowContrast
   ColumnTooWide
@@ -882,7 +885,7 @@ pub fn Fixed::to_json(Self) -> @json.Json
 #derive(Eq, @debug.Debug)
 pub(all) enum FixedChange {
   Value(before~ : Entry?, after~ : Entry)
-  Format(num_fmt~ : @core.NumFmtSpec?, italic~ : Bool?, border~ : BorderFix?, wrap~ : Bool?, horizontal~ : @core.HAlign?, vertical~ : @core.VAlign?, styles~ : (Int32, Int32)?)
+  Format(num_fmt~ : @core.NumFmtSpec?, italic~ : Bool?, underline~ : Bool?, color~ : @core.FontColorPatch?, border~ : BorderFix?, wrap~ : Bool?, horizontal~ : @core.HAlign?, vertical~ : @core.VAlign?, styles~ : (Int32, Int32)?)
   Width(before~ : Double?, after~ : Double)
   Height(before~ : @core.RowHeight?, after~ : @core.RowHeight?)
 }
@@ -1737,6 +1740,7 @@ pub(all) enum Suggestion {
   NumberInTextColumn(ColumnHits)
   UnitInCell(ColumnHits, unit~ : String)
   ItalicOrUnderline(SheetHits)
+  UnstyledLink(SheetHits)
   HeavyBorders(SheetHits)
   LowContrast(SheetHits)
   ColumnTooWide(sheet~ : String, col~ : Int32, width~ : Double, limit~ : Double)

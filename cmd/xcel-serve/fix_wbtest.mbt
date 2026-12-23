@@ -220,7 +220,7 @@ fn layout_left(s : State) -> Array[Int32] {
     ..@view.CheckOptions::default(),
     profile: Report,
   }
-  let found = @view.suggestions(s.book, options)
+  let found = @view.suggestions(hyperlinks=_ => [], s.book, options)
   ["column-too-wide", "row-height-off", "text-clipped", "wrap-bottom-aligned"].map(n => {
       found.summary
       .iter()
@@ -268,4 +268,86 @@ test "POST /api/fix: 段 C の 4 規則を 1 つの版で直すと、check に�
   let (status, again, changed) = fix_send(s, e, body + "}")
   assert_eq((status, changed, e.version.now), (200, false, 1))
   assert_eq(get(again, "fixed"), [])
+}
+
+///|
+/// unstyled-link のテストのブック。S の A1 はハイパーリンクの部品のセル、A2 は HYPERLINK の式のセル、A3 はリンクでない
+/// 文字。どれも書式は無い。
+fn link_state() -> State {
+  let styles = "<fonts count=\"1\"><font><sz val=\"11\"/></font></fonts>" +
+    "<fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills>" +
+    "<borders count=\"1\"><border/></borders>" +
+    "<cellXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/></cellXfs>"
+  let rows = "<row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>資料</t></is></c></row>" +
+    "<row r=\"2\"><c r=\"A2\" t=\"str\"><f>HYPERLINK(\"https://example.com\",\"表示\")</f><v>表示</v></c></row>" +
+    "<row r=\"3\"><c r=\"A3\" t=\"inlineStr\"><is><t>ふつう</t></is></c></row>"
+  let bytes = @testbook.build(
+    @testbook.with_part(
+      @testbook.minimal_parts(styles~),
+      "xl/worksheets/sheet1.xml",
+      Some(
+        @testbook.sheet_xml(
+          rows,
+          after="<hyperlinks><hyperlink ref=\"A1\" location=\"S!A3\"/></hyperlinks>",
+        ),
+      ),
+    ),
+  )
+  let book = @xlsx.Book::open(bytes) catch { e => abort("\{e}") }
+  State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024.0)
+}
+
+///|
+/// unstyled-link だけを見た POST /api/read の check の、当たったセルの数（シートの単位の count）。
+fn unstyled_links_left(s : State, e : Edits) -> Json {
+  let query = @view.ReadQuery::Check(options={
+    ..@view.CheckOptions::default(),
+    rules: [UnstyledLink],
+    no_rules: [InconsistentFormula, OmitsAdjacent],
+  })
+  let (status, j) = read_reply(s, e, query.to_json().stringify())
+  assert_eq(status, 200, msg=j.stringify()) catch {
+    err => abort("\{err}")
+  }
+  match get(j, "suggestions") {
+    Array([]) => Json::number(0.0)
+    Array([one]) => get(one, "count")
+    other =>
+      abort(
+        "unstyled-link の提案が 2 件以上ある: \{other.stringify()}",
+      )
+  }
+}
+
+///|
+test "POST /api/fix の unstyled-link: 部品と HYPERLINK の式のセルに下線とリンクの色を当て、check に残らない" {
+  let s = link_state()
+  let e = Edits::new()
+  assert_eq(unstyled_links_left(s, e), Json::number(2.0))
+  let name = s.book.sheet_at(0).unwrap().name()
+  let (status, reply, changed) = fix_send(
+    s,
+    e,
+    Json::object({ "sheet": Json::string(name), "rules": ["unstyled-link"] }).stringify(),
+  )
+  assert_eq((status, changed), (200, true), msg=reply.stringify())
+  assert_eq(fixed_ats(reply), ["unstyled-link A1", "unstyled-link A2"])
+  let font_at = (a1 : String) => {
+    let style = s.book
+      .sheet_at(0)
+      .unwrap()
+      .get(@core.CellRef::parse(a1).unwrap())
+      .unwrap().style
+    s.book.styles.fonts[s.book.styles.cell_formats[style].font_id]
+  }
+  for a1 in ["A1", "A2"] {
+    let f = font_at(a1)
+    assert_eq(
+      (f.underline, f.color),
+      (Some(Single), Some(Rgb(0xFF0563C1))),
+      msg=a1,
+    )
+  }
+  assert_eq(font_at("A3").underline, None)
+  assert_eq(unstyled_links_left(s, e), Json::number(0.0))
 }

@@ -8,6 +8,7 @@ fn sheet_suggestions(
   book : @core.Workbook,
   sheet : @core.Sheet,
   rules : Array[CheckRule],
+  hyperlinks : Array[(@core.Range, String)],
 ) -> Array[Suggestion] {
   let name = sheet.name()
   let out : Array[Suggestion] = []
@@ -62,6 +63,11 @@ fn sheet_suggestions(
   if on(ItalicOrUnderline) &&
     sheet_hits(name, runs(italic_cells(book, sheet))) is Some(h) {
     out.push(ItalicOrUnderline(h))
+  }
+  if on(UnstyledLink) &&
+    sheet_hits(name, runs(unstyled_link_cells(book, sheet, hyperlinks)))
+    is Some(h) {
+    out.push(UnstyledLink(h))
   }
   if on(HeavyBorders) &&
     sheet_hits(name, runs(heavy_border_cells(book, sheet))) is Some(h) {
@@ -527,6 +533,55 @@ fn unit_columns(sheet : @core.Sheet) -> Array[Suggestion] {
     }
   }
   out
+}
+
+///|
+/// unstyled-link。値か式のあるリンクのセル（いちばん外が HYPERLINK の式か、ハイパーリンクの部品の範囲の中）で、
+/// フォントに下線が無いもの。色でなく下線で見るのは、テーマの色や独自の青をリンクの色と見分けられないため。
+/// 値の文字が URL のセル（画面は ⌘-クリックで開く）は見ない。文字が URL に見えるので、書式が無くても分かる。
+/// FIXME: italic-or-underline が下線も見るようにするときは、リンクのセルを外す。unstyled-link が付けた下線を消し合う
+fn unstyled_link_cells(
+  book : @core.Workbook,
+  sheet : @core.Sheet,
+  hyperlinks : Array[(@core.Range, String)],
+) -> Array[@core.CellRef] {
+  let cells = sheet.content_cells().collect()
+  // 部品の範囲が覆う値のセル。範囲がセルの数より小さければ範囲のセルを引き、大きければ値のセルを範囲と比べる。
+  // セルごとに部品の全部と比べると、セルごとにリンクを付けたシートで、セルの数の 2 乗になる
+  let linked : Map[@core.CellRef, Bool] = Map([])
+  for h in hyperlinks {
+    let r = h.0
+    let area = (r.end.row - r.start.row + 1).to_int64() *
+      (r.end.col - r.start.col + 1).to_int64()
+    if area <= cells.length().to_int64() {
+      for row in r.start.row..<=r.end.row {
+        for col in r.start.col..<=r.end.col {
+          linked[{ row, col, }] = true
+        }
+      }
+    } else {
+      for p in cells {
+        if r.contains(p.0) {
+          linked[p.0] = true
+        }
+      }
+    }
+  }
+  cells
+  .filter(p => {
+    let (at, cell) = p
+    look_of(book.styles, cell.style).font.underline is None &&
+    (linked.contains(at) || hyperlink_formula(cell))
+  })
+  .map(p => p.0)
+}
+
+///|
+/// セルの式のいちばん外が HYPERLINK か。読めない式は違うと見る。
+fn hyperlink_formula(cell : @core.Cell) -> Bool {
+  guard cell.formula is Some(f) else { return false }
+  let e = @formula.parse(f.text) catch { _ => return false }
+  @formula.is_hyperlink(e)
 }
 
 ///|

@@ -1172,9 +1172,10 @@ fn draw(app : App, sv : SheetView) -> Unit {
   draw_clip_mark(app, sv, vw, vh)
   draw_fill_mark(app, sv, vw, vh)
   draw_filter_buttons(app, sv, vw, vh)
-  // コメントの丸とメモの三角は選択の枠の上に描く（1 セルを選んでいると、枠が角の印を覆うため）
+  // コメントの丸、メモの三角、リンクの三角は選択の枠の上に描く（1 セルを選んでいると、枠が角の印を覆うため）
   draw_comment_corners(app, sv, vw, vh)
   draw_note_corners(app, sv, vw, vh)
+  draw_link_corners(app, sv, vw, vh)
   render_note(app, sv, vw, vh)
   render_link(app, sv, vw, vh)
   render_compose_anchor(app, sv, vw, vh)

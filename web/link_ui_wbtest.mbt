@@ -66,3 +66,33 @@ test "grid_cursor: 開くキーを押してリンクに載せたときだけ指�
     )
   }
 }
+
+///|
+test "link_mark_cells: 件の覆う文字のあるセルに 1 回ずつ。範囲の件は中のセルに広げ、結合の中は左上だけ" {
+  let r = (a : String) => @core.Range::parse(a).unwrap()
+  // 文字のあるセル: A1、B2（結合 B2:C3 の左上）、C3（結合の中）、E1、E3。E2 は空
+  let filled = [(0, 0), (1, 1), (2, 2), (0, 4), (2, 4)]
+  let shown = (row : Int32, col : Int32) => filled.contains((row, col))
+  let merges : Array[Merge] = [{ r0: 1, c0: 1, r1: 2, c1: 2, }]
+  let cases : Array[
+    (String, Array[(@core.Range, String)], Array[(Int32, Int32)]),
+  ] = [
+    (
+      "セルの件",
+      [(r("A1"), "https://example.com"), (r("B2"), "#S!A1"), (r("C3"), "#S!A1")],
+      [(0, 0), (1, 1)],
+    ),
+    // 部品の範囲 E1:E3 は、文字のある E1 と E3 に。同じセルのセルの件と範囲の件は 1 回
+    (
+      "範囲の件",
+      [(r("E1"), "#S!A1"), (r("E1:E3"), "#S!A1")],
+      [(0, 4), (2, 4)],
+    ),
+    // 範囲の先頭が空でも、中の文字のあるセルに描く
+    ("先頭が空の範囲", [(r("D1:E2"), "#S!A1")], [(0, 4)]),
+    ("件が無い", [], []),
+  ]
+  for c in cases {
+    assert_eq(link_mark_cells(c.1, merges, shown), c.2, msg=c.0)
+  }
+}

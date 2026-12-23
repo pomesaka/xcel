@@ -29,6 +29,7 @@ fn handle_fix(
       sheet?=req.sheet,
       range?=req.range,
       limits=req.limits,
+      hyperlinks=name => state.part_links(name, edits.version.now),
     ) {
     Ok(p) => p
     Err(m) => return Err(refused(400, m))

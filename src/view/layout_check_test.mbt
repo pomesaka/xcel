@@ -63,7 +63,7 @@ fn layout_hits(
     no_rules: [InconsistentFormula, OmitsAdjacent],
     limits,
   }
-  @view.suggestions(wb, options).found.map(s => {
+  @view.suggestions(hyperlinks=_ => [], wb, options).found.map(s => {
     guard s.to_json() is Object(o) && o.get("at") is Some(String(at)) else {
       return "?"
     }
@@ -328,22 +328,23 @@ test "段 C の提案: 行の単位はその行のセルの前、同じ行に何
     ..@view.CheckOptions::default(),
     profile: Report,
   }
-  let got = @view.suggestions(wb, options).found.filter_map(s => {
-    guard s.to_json() is Object(o) &&
-      o.get("rule") is Some(String(rule)) &&
-      o.get("at") is Some(String(at)) else {
-      return None
-    }
-    if rule
-      is ("row-height-off"
-      | "wrap-bottom-aligned"
-      | "text-clipped"
-      | "too-many-lines") {
-      Some(rule + " " + at)
-    } else {
-      None
-    }
-  })
+  let got = @view.suggestions(hyperlinks=_ => [], wb, options).found.filter_map(s => {
+      guard s.to_json() is Object(o) &&
+        o.get("rule") is Some(String(rule)) &&
+        o.get("at") is Some(String(at)) else {
+        return None
+      }
+      if rule
+        is ("row-height-off"
+        | "wrap-bottom-aligned"
+        | "text-clipped"
+        | "too-many-lines") {
+        Some(rule + " " + at)
+      } else {
+        None
+      }
+    },
+  )
   assert_eq(got, [
     "row-height-off 5:5", "wrap-bottom-aligned 5:5", "too-many-lines A5", "text-clipped B5",
   ])
@@ -366,20 +367,21 @@ test "段 C の提案の JSON" {
     profile: Report,
     no_rules: [InconsistentFormula, OmitsAdjacent],
   }
-  let got = @view.suggestions(wb, options).found.filter_map(s => {
-    let j = s.to_json()
-    guard j is Object(o) &&
-      o.get("rule") is Some(String(r)) &&
-      r
-      is ("column-too-wide"
-      | "too-many-lines"
-      | "row-height-off"
-      | "text-clipped"
-      | "wrap-bottom-aligned") else {
-      return None
-    }
-    Some(j)
-  })
+  let got = @view.suggestions(hyperlinks=_ => [], wb, options).found.filter_map(s => {
+      let j = s.to_json()
+      guard j is Object(o) &&
+        o.get("rule") is Some(String(r)) &&
+        r
+        is ("column-too-wide"
+        | "too-many-lines"
+        | "row-height-off"
+        | "text-clipped"
+        | "wrap-bottom-aligned") else {
+        return None
+      }
+      Some(j)
+    },
+  )
   let limit = @view.LayoutLimits::default().max_col_width()
   json_inspect(got, content=[
     {

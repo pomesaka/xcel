@@ -37,6 +37,8 @@ pub(all) enum Suggestion {
   NumberInTextColumn(ColumnHits)
   UnitInCell(ColumnHits, unit~ : String)
   ItalicOrUnderline(SheetHits)
+  /// 下線の無いリンクのセル
+  UnstyledLink(SheetHits)
   HeavyBorders(SheetHits)
   LowContrast(SheetHits)
   /// 文字のある列の幅（width）が上限（limit。全角 max_col_chars 字の幅）を超える。どちらも文字の幅が単位
@@ -91,6 +93,7 @@ pub fn Suggestion::rule(self : Suggestion) -> CheckRule {
     NumberInTextColumn(_) => NumberInTextColumn
     UnitInCell(_, ..) => UnitInCell
     ItalicOrUnderline(_) => ItalicOrUnderline
+    UnstyledLink(_) => UnstyledLink
     HeavyBorders(_) => HeavyBorders
     LowContrast(_) => LowContrast
     ColumnTooWide(..) => ColumnTooWide
@@ -122,6 +125,7 @@ fn Suggestion::position(self : Suggestion) -> (Int32, Int32) {
     | DefaultSheetName(..)
     | EmptySheet(..)
     | ItalicOrUnderline(_)
+    | UnstyledLink(_)
     | HeavyBorders(_)
     | LowContrast(_) => (-2, 0)
   }
@@ -146,8 +150,11 @@ pub fn Suggestion::to_json(self : Suggestion) -> Json {
       o["formula"] = Json::string(formula)
       o["adjacent"] = Json::string(adjacent.to_a1())
     }
-    MergedCells(h) | ItalicOrUnderline(h) | HeavyBorders(h) | LowContrast(h) =>
-      h.put_json(o)
+    MergedCells(h)
+    | ItalicOrUnderline(h)
+    | UnstyledLink(h)
+    | HeavyBorders(h)
+    | LowContrast(h) => h.put_json(o)
     HiddenLines(sheet~, count~, lines~) => {
       o["sheet"] = Json::string(sheet)
       o["count"] = Json::number(count.to_double())
@@ -231,10 +238,12 @@ fn Suggestions::put_json(self : Suggestions, o : Map[String, Json]) -> Unit {
 }
 
 ///|
-/// ブックの提案。純粋で、ブックを変えない。
+/// ブックの提案。純粋で、ブックを変えない。hyperlinks はシートの名前から、ハイパーリンクの部品の（範囲, 行き先）
+/// （xlsx の Book::hyperlinks。部品はモデルに入らないので、読む側が渡す）。unstyled-link が使う。
 pub fn suggestions(
   book : @core.Workbook,
   options : CheckOptions,
+  hyperlinks~ : (String) -> Array[(@core.Range, String)],
 ) -> Suggestions {
   let rules = options.selected()
   let all : Array[Suggestion] = []
@@ -246,7 +255,9 @@ pub fn suggestions(
     if rules.contains(CheckRule::OmitsAdjacent) {
       found.append(omits_adjacent(book, sheet))
     }
-    found.append(sheet_suggestions(book, sheet, rules))
+    found.append(
+      sheet_suggestions(book, sheet, rules, hyperlinks(sheet.name())),
+    )
     found.append(
       layout_suggestions(book, sheet, rules, options.limits, estimate_px),
     )

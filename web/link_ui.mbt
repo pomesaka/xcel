@@ -2,8 +2,9 @@
 /// ⌘-クリックしたセルのリンクを開く。行き先は塊が持つ（塊の links。HYPERLINK の式、ハイパーリンクの部品、値の文字の順に
 /// サーバーが @view.cell_link で決める）ので、押した操作の中で window.open する（返事を待ってから開くと、ブラウザが
 /// ポップアップとして止めることがある）。開いてよいかは @view.link_target で決める。
-/// Excel と同じく、リンクのセルも書式のとおりに描き、下線や色は足さない。リンクと分かる手がかりは、セルの下に出す札
-/// （行き先と開き方）と、開くキー（⌘、Mac の外では Ctrl）を押している間の指のカーソルで出す。
+/// Excel と同じく、リンクのセルも書式のとおりに描き、下線や色は足さない。リンクと分かる手がかりは、セルの左下の角の
+/// 三角（draw_link_corners）、セルの下に出す札（行き先と開き方）、開くキー（⌘、Mac の外では Ctrl）を押している間の
+/// 指のカーソルで出す。
 
 ///|
 /// ブックの中の行き先へ、どう移るか。
@@ -285,5 +286,62 @@ fn render_link(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
   }
   if at != "" {
     place_link_card(at)
+  }
+}
+
+///|
+/// 印を描くセル（行, 列）。塊の links の件が覆うセルのうち、文字の見えるセル（shown）だけ（行、列の順に 1 回ずつ）。
+/// 件はセル 1 つのものと、ハイパーリンクの部品の範囲を塊で切ったもの（@view.chunk_links）があるので、範囲は中のセルに
+/// 広げる（塊で切ってあるので、広げても塊の大きさを超えない）。結合の中なら左上のセルだけ（印は結合の全体の角に描く）。
+/// 下線や青の書式でリンクに見えるセルにも描く。印は「⌘-クリックで開ける」の 1 つの意味にし、書式で変えない
+/// （下線は強調にも使い、書式だけではリンクと分からない）。
+fn link_mark_cells(
+  links : Array[(@core.Range, String)],
+  merges : Array[Merge],
+  shown : (Int32, Int32) -> Bool,
+) -> Array[(Int32, Int32)] {
+  let seen : Map[(Int32, Int32), Bool] = Map([])
+  for l in links {
+    for r in l.0.start.row..<=l.0.end.row {
+      for c in l.0.start.col..<=l.0.end.col {
+        let anchor = match merge_at(merges, r, c) {
+          Some(m) => m.r0 == r && m.c0 == c
+          None => true
+        }
+        if anchor && shown(r, c) {
+          seen[(r, c)] = true
+        }
+      }
+    }
+  }
+  let out = seen.keys().collect()
+  out.sort()
+  out
+}
+
+///|
+/// 見えている塊のリンクのセルの左下に三角を描く。右上はメモの三角、左上はコメントの印、右下は選択のフィルハンドルが
+/// 使うので、空いている左下に置く。値と書式は変えない。格子は明暗で変えない白地なので、明のテーマの --info で描く。
+fn draw_link_corners(
+  app : App,
+  sv : SheetView,
+  vw : Double,
+  vh : Double,
+) -> Unit {
+  let color = grid_theme_color("--info")
+  for _, links in sv.links {
+    let shown = (r : Int32, c : Int32) => {
+      sv.cell(r, c) is Some(d) && d.text != ""
+    }
+    for p in link_mark_cells(links, sv.merges, shown) {
+      let (r, c) = p
+      guard cell_in_view(sv, r, c, vw, vh) is Some((x, y, _, h)) else {
+        continue
+      }
+      let (cx, cy) = clip_origin(sv, r, c)
+      clip_begin(app.ctx, cx, cy, vw - cx, vh - cy)
+      fill_corner_bottom_left(app.ctx, x, y + h, 5.0, color)
+      clip_end(app.ctx)
+    }
   }
 }

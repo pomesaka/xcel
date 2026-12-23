@@ -32,8 +32,10 @@ fn fix_of(
   rules : Array[@view.CheckRule],
   sheet? : String,
   range? : String,
+  links~ : Array[(@core.Range, String)] = [],
 ) -> @view.FixPlan {
   @view.fix_edits(
+    hyperlinks=_ => links,
     wb,
     rules,
     sheet?,
@@ -226,6 +228,33 @@ test "italic-or-underline: 値のあるセルの斜体だけを外す" {
 }
 
 ///|
+test "unstyled-link: 下線を付け、書き手が色を選んでいなければ Excel のリンクの色にする" {
+  let wb = one_sheet([])
+  // 既定のフォントはテーマの色（Excel の新しいブックと同じ）。その色のままのセルも、選んでいない色と見る
+  let theme : @core.Color = Theme(1, 0.0)
+  wb.styles.fonts[0] = { ..wb.styles.fonts[0], color: Some(theme), }
+  let red = styled(wb, {
+    ..@core.FormatPatch::none(),
+    font_color: Some(SetColor(Rgb(0xFFFF0000))),
+  })
+  let auto = styled(wb, {
+    ..@core.FormatPatch::none(),
+    font_color: Some(AutoColor),
+    bold: Some(true),
+  })
+  put(wb, "A1", Text("既定"), 0)
+  put(wb, "B1", Text("赤"), red)
+  put(wb, "C1", Text("自動"), auto)
+  let links = [(@core.Range::parse("A1:C1").unwrap(), "https://example.com")]
+  assert_eq(fixed_brief(fix_of(wb, [UnstyledLink], links~)), [
+    "unstyled-link A1 {\"underline\":true,\"color\":\"#0563C1\"}", "unstyled-link B1 {\"underline\":true}",
+    "unstyled-link C1 {\"underline\":true,\"color\":\"#0563C1\"}",
+  ])
+  // 部品を渡さなければ直さない
+  assert_eq(fixed_brief(fix_of(wb, [UnstyledLink])), [])
+}
+
+///|
 test "heavy-borders: 太い線は色を残して細い線に、格子は値のあるセルの縦の線を消す" {
   let red = Some(@core.Color::Rgb(0xFFFF0000))
   let wb = one_sheet([])
@@ -308,12 +337,16 @@ test "sheet と range: sheet を省けば全部のシート、range はその中
 test "fix_edits と parse_fix_body: 直せない規則、知らないシート、sheet の無い range を断る" {
   let wb = one_sheet([sc("A1", " a")])
   let errs : Array[(String, Result[@view.FixPlan, String])] = [
-    ("空", @view.fix_edits(wb, [])),
-    ("propose", @view.fix_edits(wb, [MergedCells])),
-    ("知らないシート", @view.fix_edits(wb, [PaddingSpaces], sheet="X")),
+    ("空", @view.fix_edits(hyperlinks=_ => [], wb, [])),
+    ("propose", @view.fix_edits(hyperlinks=_ => [], wb, [MergedCells])),
+    (
+      "知らないシート",
+      @view.fix_edits(hyperlinks=_ => [], wb, [PaddingSpaces], sheet="X"),
+    ),
     (
       "range だけ",
       @view.fix_edits(
+        hyperlinks=_ => [],
         wb,
         [PaddingSpaces],
         range=@core.Range::parse("A1").unwrap(),
