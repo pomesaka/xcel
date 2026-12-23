@@ -161,7 +161,7 @@ test "段 C の直しの range: 交わる列と行とセルだけ。交わる列
 ///|
 test "too-many-lines は直さない規則なので断る" {
   let wb = laid_book([("A1", Text(zen(20)), wrap_on())])
-  assert_true(@view.fix_edits(wb, [TooManyLines]) is Err(_))
+  assert_true(@view.fix_edits(hyperlinks=_ => [], wb, [TooManyLines]) is Err(_))
   assert_true(@view.parse_fix_body({ "rules": ["too-many-lines"] }) is Err(_))
 }
 

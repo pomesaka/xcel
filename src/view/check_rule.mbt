@@ -33,6 +33,8 @@ pub(all) enum CheckRule {
   UnitInCell
   /// 斜体（下線は段 E で足す。モデルがまだ読まない）
   ItalicOrUnderline
+  /// リンクのセル（HYPERLINK の式か、ハイパーリンクの部品）に下線が無い
+  UnstyledLink
   /// 太い罫線か、全セルの格子
   HeavyBorders
   /// 文字と塗りのコントラストが低い
@@ -178,6 +180,8 @@ pub fn CheckRule::spec(self : CheckRule) -> RuleSpec {
         fix: Fixes,
         profiles: report,
       }
+    UnstyledLink =>
+      { name: "unstyled-link", unit: Sheet, fix: Fixes, profiles: report, }
     HeavyBorders =>
       { name: "heavy-borders", unit: Sheet, fix: Fixes, profiles: report, }
     // どちらの色を変えるかは表の意図で決まるので、案だけ
@@ -221,6 +225,7 @@ pub fn CheckRule::all() -> Array[CheckRule] {
     MissingThousandsSeparator,
     UnitInCell,
     ItalicOrUnderline,
+    UnstyledLink,
     HeavyBorders,
     LowContrast,
     ColumnTooWide,

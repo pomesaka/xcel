@@ -52,9 +52,11 @@ fn brief(s : @view.Suggestion) -> String {
 
 ///|
 fn found_of(cells : Array[SCell]) -> Array[String] {
-  @view.suggestions(suggest_book([("S", cells)]), @view.CheckOptions::default()).found.map(
-    brief,
-  )
+  @view.suggestions(
+    hyperlinks=_ => [],
+    suggest_book([("S", cells)]),
+    @view.CheckOptions::default(),
+  ).found.map(brief)
 }
 
 ///|
@@ -151,7 +153,11 @@ test "inconsistent-formula: 配列数式とこぼれる式、表の計算列の�
   ]
   for k in kinds {
     w.set(sheet, b2, @core.Cell::new(Number(1.0), formula=k.1)) |> ignore
-    let got = @view.suggestions(wb, @view.CheckOptions::default()).found
+    let got = @view.suggestions(
+        hyperlinks=_ => [],
+        wb,
+        @view.CheckOptions::default(),
+      ).found
     assert_eq((k.0, got.length()), (k.0, 0))
   }
   let calc = suggest_book([
@@ -171,7 +177,7 @@ test "inconsistent-formula: 配列数式とこぼれる式、表の計算列の�
   })
   .unwrap()
   assert_eq(
-    @view.suggestions(calc, @view.CheckOptions::default()).found.length(),
+    @view.suggestions(hyperlinks=_ => [], calc, @view.CheckOptions::default()).found.length(),
     0,
   )
 }
@@ -371,7 +377,11 @@ test "suggestions: シートの順、行、列、規則の順に並べ、規則�
     sc("C1", "=SUM(A1:A2)"),
   ]
   let wb = suggest_book([("Z", sheet), ("A", sheet)])
-  let all = @view.suggestions(wb, @view.CheckOptions::default())
+  let all = @view.suggestions(
+    hyperlinks=_ => [],
+    wb,
+    @view.CheckOptions::default(),
+  )
   assert_eq(all.found.map(brief), [
     "omits Z!C1 A3", "inconsistent Z!B2 SUM(A2:A3) -> A2*2", "omits Z!B2 A4", "omits A!C1 A3",
     "inconsistent A!B2 SUM(A2:A3) -> A2*2", "omits A!B2 A4",
@@ -379,7 +389,7 @@ test "suggestions: シートの順、行、列、規則の順に並べ、規則�
   // (上限, 切ったか)。summary はいつも切る前の数（inconsistent 2、omits 4）
   let cases : Array[(Int32, Bool)] = [(1, true), (2, true), (4, false)]
   for c in cases {
-    let got = @view.suggestions(wb, {
+    let got = @view.suggestions(hyperlinks=_ => [], wb, {
       ..@view.CheckOptions::default(),
       limit: c.0,
     })
@@ -392,7 +402,7 @@ test "suggestions: シートの順、行、列、規則の順に並べ、規則�
       msg="limit \{c.0}",
     )
   }
-  let only = @view.suggestions(wb, {
+  let only = @view.suggestions(hyperlinks=_ => [], wb, {
     ..@view.CheckOptions::default(),
     no_rules: [InconsistentFormula],
   })
@@ -411,12 +421,16 @@ test "omits-adjacent: 範囲の上の外が日付の見出しなら出さない"
   let a1 = @core.CellRef::parse("A1").unwrap()
   w.set(sheet, a1, @core.Cell::new(Number(45383.0), style=date_style)) |> ignore
   assert_eq(
-    @view.suggestions(wb, @view.CheckOptions::default()).found.map(brief),
+    @view.suggestions(hyperlinks=_ => [], wb, @view.CheckOptions::default()).found.map(
+      brief,
+    ),
     [],
   )
   w.set(sheet, a1, @core.Cell::new(Number(45383.0))) |> ignore
   assert_eq(
-    @view.suggestions(wb, @view.CheckOptions::default()).found.map(brief),
+    @view.suggestions(hyperlinks=_ => [], wb, @view.CheckOptions::default()).found.map(
+      brief,
+    ),
     ["omits S!A5 A1"],
   )
 }

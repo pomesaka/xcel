@@ -92,6 +92,8 @@ fn fix_change(
         Format(
           num_fmt=Some(Code("#,##0")),
           italic=None,
+          underline=None,
+          color=None,
           border=None,
           wrap=None,
           horizontal=None,

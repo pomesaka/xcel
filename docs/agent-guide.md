@@ -38,7 +38,7 @@
 
 画面のフィルのハンドルのダブルクリックは、`GET /api/fill-down?name=S&range=B1:C1`で下へ埋める範囲を読む。返事は`{"range": "B2:C10"}`か、埋めなければ`{"range": null}`。`range`の左の列、値が無ければ右の列の、すぐ下の行から値の続く最後の行までを、`range`と同じ列の幅で返す。値があるかは`/api/edge`と同じに見る（式のセルも数える、結合は左上、隠れた行は飛ばす）。`range`を読めなければ 400。CLI に同じコマンドは無い
 
-画面では、セルを ⌘-クリック（Mac の外では Ctrl-クリック）するとリンクを開く。行き先は、HYPERLINK の式、ハイパーリンクの部品、値の文字の順に最初のもの。値の文字は、前後の空白を除いた全体が`http://`か`https://`の URL か、ブックのフォルダからの相対パスで拡張子が`.md`、`.html`、`.htm`のものだけをリンクにする（文中の URL は拾わない）。
+画面では、セルを ⌘-クリック（Mac の外では Ctrl-クリック）するとリンクを開く。行き先は、HYPERLINK の式、ハイパーリンクの部品、値の文字の順に最初のもの。値の文字は、前後の空白を除いた全体が`http://`か`https://`の URL か、ブックのフォルダからの相対パスで拡張子が`.md`、`.html`、`.htm`のものだけをリンクにする（文中の URL は拾わない）。行き先のあるセルは、書式に依らず左下の角に青い三角を描く（値と書式は変えない）。
 
 - 相対パスのファイルは、サーバーの`GET /files/<相対パス>`が出し、ブラウザの別のタブで開く。`.md`は生の文字で、`.html`はスクリプトを止めて（`Content-Security-Policy: sandbox`）出す
 - 開けるのはブックのフォルダの下だけ。`..`、絶対パス、`.`で始まる名前（隠しファイル）、フォルダの外を指す symlink は断る。ブックが下のフォルダにあると、上のフォルダの資料は開けない。人に開かせたい資料は、ブックと同じフォルダかその下に置き、そこからの相対パスを書く
@@ -178,6 +178,7 @@ xcel shot <book> [--sheet S] [--range A1:I30] [--scale 1-4] --out out.png
 - `missing-thousands-separator`: 絶対値が 1000 以上の数で、形式が General か桁区切りの無い数の形式。日付、百分率、指数は出さない。列の 1000 以上の数がどれも 1900〜2100 の整数なら、年の列とみて出さない
 - `unit-in-cell`: 同じ列に、数に同じ単位を付けた文字（`100円`、`5 kg`、`30 %`）が 2 つ以上。`unit`はその列で一番多い単位。単位は見出しに書き、セルは数にする
 - `italic-or-underline`: 値か式のあるセルの斜体。下線はまだ見ない
+- `unstyled-link`: 値か式のあるリンクのセル（いちばん外が`HYPERLINK`の式か、Excel の「リンクの挿入」で付くハイパーリンクの部品のセル）で、下線の無いもの。書式の無いリンクは黒の普通の文字に見え、リンクと気づかれない。色でなく下線で見る（テーマの色や独自の青は、リンクの色と見分けられない）。`IF`の中の`HYPERLINK`と、値の文字が URL のセルは見ない
 - `heavy-borders`: 太い線（中、太、二重、中の破線、斜めの破線）の辺のあるセルと、値のあるセルが 20 以上でその 9 割以上が 4 辺とも線の格子なら、その値のあるセル
 - `low-contrast`: 値か式のあるセルで、文字の色と塗りの色のコントラスト比（WCAG）が 3:1 より小さい。自動の文字は黒、塗りの無いセルは白として比べる。テーマや番号の色を解けないセルと、模様の塗りのセルは見ない
 - 列の幅と行の高さと折り返しの規則（下の 5 つ）は、`row-height … fit`と同じく、セルの表示の文字の幅を見積もって数える（隠した行と列のセルと、結合の中の左上以外のセルは見ない）。結合の左上のセルは、結合した見える列の幅の和を置ける幅として数える。左上の行か列を隠した結合は、ほかの列が見えていても数えない。`too-many-lines`は結合したセルも数え、行の高さの規則（`row-height-off`、`wrap-bottom-aligned`）は 1 行だけの結合を数える。2 行以上にまたがる結合の高さは見ない（文字が結合した行の高さの和を超えて縦に切れても、どの規則にも当たらない）。`column-too-wide`と`text-clipped`は結合したセルを見ない。閾値は`--max-col-chars N`（既定 30）、`--max-lines N`（既定 2）、`--height-slack N`（既定 1。0 から）で変える
@@ -206,6 +207,7 @@ xcel shot <book> [--sheet S] [--range A1:I30] [--scale 1-4] --out out.png
 | `missing-thousands-separator` | column | fix |  | ○ |  |
 | `unit-in-cell` | column | propose |  | ○ |  |
 | `italic-or-underline` | sheet | fix |  | ○ |  |
+| `unstyled-link` | sheet | fix |  | ○ |  |
 | `heavy-borders` | sheet | fix |  | ○ |  |
 | `low-contrast` | sheet | propose |  | ○ |  |
 | `column-too-wide` | column | fix |  | ○ |  |
@@ -335,7 +337,7 @@ xcel shot <book> [--sheet S] [--range A1:I30] [--scale 1-4] --out out.png
 
 `xcel format`は、渡した項目だけを変え、ほかの書式（フォントの大きさ、`--border`を渡さなければ罫線）は元のまま残す。値と式は変えない。
 
-- `--num-fmt`は表示の形式の文字（`0.00`、`yyyy/mm/dd`、`#,##0`）。読めない文字は断る。`--bold`と`--no-bold`は太字を付けるか外す。`--fill`は塗りの色か`none`（塗りを外す）。`--color`は文字の色か`none`（自動の色に戻す）。`--underline`と`--no-underline`は下線を付けるか外す。付けるのは一本線で、二重線などの下線が既にあるセルはその種類のまま。リンクのセルをリンクに見せるには`--color #0563C1 --underline`（Excel の既定のハイパーリンクの色）を当てる。文字の色と塗りが近くて読めない組み合わせは断らず、`xcel check`の`low-contrast`が指摘する。`--align`は横の揃え。`--valign`は縦の揃え（xlsx の`vertical`。Excel と同じく既定は`bottom`）。xlsx の縦の両端揃え（`justify`）と均等割り付け（`distributed`）は読んで画面に描く（両端揃えは上、均等割り付けは中央に置く）が、書けない。`--wrap`と`--no-wrap`は、列の幅で折り返して見せるか（xlsx の`wrapText`）を付けるか外す
+- `--num-fmt`は表示の形式の文字（`0.00`、`yyyy/mm/dd`、`#,##0`）。読めない文字は断る。`--bold`と`--no-bold`は太字を付けるか外す。`--fill`は塗りの色か`none`（塗りを外す）。`--color`は文字の色か`none`（自動の色に戻す）。`--underline`と`--no-underline`は下線を付けるか外す。付けるのは一本線で、二重線などの下線が既にあるセルはその種類のまま。リンクのセルをリンクに見せるには`--color #0563C1 --underline`（Excel の既定のハイパーリンクの色）を当てる。下線の無いリンクのセルは`xcel check`の`unstyled-link`が指摘し、`xcel fix --rule unstyled-link`が同じ書式を当てる（色を選んだセルは下線だけ）。画面は、書式に依らずリンクのセルの左下の角に青い三角を描く。文字の色と塗りが近くて読めない組み合わせは断らず、`xcel check`の`low-contrast`が指摘する。`--align`は横の揃え。`--valign`は縦の揃え（xlsx の`vertical`。Excel と同じく既定は`bottom`）。xlsx の縦の両端揃え（`justify`）と均等割り付け（`distributed`）は読んで画面に描く（両端揃えは上、均等割り付けは中央に置く）が、書けない。`--wrap`と`--no-wrap`は、列の幅で折り返して見せるか（xlsx の`wrapText`）を付けるか外す
 - `--border`は範囲に対する罫線の操作で、Excel の罫線のボタンと同じ。`bottom`、`top`、`left`、`right`は範囲のその縁、`outside`は 4 つの縁（内側は変えない）、`all`は縁と内側の境の全部、`none`は縁と内側の線を消す。`--line`は線（`thin`が既定、`medium`は太い線。太い外枠は`--border outside --line medium`）。`--border-color`は引く線の色か`none`（自動の色。省いたときも自動）。`--border`の無い`--line`と`--border-color`、`--border none`と`--border-color`の組は断る
 - 罫線の無い表の行を`--fill`で塗ると、目盛り線が塗りの下に隠れ、行の中の縦の線が消えて見える。線を残すには、目盛り線に近い色で引く（`--fill #F2F2F2 --border all --border-color #D9D9D9`）。引くのは塗った行だけにする。値のあるセルの 9 割以上に 4 辺の線があると、`xcel check`の`heavy-borders`は色に依らず格子と見て、`xcel fix`は値のあるセルの縦の線を消す
 - 罫線は、触れる縁の外隣のセル（範囲の上の行、下の行、左の列、右の列）の向き合う辺を消す。境の線を範囲の側の 1 本にするためで、引くときも消すときも同じ。外隣のセルも`formatted`に入り、元に戻すで戻る
@@ -356,6 +358,7 @@ xcel shot <book> [--sheet S] [--range A1:I30] [--scale 1-4] --out out.png
   - `leading-decimal-point`: 表示の形式の小数点のすぐ前の`#`か`?`を`0`にし、前に桁の字句が無ければ`0`を足す（`#.00`と`.00`は`0.00`、`#,###.##`は`#,##0.##`）
   - `missing-thousands-separator`: 形式を`#,##0`にする。小数は、General なら見えている桁の`0`、`0`と`#`と`.`だけの形式なら今の小数の部分（`0.00`は`#,##0.00`）。ほかの形式（通貨、文字、節の分かれた形式、`000000`のように 0 で桁を埋める形式、指数で見せている数）は直さず`skipped`に`complex-format`で入れる
   - `italic-or-underline`: 斜体を外す
+  - `unstyled-link`: 下線を付ける（`--underline`と同じ一本線）。文字の色が自動か、ブックの既定のフォントの色のままなら、Excel の既定のハイパーリンクの色（`#0563C1`）にする。書き手が選んだ色はそのまま。暗い塗りのセルでは、直した後の`check`に`low-contrast`が出ることがある
   - `heavy-borders`: 太い線の辺を同じ色の細い線にする。格子と見たシートは、値のあるセルの左右の線と、その左右の隣のセルの向かいの辺を消し、横の線だけの表にする
   - `column-too-wide`: 列の幅を`check`の`limit`にし、その幅に収まらなくなる文字のセルだけ折り返し、2 行以上になった行の高さを中身に合わせる。`--range`と交わる列は、列の全部のセルを直す。上限は`--max-col-chars`で変える
   - `row-height-off`の当たる行は`--height-slack`で変える（`check`と同じ閾値を渡す）
@@ -364,7 +367,7 @@ xcel shot <book> [--sheet S] [--range A1:I30] [--scale 1-4] --out out.png
   - `wrap-bottom-aligned`: 当たったセルを上揃えにする
   - `number-in-text-column`: 当たったセルを左揃えにする（値は変えない）。`number-as-text`と一緒に名指すと、数に直す文字のうち当たる連なりにあるものも左揃えにする
   - 行の高さと縦の揃えは、同じ`fix`で直す列の幅と折り返しを当てた後の行の数で決める。書式、列の幅、行の高さ、値の順に当てるので、`padding-spaces`や`number-as-text`と一緒に名指すと、行の高さは値を直す前の文字で数える。値の直しを先に当ててから、段 C の規則を名指す
-- 返事は`{"version", "sheet"?, "dry_run", "fixed", "skipped", "failed", "renamed"?}`。`fixed`は当てた直し（`--dry-run`なら当てる直し）で、並びはシートの順、番地の順。1 件は`{"rules", "sheet", "at", …}`で、`at`はセル（`C7`）か列（`E:E`）か行（`5:5`）。値の直しは`before`と`after`（`set`の`written`と同じ`{"value": …}`の形）、書式の直しは替えた所（`num_fmt`、`italic`、`border`: 辺ごとに`"thin"`か`"erase"`、`wrap`、`horizontal`、`vertical`）と、当てたときだけ`style_before`と`style_after`。列の幅の直しは`before`（`null`は既定の幅）と`after`、行の高さの直しは`before`と`after`が`{"height", "fit"}`（`row-height`の返事の`before`と同じ。`height`の`null`は既定の高さ）。列と行の大きさは、`before`を`col-width`と`row-height`に渡せば戻る。`sheet`は直した最初のシート
+- 返事は`{"version", "sheet"?, "dry_run", "fixed", "skipped", "failed", "renamed"?}`。`fixed`は当てた直し（`--dry-run`なら当てる直し）で、並びはシートの順、番地の順。1 件は`{"rules", "sheet", "at", …}`で、`at`はセル（`C7`）か列（`E:E`）か行（`5:5`）。値の直しは`before`と`after`（`set`の`written`と同じ`{"value": …}`の形）、書式の直しは替えた所（`num_fmt`、`italic`、`underline`、`color`（`format`の`--color`と同じ綴り）、`border`: 辺ごとに`"thin"`か`"erase"`、`wrap`、`horizontal`、`vertical`）と、当てたときだけ`style_before`と`style_after`。列の幅の直しは`before`（`null`は既定の幅）と`after`、行の高さの直しは`before`と`after`が`{"height", "fit"}`（`row-height`の返事の`before`と同じ。`height`の`null`は既定の高さ）。列と行の大きさは、`before`を`col-width`と`row-height`に渡せば戻る。`sheet`は直した最初のシート
 - `skipped`は直さないと決めたセル（`{"rule", "sheet", "at", "why"}`。`why`は`complex-format`か`unreadable-format`）で、終了コードは 0 のまま。`failed`は当てようとして書けなかったもの（`{"sheet", "at"?, "why"}`。`set`の`skipped`と同じ理由か、シートが断った文）で、1 件でもあれば終了コード 1。版は当てる前に上げるので、`failed`だけのときも 1 つ上がる
 - 表の見出しのセルを直して列の名前が変わると、`renamed`に`set`と同じ形で入る
 - 直すものが無いか`--dry-run`なら、版を上げない。直した後に同じ規則で`check`すると、そのセルは当たらない

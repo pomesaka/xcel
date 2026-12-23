@@ -65,6 +65,7 @@ pub fn fix_edits(
   sheet? : String,
   range? : @core.Range,
   limits~ : LayoutLimits = LayoutLimits::default(),
+  hyperlinks~ : (String) -> Array[(@core.Range, String)],
 ) -> Result[FixPlan, String] {
   if fix_request_error(rules, sheet, range) is Some(m) {
     return Err(m)
@@ -80,7 +81,16 @@ pub fn fix_edits(
   let edits = []
   let skipped = []
   for s in sheets {
-    sheet_fixes(book, s, rules, range, limits, edits, skipped)
+    sheet_fixes(
+      book,
+      s,
+      rules,
+      range,
+      limits,
+      hyperlinks(s.name()),
+      edits,
+      skipped,
+    )
   }
   Ok({ edits, skipped, })
 }
@@ -119,12 +129,17 @@ priv struct Pending {
 }
 
 ///|
+/// unstyled-link の直しが当てる文字の色。Excel の既定のハイパーリンクの色（#0563C1）。
+let link_font_color : UInt32 = 0xFF0563C1
+
+///|
 fn sheet_fixes(
   book : @core.Workbook,
   sheet : @core.Sheet,
   rules : Array[CheckRule],
   range : @core.Range?,
   limits : LayoutLimits,
+  hyperlinks : Array[(@core.Range, String)],
   edits : Array[(Array[CheckRule], FixEdit)],
   skipped : Array[FixSkip],
 ) -> Unit {
@@ -217,6 +232,28 @@ fn sheet_fixes(
     for at in italic_cells(book, sheet).filter(inside) {
       let p = at_cell(at, ItalicOrUnderline)
       p.patch = { ..p.patch, italic: Some(false), }
+    }
+  }
+  if rules.contains(UnstyledLink) {
+    let plain = book.styles.fonts.get(0).unwrap_or(@core.Font::default()).color
+    for at in unstyled_link_cells(book, sheet, hyperlinks).filter(inside) {
+      let p = at_cell(at, UnstyledLink)
+      let color = match sheet.get(at) {
+        Some(c) => look_of(book.styles, c.style).font.color
+        None => None
+      }
+      // 書き手が色を選んでいなければ（自動か、ブックの既定のフォントの色）、Excel の既定のハイパーリンクの色にする。
+      // 選んだ色は、リンクの色と見分けられないので変えず、下線だけを付ける
+      let chosen = !(color is (None | Some(Auto))) && color != plain
+      p.patch = {
+        ..p.patch,
+        underline: Some(true),
+        font_color: if chosen {
+          p.patch.font_color
+        } else {
+          Some(SetColor(Rgb(link_font_color)))
+        },
+      }
     }
   }
   if rules.contains(NumberInTextColumn) {

@@ -108,7 +108,7 @@ pub fn answer(query : ReadQuery, src : ReadSource) -> Json raise ReadError {
         "broken_refs": broken_refs_json(broken_refs(src.book)),
         "warnings": Json::array(src.warnings.map(w => Json::string(w))),
       }
-      suggestions(src.book, options).put_json(o)
+      suggestions(src.book, options, hyperlinks=src.hyperlinks).put_json(o)
       Json::object(o)
     }
   }

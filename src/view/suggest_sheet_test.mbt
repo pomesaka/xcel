@@ -29,13 +29,17 @@ fn draft_book(
 
 ///|
 /// 1 つの規則だけを当てた提案を、`シート 番地 件数 [見本]` の短い文にする。
-fn only(wb : @core.Workbook, rule : @view.CheckRule) -> Array[String] {
+fn only(
+  wb : @core.Workbook,
+  rule : @view.CheckRule,
+  links~ : Array[(@core.Range, String)] = [],
+) -> Array[String] {
   let options : @view.CheckOptions = {
     ..@view.CheckOptions::default(),
     rules: [rule],
     no_rules: [InconsistentFormula, OmitsAdjacent],
   }
-  @view.suggestions(wb, options).found.map(s => {
+  @view.suggestions(hyperlinks=_ => links, wb, options).found.map(s => {
     guard s.to_json() is Object(o) else { return "?" }
     let str = (k : String) => {
       match o.get(k) {
@@ -424,6 +428,59 @@ test "italic-or-underline: 値か式のあるセルで斜体のもの" {
 }
 
 ///|
+/// ブックの S の at に、式 formula（= を付けない）と書式 style のセルを書く。
+fn put_formula(
+  wb : @core.Workbook,
+  at : String,
+  formula : String,
+  style : Int32,
+) -> Unit {
+  let w = wb.setup_writer()
+  w.set(
+    wb.sheet("S").unwrap(),
+    @core.CellRef::parse(at).unwrap(),
+    @core.Cell::new(
+      Text("表示"),
+      formula=@core.Formula::normal(formula),
+      style~,
+    ),
+  )
+  |> ignore
+}
+
+///|
+test "unstyled-link: いちばん外が HYPERLINK の式か、ハイパーリンクの部品の中の、下線の無い値のセル" {
+  let underline = { ..@core.FormatPatch::none(), underline: Some(true), }
+  let blue = {
+    ..@core.FormatPatch::none(),
+    font_color: Some(SetColor(Rgb(0xFF0563C1))),
+  }
+  let wb = one_sheet([])
+  let u = styled(wb, underline)
+  // 1 行目: 式。A1 は書式なし、B1 は括弧で包んだ式、C1 は下線あり、D1 は青だけ（下線なし）、E1 は IF の中の HYPERLINK
+  put_formula(wb, "A1", "HYPERLINK(\"https://example.com\",\"表示\")", 0)
+  put_formula(wb, "B1", "(HYPERLINK(\"#S!A9\"))", 0)
+  put_formula(wb, "C1", "HYPERLINK(\"https://example.com\")", u)
+  put_formula(wb, "D1", "HYPERLINK(\"https://example.com\")", styled(wb, blue))
+  put_formula(wb, "E1", "IF(TRUE,HYPERLINK(\"https://example.com\"))", 0)
+  // 3 行目: 部品のリンク。A3 は書式なし、B3 は下線あり、C3 は部品の範囲の中で値が無い
+  put(wb, "A3", Text("資料"), 0)
+  put(wb, "B3", Text("資料"), u)
+  put(wb, "C3", Empty, 0)
+  // 5 行目: リンクでない。A5 は下線だけ、B5 は URL の文字
+  put(wb, "A5", Text("強調"), u)
+  put(wb, "B5", Text("https://example.com"), 0)
+  let links = [(@core.Range::parse("A3:C3").unwrap(), "#S!A1")]
+  assert_eq(only(wb, UnstyledLink, links~), ["S 4 [A1:B1,D1,A3]"])
+  // 部品を渡さなければ、部品のリンクは見えない
+  assert_eq(only(wb, UnstyledLink), ["S 3 [A1:B1,D1]"])
+  // 機械に渡す表（data）の既定には入らない
+  assert_eq(@view.CheckRule::UnstyledLink.spec().profiles, [
+    @view.Profile::Report,
+  ])
+}
+
+///|
 /// 罫線 b の書式の番号を足す。
 fn bordered(wb : @core.Workbook, b : @core.Border) -> Int32 {
   let st = wb.styles
@@ -654,7 +711,7 @@ test "並び: シートの単位を頭に規則の順、列の単位を列の順
     profile: Data,
     limit: 2,
   }
-  let got = @view.suggestions(wb, options)
+  let got = @view.suggestions(hyperlinks=_ => [], wb, options)
   assert_eq(
     got.found.map(s => {
       guard s.to_json() is Object(o) &&

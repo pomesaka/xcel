@@ -94,6 +94,16 @@ pub fn parse_font_color(s : String) -> @core.FontColorPatch? {
 }
 
 ///|
+/// 文字の色の替え方の綴り（parse_font_color の逆）。parse_font_color が作らない色（テーマや番号の色）は None。
+pub fn font_color_name(c : @core.FontColorPatch) -> String? {
+  match c {
+    AutoColor => Some("none")
+    SetColor(Rgb(v)) => Some(@core.rgb_hex(v))
+    SetColor(_) => None
+  }
+}
+
+///|
 /// 本文を読む。範囲の大きさ、項目の綴り、書式の文字が読めるかをここで確かめる。
 pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
   guard j is Object(o) else {
@@ -424,11 +434,9 @@ pub fn FormatBody::to_json(self : FormatBody) -> Json {
         // parse_fill が作らない色（テーマの色など）は送らない
         _ => ()
       }
-      match patch.font_color {
-        Some(AutoColor) => o["color"] = Json::string("none")
-        Some(SetColor(Rgb(v))) => o["color"] = Json::string(@core.rgb_hex(v))
-        // parse_font_color が作らない色（テーマの色など）は送らない
-        _ => ()
+      // parse_font_color が作らない色（テーマの色など）は送らない
+      if patch.font_color.bind(font_color_name) is Some(c) {
+        o["color"] = Json::string(c)
       }
       if patch.underline is Some(u) {
         o["underline"] = Json::boolean(u)

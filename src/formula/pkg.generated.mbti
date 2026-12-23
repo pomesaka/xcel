@@ -29,6 +29,8 @@ pub fn hyperlink_target(Expr, Env) -> String?
 
 pub fn implemented_function_names() -> Array[String]
 
+pub fn is_hyperlink(Expr) -> Bool
+
 pub fn line_edit_rewrite(String, @core.LineEdit, read? : (String) -> Expr?) -> (String, String, Int32, Int32) -> String?
 
 pub let max_arguments : Int32

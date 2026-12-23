@@ -73,6 +73,8 @@ pub(all) enum FixedChange {
   Format(
     num_fmt~ : @core.NumFmtSpec?,
     italic~ : Bool?,
+    underline~ : Bool?,
+    color~ : @core.FontColorPatch?,
     border~ : BorderFix?,
     wrap~ : Bool?,
     horizontal~ : @core.HAlign?,
@@ -129,6 +131,8 @@ pub fn Fixed::of_edit(
         change: Format(
           num_fmt=patch.num_fmt,
           italic=patch.italic,
+          underline=patch.underline,
+          color=patch.font_color,
           wrap=patch.wrap,
           horizontal=patch.horizontal,
           vertical=patch.vertical,
@@ -147,7 +151,7 @@ pub fn Fixed::of_edit(
 
 ///|
 /// `{"rules", "sheet", "at", …}`。値は `before`（無ければ null）と `after`（set の written と同じ Entry::to_json の形）、
-/// 書式は替える所だけ（`num_fmt`、`italic`、`border`: 辺ごとに `"thin"` などの線か `"erase"`、`wrap`、`horizontal`、`vertical`）と、
+/// 書式は替える所だけ（`num_fmt`、`italic`、`underline`、`color`（`#RRGGBB` か自動の色の `none`）、`border`: 辺ごとに `"thin"` などの線か `"erase"`、`wrap`、`horizontal`、`vertical`）と、
 /// 当てたら `style_before` と `style_after`。
 pub fn Fixed::to_json(self : Fixed) -> Json {
   let o : Map[String, Json] = {
@@ -182,7 +186,17 @@ pub fn Fixed::to_json(self : Fixed) -> Json {
       }
       o["after"] = after.to_json()
     }
-    Format(num_fmt~, italic~, border~, wrap~, horizontal~, vertical~, styles~) => {
+    Format(
+      num_fmt~,
+      italic~,
+      underline~,
+      color~,
+      border~,
+      wrap~,
+      horizontal~,
+      vertical~,
+      styles~,
+    ) => {
       if wrap is Some(w) {
         o["wrap"] = Json::boolean(w)
       }
@@ -199,6 +213,14 @@ pub fn Fixed::to_json(self : Fixed) -> Json {
       }
       if italic is Some(i) {
         o["italic"] = Json::boolean(i)
+      }
+      if underline is Some(u) {
+        o["underline"] = Json::boolean(u)
+      }
+      // 綴りは POST /api/format の color と同じ。綴れない色（テーマの色）を作る直しは無い。作れば欄が抜けて読み戻しが
+      // 食い違い、POST /api/fix のテストの往復（fix_send）が落ちる
+      if color.bind(font_color_name) is Some(c) {
+        o["color"] = Json::string(c)
       }
       if border is Some(b) {
         let sides : Map[String, Json] = Map([])
@@ -309,6 +331,17 @@ pub fn Fixed::of_json(j : Json) -> Result[Fixed, String] {
             Some(False) => Some(false)
             Some(_) => return Err("fixed の italic が真偽でない")
           }
+          let underline = match o.get("underline") {
+            None => None
+            Some(True) => Some(true)
+            Some(False) => Some(false)
+            Some(_) => return Err("fixed の underline が真偽でない")
+          }
+          let color = match o.get("color") {
+            None => None
+            Some(String(c)) if parse_font_color(c) is Some(fc) => Some(fc)
+            Some(_) => return Err("fixed の color を読めない")
+          }
           let border = match o.get("border") {
             None => None
             Some(Object(b)) => {
@@ -370,6 +403,8 @@ pub fn Fixed::of_json(j : Json) -> Result[Fixed, String] {
           FixedChange::Format(
             num_fmt~,
             italic~,
+            underline~,
+            color~,
             border~,
             wrap~,
             horizontal~,

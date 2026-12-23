@@ -25,6 +25,20 @@ extern "js" fn grid_theme_color(name : String) -> String =
   #|}
 
 ///|
+/// セルの左下の角 (x, y) から右と上へ size の三角。リンクのセルの印。
+extern "js" fn fill_corner_bottom_left(
+  ctx : Ctx,
+  x : Double,
+  y : Double,
+  size : Double,
+  color : String,
+) -> Unit =
+  #|(ctx, x, y, size, color) => {
+  #|  ctx.beginPath(); ctx.moveTo(x + 0.5, y - size); ctx.lineTo(x + 0.5, y - 0.5); ctx.lineTo(x + size, y - 0.5); ctx.closePath();
+  #|  ctx.fillStyle = color; ctx.fill();
+  #|}
+
+///|
 /// セルの右上の角 (x, y) から左と下へ size の三角。xlsx のメモの印。
 extern "js" fn fill_corner(
   ctx : Ctx,

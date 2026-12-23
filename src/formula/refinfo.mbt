@@ -153,25 +153,38 @@ fn trim_bounds(
 }
 
 ///|
+/// 式のいちばん外が HYPERLINK の呼び出し（括弧は外す）で引数の数が合えば、その引数。
+/// hyperlink_target と is_hyperlink が同じ見分け方を通るよう、ここだけで決める。
+fn hyperlink_args(e : Expr) -> Array[Expr]? {
+  match e {
+    Paren(inner) => hyperlink_args(inner)
+    Call("HYPERLINK", args) if args.length() is (1 | 2) => Some(args)
+    _ => None
+  }
+}
+
+///|
+/// 式のいちばん外が HYPERLINK の呼び出しか。行き先は評価しないので、計算の無い所（xcel check）でも使える。
+/// 行き先が空かエラーの式も真（hyperlink_target は None）。
+pub fn is_hyperlink(e : Expr) -> Bool {
+  hyperlink_args(e) is Some(_)
+}
+
+///|
 /// HYPERLINK の式のセルの行き先（link_location）。式のいちばん外が HYPERLINK の呼び出しなら、第 1 引数を
 /// env のセルで評価した文字を返す。ほかの式、行き先が空かエラーの式、引数の数が合わない式は None。
 /// 画面が ⌘-クリックしたセルのリンクを開くのに使う（開いてよい行き先かは @view.link_target が決める）。
 /// FIXME: IF などの中の HYPERLINK（Excel は、値が HYPERLINK から来ればリンクとして開く）は見ない。
-/// Excel の「リンクの挿入」で付くリンク（xlsx の `<hyperlinks>` の部品）は、モデルに入れていないので開かない
+/// Excel の「リンクの挿入」で付くリンク（xlsx の `<hyperlinks>` の部品）は式でないので見ない（@view.cell_link が部品を見る）
 pub fn hyperlink_target(e : Expr, env : Env) -> String? {
-  match e {
-    Paren(inner) => hyperlink_target(inner, env)
-    Call("HYPERLINK", args) if args.length() is (1 | 2) => {
-      let ctx = Ctx::top(env)
-      let link = to_text(scalar(eval(args[0], ctx), ctx)) catch {
-        Fail(_) | Lift(_, _) => return None
-      }
-      if link == "" {
-        None
-      } else {
-        Some(link)
-      }
-    }
-    _ => None
+  guard hyperlink_args(e) is Some(args) else { return None }
+  let ctx = Ctx::top(env)
+  let link = to_text(scalar(eval(args[0], ctx), ctx)) catch {
+    Fail(_) | Lift(_, _) => return None
+  }
+  if link == "" {
+    None
+  } else {
+    Some(link)
   }
 }
