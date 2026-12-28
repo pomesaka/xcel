@@ -161,3 +161,19 @@ test "parse_port: 付いていなければ None、1 から 65535 の整数なら
     assert_eq(got, c.1, msg=c.0.unwrap_or("(無し)"))
   }
 }
+
+///|
+test "stale_shot_dirs: shot-<PID> の形で、PID が自分でなく生きていないものだけを選ぶ" {
+  // 100 は生きている、7 は自分
+  let alive = (pid : Int32) => pid == 100 || pid == 7
+  let names = [
+    "shot-15331", "shot-100", "shot-7", "shot-", "shot-abc", "shot-12x", "shot--3",
+    "shot-0", "xshot-15", "shot-99999999999999999999", "token", "servers", "shot-42",
+    "shot-+1", "shot-015", "shot-2147483647", "shot-2147483648",
+  ]
+  assert_eq(@local.stale_shot_dirs(names, alive, 7), [
+    "shot-15331", "shot-42", "shot-2147483647",
+  ])
+  // 自分の PID は、生きていないと言われても選ばない
+  assert_eq(@local.stale_shot_dirs(["shot-7"], _ => false, 7), [])
+}

@@ -206,9 +206,49 @@ pub fn servers_dir() -> String? {
 }
 
 ///|
+/// 使い捨てのプロファイルの名前の頭。名前は shot-<そのプロファイルを使う xcel shot の PID>。
+let shot_prefix = "shot-"
+
+///|
 /// xcel shot が起動する Chrome の使い捨てのプロファイル。~/.cache/xcel/shot-<このプロセスの PID>。HOME が無ければ None。
 pub fn shot_profile_dir() -> String? {
-  cache_dir().map(d => d + "/shot-\{own_pid()}")
+  cache_dir().map(d => d + "/" + shot_prefix + "\{own_pid()}")
+}
+
+///|
+/// ~/.cache/xcel の下の名前 names のうち、前の xcel shot が消せずに残したプロファイル。名前が shot-<PID> の形で、
+/// PID が自分（me）でなく、生きていない（alive が偽）もの。生きている PID のものは、ほかの xcel shot が使っている。
+pub fn stale_shot_dirs(
+  names : Array[String],
+  alive : (Int32) -> Bool,
+  me : Int32,
+) -> Array[String] {
+  names.filter(n => {
+    guard n.strip_prefix(shot_prefix) is Some(rest) else { return false }
+    let pid = @string.parse_int(rest) catch { _ => return false }
+    // shot_profile_dir が作る綴りだけ（shot-015、shot-+1 は作らない）
+    "\{pid}" == rest.to_owned() && pid > 0 && pid != me && !alive(pid)
+  })
+}
+
+///|
+/// 前の xcel shot が消せずに残したプロファイル（stale_shot_dirs のうちフォルダのもの）を消す。読めないか消せなければ、そのままにして
+/// 撮影を止めない（次の起動でまた試す）。
+/// WHY 名前の PID で決める: 消せずに残るのは、xcel shot が止めた後も Chrome の Helper が書き続けたときで、そのとき
+/// xcel shot はもう終わっている。親を失った Helper がまだ書いていれば、消した後に書きかけの一部が残るが、それも次の
+/// 起動で消える。Helper の生き死にを調べるより、置き場が溜まらないことを優先した
+pub async fn sweep_shot_dirs() -> Unit {
+  guard cache_dir() is Some(dir) else { return }
+  let names = @fs.readdir(dir) catch { _ => return }
+  for n in stale_shot_dirs(names, pid_alive, own_pid()) {
+    let path = dir + "/" + n
+    // 置き場はフォルダ。同じ名前のファイルとリンクは xcel shot が作ったものでないので触らない
+    let kind = @fs.kind(path, follow_symlink=false) catch { _ => continue }
+    guard kind is Directory else { continue }
+    @fs.remove(path, recursive=true, allow_missing=true) catch {
+      _ => ()
+    }
+  }
 }
 
 ///|

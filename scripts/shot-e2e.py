@@ -6,6 +6,8 @@
 偽の Chrome（XCEL_CHROME に置く Python）は、渡された URL の #t= の印の id で、撮影のページと同じ口を叩く。
 本物の Chrome で画面と同じに描けるかは、.claude/skills/verify/SKILL.md の「xcel shot を確かめる」で手で見る。
 
+0. 前の xcel shot が残した置き場（shot-<PID>）: PID が生きていないフォルダを消し、生きているものと形でない名前は残す。
+   消せないものがあっても撮る
 1. 撮れる: 終了コード 0、標準出力の 6 欄、--out のバイト列が偽の Chrome が送った PNG、Chrome の引数にトークンが無く
    印の id がある、使い捨てのプロファイルが消えている。Chrome の本体が止まった後も Helper が profile に書くときは、
    止まるまで待って消す。書き続けて消せないときも、撮れていれば成功で返し、消せなかった profile を標準エラーに出す
@@ -97,6 +99,15 @@ out["codes"]["set"] = call("POST", "/api/set", {"sheet": spec["sheet"], "cells":
 out["codes"]["events"] = call("GET", "/api/events")[0]
 out["codes"]["start"] = call("POST", "/api/shot", {"scale": 1})[0]
 out["codes"]["result"] = call("GET", "/api/shot/result?id=" + shot_id)[0]
+profile = [a for a in sys.argv[1:] if a.startswith("--user-data-dir=")][0].split("=", 1)[1]
+if os.environ.get("FAKE_LOCK"):
+    # 結果を返す前に profile/Default を書けなくして、何度試しても消せなくする
+    # （書き続ける子では、試し直しのどこかで消せてしまうことがある）
+    locked = os.path.join(profile, "Default")
+    os.makedirs(locked, exist_ok=True)
+    with open(os.path.join(locked, "f"), "w") as f:
+        f.write("x")
+    os.chmod(locked, 0o500)
 if mode == "error":
     out["codes"]["done"] = call("POST", "/api/shot/done", {"error": "偽のページの失敗"})[0]
 else:
@@ -107,7 +118,6 @@ if "FAKE_LINGER" in os.environ:
     # 本物の Chrome の Helper のように、本体が止められた後も profile/Default に書き続ける子。
     # 別の session にして、本体への SIGTERM で一緒に止まらないようにする
     import subprocess
-    profile = [a for a in sys.argv[1:] if a.startswith("--user-data-dir=")][0].split("=", 1)[1]
     helper = subprocess.Popen([sys.executable, "-I", "-c", HELPER, profile, os.environ["FAKE_LINGER"]],
                               start_new_session=True)
     out["helper"] = helper.pid
@@ -173,6 +183,45 @@ def run(work):
         def profiles():
             return [n for n in os.listdir(cache) if n.startswith("shot-")]
 
+        # 0. 前の xcel shot が残した置き場: PID が生きていないものだけを消す。消せないものがあっても撮る
+        dead = subprocess.Popen([sys.executable, "-I", "-c", "pass"])
+        dead.wait()
+        os.makedirs(cache, exist_ok=True)
+        left_dead = os.path.join(cache, "shot-%d" % dead.pid)
+        left_alive = os.path.join(cache, "shot-%d" % os.getpid())
+        stuck_pid = subprocess.Popen([sys.executable, "-I", "-c", "pass"])
+        stuck_pid.wait()
+        stuck = os.path.join(cache, "shot-%d" % stuck_pid.pid)
+        for d in (left_dead, left_alive, stuck):
+            os.makedirs(os.path.join(d, "Default"), exist_ok=True)
+            with open(os.path.join(d, "Default", "f"), "w") as f:
+                f.write("x")
+        # 形でない名前のフォルダと、死んだ PID の名前のファイルは xcel shot のものでないので残す
+        odd = os.path.join(cache, "shot-abc")
+        os.makedirs(odd, exist_ok=True)
+        file_pid = subprocess.Popen([sys.executable, "-I", "-c", "pass"])
+        file_pid.wait()
+        left_file = os.path.join(cache, "shot-%d" % file_pid.pid)
+        with open(left_file, "w") as f:
+            f.write("x")
+        # 中のフォルダを書けなくして、stuck を消せなくする
+        os.chmod(os.path.join(stuck, "Default"), 0o500)
+        try:
+            code, _, err, _ = shot(["--range", "A1:B2", "--scale", "1", "--out", os.path.join(work, "sweep.png")])
+            check(code == 0, "残った置き場があると撮れない（%d）: %s" % (code, err))
+            check(not os.path.exists(left_dead), "PID の生きていない置き場が残った: %s" % left_dead)
+            check(os.path.exists(left_alive), "PID の生きている置き場を消した: %s" % left_alive)
+            check(os.path.exists(stuck), "消せないはずの置き場が消えた（確かめになっていない）")
+            check(os.path.isdir(odd) and os.path.isfile(left_file), "xcel shot のものでない名前を消した")
+            check(err == "", "残った置き場の片付けで標準エラーに出した: %s" % err)
+        finally:
+            shutil.rmtree(odd, ignore_errors=True)
+            if os.path.exists(left_file):
+                os.remove(left_file)
+            os.chmod(os.path.join(stuck, "Default"), 0o700)
+            shutil.rmtree(left_alive, ignore_errors=True)
+            shutil.rmtree(stuck, ignore_errors=True)
+
         # 1. 撮れる
         out_png = os.path.join(work, "out.png")
         code, out, err, _ = shot(["--range", "A1:B2", "--scale", "1", "--out", out_png])
@@ -196,10 +245,16 @@ def run(work):
         check(err == "", "消せた profile について標準エラーに出した: %s" % err)
         check(profiles() == [], "Helper が止まった後にプロファイルが残った: %s" % profiles())
 
-        # 1c. Helper が書き続けて消せない。撮れていれば成功で返し、消せなかった profile を標準エラーに出す
+        def unlock_profiles():
+            for n in profiles():
+                d = os.path.join(cache, n, "Default")
+                if os.path.isdir(d):
+                    os.chmod(d, 0o700)
+                shutil.rmtree(os.path.join(cache, n), ignore_errors=True)
+
+        # 1c. profile を消せない。撮れていれば成功で返し、消せなかった profile を標準エラーに出す
         os.remove(out_png)
-        code, out, err, _ = shot(["--range", "A1:B2", "--scale", "1", "--out", out_png], extra={"FAKE_LINGER": "30"})
-        helper = fake_report().get("helper")
+        code, out, err, _ = shot(["--range", "A1:B2", "--scale", "1", "--out", out_png], extra={"FAKE_LOCK": "1"})
         try:
             check(code == 0, "profile を消せないだけで失敗した（%d）: %s" % (code, err))
             check(sorted(json.loads(out)) == ["height", "out", "range", "scale", "sheet", "width"],
@@ -209,11 +264,7 @@ def run(work):
             left = profiles()
             check(len(left) == 1 and left[0] in err, "消せなかった profile が標準エラーに無い: %s / %s" % (left, err))
         finally:
-            if helper:
-                os.kill(helper, 15)
-                time.sleep(0.2)
-            for n in profiles():
-                shutil.rmtree(os.path.join(cache, n), ignore_errors=True)
+            unlock_profiles()
 
         # 2. 印の口
         want = {"spec": 200, "sheet": 200, "cells": 200, "other_sheet": 401, "no_name_sheet": 401, "book": 401,
@@ -235,19 +286,14 @@ def run(work):
         check(code == 1 and "偽のページの失敗" in err, "ページの失敗の理由が出ない（%d）: %s" % (code, err))
         check(took < TIMEOUT, "ページの失敗で %.1f 秒待った" % took)
         # 消せない profile が重なっても、元の理由を前に残し、消せなかった profile を添える
-        code, _, err, _ = shot(["--out", out_png], mode="error", extra={"FAKE_LINGER": "30"})
-        helper = fake_report().get("helper")
+        code, _, err, _ = shot(["--out", out_png], mode="error", extra={"FAKE_LOCK": "1"})
         try:
             left = profiles()
             check(code == 1 and "偽のページの失敗" in err and len(left) == 1 and left[0] in err,
                   "ページの失敗に消せない profile が重なったときの文（%d）: %s / %s" % (code, err, left))
             check(err.index("偽のページの失敗") < err.index(left[0]), "元の理由が前に無い: %s" % err)
         finally:
-            if helper:
-                os.kill(helper, 15)
-                time.sleep(0.2)
-            for n in profiles():
-                shutil.rmtree(os.path.join(cache, n), ignore_errors=True)
+            unlock_profiles()
 
         # 4. Chrome が撮る前に終わる
         code, _, err, took = shot(["--out", out_png], mode="exit")

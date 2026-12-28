@@ -283,6 +283,8 @@ async fn run_shot(cmd : ShotCommand) -> ShotDone {
     range: cmd.range,
     scale: cmd.scale,
   }
+  // 前の xcel shot が消せずに残したプロファイルを消す。消せなくても撮る。印は 60 秒で消えるので、印を取る前に消す
+  @local.sweep_shot_dirs()
   let (code, j) = send(server, Shot(Start), Some(req.to_json()))
   if code != 200 {
     raise UsageError(reply_error(j))
