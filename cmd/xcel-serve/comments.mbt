@@ -27,8 +27,8 @@ priv struct Channel {
 ///|
 /// サーバーが持つコメントと、つながっているチャネル。
 priv struct CommentHub {
-  /// 開いたブックの絶対パス（@local.resolve）。--demo では None で、ファイルに書かず、どのチャネルにも届けない
-  book_path : String?
+  /// 開いたブックの置き場（State と同じもの）。--demo では None で、ファイルに書かず、どのチャネルにも届けない
+  place : BookPlace?
   comments : @comment.Comments
   channels : Array[Channel]
   /// 手元の時刻帯の UTC からのずれ（秒）。やりとりの時刻に付ける
@@ -44,11 +44,8 @@ fn comments_path(book_path : String) -> String {
 
 ///|
 /// ブックの横のコメントを読む。ファイルが無ければ空。読めないファイルは起動を断る（上書きしてやりとりを消さないため）。
-async fn CommentHub::open(
-  book_path : String?,
-  utc_offset : Int32,
-) -> CommentHub {
-  let file = book_path.map(comments_path)
+async fn CommentHub::open(place : BookPlace?, utc_offset : Int32) -> CommentHub {
+  let file = place.map(p => comments_path(p.path))
   let comments = if file is Some(f) && @fs.exists(f) {
     @comment.Comments::parse(@fs.read_text(f)) catch {
       @comment.CommentError(m) =>
@@ -58,7 +55,7 @@ async fn CommentHub::open(
   } else {
     @comment.Comments::new()
   }
-  { book_path, comments, channels: [], utc_offset, }
+  { place, comments, channels: [], utc_offset, }
 }
 
 ///|
@@ -70,8 +67,11 @@ async fn CommentHub::save(
   self : CommentHub,
   unsaved : ArrayView[@core.BookEdit],
 ) -> Unit {
-  guard self.book_path is Some(book) else { return }
-  let path = comments_path(book)
+  guard self.place is Some(place) else { return }
+  // 名前の変更（BookPlace::rename）と順に行い、動かしている間に元の名前へ書かない
+  place.lock.acquire()
+  defer place.lock.release()
+  let path = comments_path(place.path)
   let tmp = path + ".tmp"
   @fs.write_text(
     tmp,
@@ -81,9 +81,15 @@ async fn CommentHub::save(
 }
 
 ///|
+/// 開いたブックの今の絶対パス（名前の変更で替わる）。--demo では None。
+fn CommentHub::book_path(self : CommentHub) -> String? {
+  self.place.map(p => p.path)
+}
+
+///|
 /// 届け先のチャネル。旗つきで起動され、作業フォルダの下にブックがあるもの。
 fn CommentHub::targets(self : CommentHub) -> Array[Channel] {
-  self.channels.filter(c => routes_to(c.root, c.listening, self.book_path))
+  self.channels.filter(c => routes_to(c.root, c.listening, self.book_path()))
 }
 
 ///|
@@ -209,7 +215,7 @@ async fn CommentHub::notify(
         return 0
       }
       let line = c.resolved_payload(
-        book=self.book_path.unwrap_or(""),
+        book=self.book_path().unwrap_or(""),
         at=self.now(),
       )
       self.send_feedback(state, c, "resolved", line, targets).length()
@@ -228,8 +234,8 @@ async fn CommentHub::send_feedback(
   targets : Array[Channel],
 ) -> Array[Channel] {
   let data : Json = {
-    "book": Json::string(self.book_path.unwrap_or("")),
-    "title": Json::string(state.file),
+    "book": Json::string(self.book_path().unwrap_or("")),
+    "title": Json::string(state.file()),
     "meta": {
       "kind": Json::string(kind),
       "comment": Json::string(c.id),
@@ -262,7 +268,7 @@ async fn CommentHub::deliver(
       None => ([], false)
     }
     let line = c.payload(
-      book=self.book_path.unwrap_or(""),
+      book=self.book_path().unwrap_or(""),
       at=self.now(),
       cells~,
       cells_truncated=truncated,
@@ -374,7 +380,7 @@ async fn open_channel(
   hub.channels.push(channel)
   defer hub.channels.retain(c => !physical_equal(c, channel))
   // 届け先が無い間に送られた頼みを、このチャネルが受けるなら送り直す
-  if routes_to(channel.root, channel.listening, hub.book_path) {
+  if routes_to(channel.root, channel.listening, hub.book_path()) {
     hub.resend_unsent(state) catch {
       e =>
         eprintln(
@@ -420,7 +426,7 @@ async fn send_channels(hub : CommentHub, conn : @http.ServerConnection) -> Unit 
 async fn send_comments(hub : CommentHub, conn : @http.ServerConnection) -> Unit {
   conn.skip_request_body()
   let out : Json = {
-    "book": match hub.book_path {
+    "book": match hub.book_path() {
       Some(p) => Json::string(p)
       None => Json::null()
     },

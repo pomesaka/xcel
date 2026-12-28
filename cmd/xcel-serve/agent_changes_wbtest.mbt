@@ -646,7 +646,7 @@ test "記録: before_kind は書く前の式の種類で、一覧から元に戻
   ]
   for c in cases {
     let book = @xlsx.Book::open(bytes) catch { e => abort("\{e}") }
-    let s = State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024.0)
+    let s = State::new(File(place=BookPlace::at("/w/b.xlsx"), book~), 46024.0)
     let original = sheet_of(saved_bytes(s))
     let e = Edits::new()
     let (status, _, _) = send(
@@ -688,7 +688,7 @@ test "記録: 配列数式を動かすと、元のセルの before_kind は arra
     ),
   )
   let book = @xlsx.Book::open(bytes) catch { e => abort("\{e}") }
-  let s = State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024.0)
+  let s = State::new(File(place=BookPlace::at("/w/b.xlsx"), book~), 46024.0)
   let e = Edits::new()
   let (status, _, _) = post_move(
     s,
@@ -889,7 +889,7 @@ fn dynamic_state(rows : String) -> State {
     ),
   )
   let book = @xlsx.Book::open(bytes) catch { e => abort("\{e}") }
-  State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024.0)
+  State::new(File(place=BookPlace::at("/w/b.xlsx"), book~), 46024.0)
 }
 
 ///|

@@ -505,7 +505,7 @@ fn fit_state() -> State {
   f.set(at("A6"), wrap("a\nb")).unwrap()
   f.set_row_hidden(4, 4, true).unwrap()
   wb.add_sheet(f) |> ignore
-  State::new("t.xlsx", Built(wb), 46024.0)
+  State::new(Built(wb), 46024.0)
 }
 
 ///|

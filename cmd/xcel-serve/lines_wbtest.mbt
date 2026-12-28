@@ -241,7 +241,7 @@ test "保存で書き戻せない行の編集は、ファイルのブックで�
     ),
   )
   let book = @xlsx.Book::open(bytes) catch { err => abort("\{err}") }
-  let s = State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024)
+  let s = State::new(File(place=BookPlace::at("/w/b.xlsx"), book~), 46024)
   let e = Edits::new()
   let name = s.book.sheet_at(0).unwrap().name()
   let (status, _, changed) = send_rows(
@@ -301,8 +301,10 @@ async fn comment_book() -> (String, State, CommentHub) {
   )
   @fs.write_binary(path, bytes)
   let book = @xlsx.Book::open(bytes) catch { err => abort("\{err}") }
-  let s = State::new("b.xlsx", File(path~, book~), 46024)
-  (path, s, CommentHub::open(Some(path), 0))
+  // サーバー（main）と同じく、State とコメントの置き場は 1 つの BookPlace を持つ
+  let place = BookPlace::at(path)
+  let s = State::new(File(place~, book~), 46024)
+  (path, s, CommentHub::open(Some(place), 0))
 }
 
 ///|
@@ -327,7 +329,7 @@ async fn insert_and_comment(s : State, e : Edits, hub : CommentHub) -> Unit {
 ///|
 /// コメントの置き場を開き直したときの (id, 範囲, snapped)。
 async fn reopened_comments(path : String) -> Array[(String, String, Bool)] {
-  let hub = CommentHub::open(Some(path), 0)
+  let hub = CommentHub::open(Some(BookPlace::at(path)), 0)
   hub.comments.items.map(c => (c.id, c.range.to_a1(), c.snapped))
 }
 
@@ -469,7 +471,7 @@ fn undo_state() -> (State, @comment.Comments) raise {
     text="t",
     at="t1",
   )
-  (State::new("t.xlsx", Built(wb), 46024.0), cs)
+  (State::new(Built(wb), 46024.0), cs)
 }
 
 ///|
@@ -592,7 +594,7 @@ test "ハイパーリンクに掛かる削除は、undo を null にし、undo_b
     ),
   )
   let book = @xlsx.Book::open(bytes) catch { err => abort("\{err}") }
-  let s = State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024)
+  let s = State::new(File(place=BookPlace::at("/w/b.xlsx"), book~), 46024)
   let e = Edits::new()
   let name = Json::string(s.book.sheet_at(0).unwrap().name()).stringify()
   let cs = @comment.Comments::new()

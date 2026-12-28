@@ -58,6 +58,8 @@ pub(all) enum Route {
   ChangesClear
   AgentChangesClear
   Save
+  /// 開いているブックの名前の変更（POST /api/book/rename。xlsx とコメントのファイルを一緒に動かす）
+  BookRename
   // 版を上げる口
   Set
   Format
@@ -108,6 +110,7 @@ pub let routes : ReadOnlyArray[Route] = [
   ChangesClear,
   AgentChangesClear,
   Save,
+  BookRename,
   Set,
   Format,
   Fix,
@@ -170,6 +173,7 @@ pub fn Route::path(self : Route) -> String {
     ChangesClear => "/api/changes/clear"
     AgentChangesClear => "/api/agent-changes/clear"
     Save => "/api/save"
+    BookRename => "/api/book/rename"
     Set => "/api/set"
     Format => "/api/format"
     Fix => "/api/fix"
@@ -233,6 +237,7 @@ pub fn Route::verb(self : Route) -> Method {
     | ChangesClear
     | AgentChangesClear
     | Save
+    | BookRename
     | Set
     | Format
     | Fix
@@ -375,6 +380,8 @@ pub(all) enum SseEvent {
   Saved
   /// ほかの画面でエージェントの変更の一覧を空にした。data は {"agent_writes": 0}。版は上げない
   AgentSeen
+  /// 開いているブックの名前を変えた。data は RenamedEvent（book_reply.mbt）。版は上げない
+  Renamed
 }
 
 ///|
@@ -397,6 +404,7 @@ pub let sse_events : ReadOnlyArray[SseEvent] = [
   CommentChanged,
   Saved,
   AgentSeen,
+  Renamed,
 ]
 
 ///|
@@ -407,6 +415,7 @@ pub fn SseEvent::name(self : SseEvent) -> String {
     CommentChanged => "comment"
     Saved => "saved"
     AgentSeen => "agent-seen"
+    Renamed => "renamed"
   }
 }
 

@@ -59,7 +59,7 @@ fn lines_state(formulas : Array[(String, String)]) -> State {
   |> ignore
   wb.add_sheet(z) |> ignore
   wb.add_sheet(a) |> ignore
-  State::new("t.xlsx", Built(wb), 46024.0)
+  State::new(Built(wb), 46024.0)
 }
 
 ///|
@@ -375,7 +375,7 @@ fn table_state() -> State {
     auto_filter: None,
   })
   .unwrap()
-  State::new("t.xlsx", Built(wb), 46024.0)
+  State::new(Built(wb), 46024.0)
 }
 
 ///|
@@ -473,7 +473,7 @@ test "removed の cells は 50 件までで、残りの件数を more に書く"
     z.set({ row, col: 0, }, @core.Cell::new(Number(row.to_double()))) |> ignore
   }
   wb.add_sheet(z) |> ignore
-  let s = State::new("t.xlsx", Built(wb), 46024.0)
+  let s = State::new(Built(wb), 46024.0)
   let e = Edits::new()
   assert_eq(
     send_human_lines(s, e, Lines(Cols, Delete), { "sheet": "Zeta", "at": 0 }).0,

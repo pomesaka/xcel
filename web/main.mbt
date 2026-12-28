@@ -1641,6 +1641,17 @@ fn main {
               Err(_) => reload_version(app)
             }
           }
+          // ブックの名前が変わった。版は変わらない。帯の題とタブの題を直す（トークンと URL は変わらない）
+          Renamed => {
+            let read = @view.RenamedEvent::of_json(@json.parse(data)) catch {
+              _ => Err("JSON でない")
+            }
+            match read {
+              Ok(r) => take_renamed(app, r)
+              // 名前を /api/book から取り直す。それも読めなければ、reload_version が帯で知らせる
+              Err(_) => reload_version(app)
+            }
+          }
           // ほかの画面で「一覧を空にする」を押した。版は変わらない
           AgentSeen => {
             agent_writes_event(app, Some(0))

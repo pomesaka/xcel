@@ -313,3 +313,48 @@ pub fn lookup_server(
     many => Duplicated(many)
   }
 }
+
+///|
+/// 動いているサーバーの記録 running の各々に、GET /api/book で開いたブックを聞いた結果。
+#derive(Eq, Debug)
+pub(all) struct AskedServers {
+  /// 答えたサーバー。book は記録でなく返事の path（--demo は None）。つながらない記録は入れない
+  servers : Array[RunningServer]
+  /// つながったが返事を読めなかった（xcel と xcel-serve の版の食い違い）サーバーのポート。book は記録のまま servers にも入る
+  unreadable : Array[Int32]
+}
+
+///|
+/// running の各々のポートに token でつなぎ、開いたブックを聞く。CLI がつなぐ先を探すのと、xcel-serve が同じブックの
+/// 2 台目を断るのが、これを通して同じに決める。
+/// WHY 記録だけで決めない: 記録は PID が使い回されると、サーバーがいないのに残る。記録だけで決めると、CLI は
+/// 「起動してから打つ」と言い、xcel-serve は「開いている」と言って起動せず、記録を手で消すまでそのブックを開けない。
+/// 前の版のサーバーは記録にブックを書かないので、聞かないと照らせない。
+pub async fn ask_servers(
+  running : Array[RunningServer],
+  token : String,
+) -> AskedServers {
+  let servers : Array[RunningServer] = []
+  let unreadable : Array[Int32] = []
+  let headers = Map([(@http.CaseInsensitiveString("x-xcel-token"), token)])
+  for s in running {
+    let body = try {
+      let (_, body) = @http.get(
+        "http://127.0.0.1:\{s.port}" + @view.Route::Book.path(),
+        headers~,
+      )
+      body.json()
+    } catch {
+      // つながらない（落ちた、PID を使い回した記録）か、JSON でない
+      _ => continue
+    }
+    match @view.BookReply::of_json(body) {
+      Ok(reply) => servers.push({ ..s, book: reply.path, })
+      Err(_) => {
+        servers.push(s)
+        unreadable.push(s.port)
+      }
+    }
+  }
+  { servers, unreadable, }
+}

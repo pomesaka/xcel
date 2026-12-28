@@ -9,7 +9,7 @@ fn filter_state(filter? : @core.AutoFilter) -> State {
     .set_auto_filter(wb.sheet("Zeta").unwrap(), Some(f))
     .unwrap()
   }
-  let s = State::new("t.xlsx", Built(wb), 46024.0)
+  let s = State::new(Built(wb), 46024.0)
   let at = (a : String) => @core.CellRef::parse(a).unwrap()
   s.calc.set_cell("Zeta", at("A1"), @core.Cell::new(Text("n"))) |> ignore
   for p in [("A2", 1.0), ("A3", 2.0), ("A4", 4.0)] {

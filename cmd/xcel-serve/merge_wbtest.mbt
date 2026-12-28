@@ -81,7 +81,7 @@ test "POST /api/merge: 誤った要求と、塞がれた範囲は断り、何も
     |> ignore
     w.set(z, @core.CellRef::parse("E5").unwrap(), @core.Cell::new(Number(2.0)))
     |> ignore
-    let s = State::new("t.xlsx", Built(wb), 46024.0)
+    let s = State::new(Built(wb), 46024.0)
     s.calc.merge("Zeta", @core.Range::parse("F1:G1").unwrap()).unwrap()
     |> ignore
     let e = Edits::new()
@@ -158,7 +158,7 @@ test "結合の中の左上のほかのセルには書かず、空にするの�
   let wb = write_book()
   let z = wb.sheet("Zeta").unwrap()
   wb.setup_writer().add_merge(z, @core.Range::parse("A1:B1").unwrap()).unwrap()
-  let s = State::new("t.xlsx", Built(wb), 46024.0)
+  let s = State::new(Built(wb), 46024.0)
   let e = Edits::new()
   let (_, reply, _) = send(
     s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B1\",\"value\":null}]}",

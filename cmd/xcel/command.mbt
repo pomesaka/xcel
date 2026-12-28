@@ -390,6 +390,12 @@ let commands : Array[CommandSpec] = [
     kind: ThroughServer,
   },
   {
+    name: "rename-book",
+    usage: "xcel rename-book <book> <新しいファイル名>",
+    summary: "動いている xcel-serve が開いているブックの名前を、同じフォルダの中で変える。xlsx とコメントのファイルを一緒に動かし、保存していない変更は持ったまま。文書の中の参照は直さない",
+    kind: ThroughServer,
+  },
+  {
     name: "comments",
     usage: "xcel comments <book>",
     summary: "人がセルや範囲に付けたコメントの一覧（動いている xcel-serve を通す）",

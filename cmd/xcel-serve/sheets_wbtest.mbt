@@ -194,7 +194,7 @@ test "シートを消すと、名前の定義を通して読む式も計算し�
   })
   .unwrap()
   // 名前の定義を足したブックで、計算を作る
-  let s = State::new("t.xlsx", Built(built), 46024.0)
+  let s = State::new(Built(built), 46024.0)
   assert_eq(
     send(
       s, e, "{\"sheet\":\"Alpha\",\"cells\":[{\"at\":\"B1\",\"formula\":\"top+1\"},{\"at\":\"B2\",\"formula\":\"twice\"}]}",
@@ -301,7 +301,7 @@ test "保存で書き戻せないシートの編集は、モデルに当てる�
   let book = @xlsx.Book::open(@testbook.build(parts)) catch {
     e => abort("\{e}")
   }
-  let s = State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024.0)
+  let s = State::new(File(place=BookPlace::at("/w/b.xlsx"), book~), 46024.0)
   let e = Edits::new()
   let hub = @comment.Comments::new()
   assert_eq(
@@ -345,7 +345,7 @@ test "同じ綴りへの名前の変更は、版を上げず流さない" {
 ///|
 /// コメントの置き場を開き直したときの (id, シート)。
 async fn reopened_sheets(path : String) -> Array[(String, String)] {
-  let hub = CommentHub::open(Some(path), 0)
+  let hub = CommentHub::open(Some(BookPlace::at(path)), 0)
   hub.comments.items.map(c => (c.id, c.sheet))
 }
 

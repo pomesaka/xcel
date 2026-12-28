@@ -300,7 +300,7 @@ async test "send_and_record: 届いた先が 1 つも無ければ、届いてい
   ]
   for c in cases {
     let hub : CommentHub = {
-      book_path: None,
+      place: None,
       comments: @comment.Comments::new(),
       channels: [],
       utc_offset: 0,

@@ -2,7 +2,7 @@
 /// 見本のブック（タスクのシートに入力規則 2 つと条件付き書式の規則 4 つ）を、ファイルから開いた State にする。
 fn rules_state() -> State {
   let book = @xlsx.Book::open(@testbook.sample()) catch { e => abort("\{e}") }
-  State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46440.0)
+  State::new(File(place=BookPlace::at("/w/b.xlsx"), book~), 46440.0)
 }
 
 ///|
@@ -169,7 +169,7 @@ test "POST /api/cf: シートの拡張に x14 の規則があれば 409" {
     ),
   )
   let book = @xlsx.Book::open(bytes) catch { err => abort("\{err}") }
-  let s = State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46440.0)
+  let s = State::new(File(place=BookPlace::at("/w/b.xlsx"), book~), 46440.0)
   let name = s.book.sheets()[0].name()
   let (status, _, _) = send_rule(
     s,
