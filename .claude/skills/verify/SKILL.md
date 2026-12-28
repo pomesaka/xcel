@@ -589,6 +589,7 @@ bun .claude/skills/verify/drawing/marker_flow.ts server "$HOME/.claude/tmp/xcel-
 - 画面: ブックを作って `xcel-serve` を起動してから `node .claude/skills/verify/flows/screen_border_link_rename.js <木> <ポート> <work> <ブック名> <画像の置き場>`（版は `XCEL_VERIFY_REV`）。`#grid` の画素で、`--border-color #D9D9D9` の線（目盛り線の色と違う）、赤の外枠、リンクのセルの左下の青い三角を数え、続けて `rename-book` の後の `#file` と `document.title` を見る。名前を変えるので、流すたびにブックを作り直す。`#D9D9D9` の線は目盛り線に近い色で、screenshot を目で見ても見分けにくい。判定は画素の数で行う
 - replace の知らせ: ブックを作って `xcel-serve` を起動してから `node .claude/skills/verify/flows/screen_replace_flash.js <木> <ポート> <work> <ブック名> <画像の置き場>`（版は `XCEL_VERIFY_REV`）。見えている H1:H2 を CLI の `replace` で置き換えても帯の下の知らせを積まないこと、格子を PageDown で送った後の置き換えで「の語を置き換えた」の知らせが出ること、式だけに当たる置き換えが終了コード 1 になることを見る。H 列を書き換えるので、流すたびにブックを作り直す
 - channels: `python3 -I .claude/skills/verify/flows/channels_all_servers.py <木> <work> <ポート1> <ポート2>`。`HOME=<work>/home` で 2 台とチャネル 1 つを起こすので、ほかのセッションのサーバーには聞かない。空の HOME で 2 台を同時に起動すると、両方がトークンを作り、片方が 401 になる（流れは 1 台ずつ起動する）
+- コメントの id、同じブックの同時の起動、空の HOME での同時の起動（トークン）、サーバーが見つからないときの断りの文、`replace -- --x y`: `python3 -I .claude/skills/verify/flows/ids_lock_message.py <木> <work> <ポート>`（`<ポート>` から 3 つを使い、`HOME=<work>/home-<n>` で起動して止める）。保存していない削除で消えたコメントが起動し直して戻るのは、保存の後にあったコメントだけ（保存の前に足して消したものは戻らず、番号も使い回さない）
 - 本物の `~/.cache/xcel/servers` で `xcel channels` を打つと、ほかのセッションの `xcel-serve` にも聞く（読むだけ）。サーバーの見つからない `xcel set` の誤りの文には、ほかのセッションが開いているブックの絶対パスが全部入る
 
 ## 片付け
