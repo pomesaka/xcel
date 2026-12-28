@@ -221,19 +221,33 @@ async fn rename_reply(state : State, body : String) -> (Int32, Json, Json?) {
       None,
     )
   }
-  match place.rename(name) {
+  let result = place.rename(name)
+  rename_answer(result, place)
+}
+
+///|
+/// 名前の変更の結果 result と、変えた後の置き場 place から、口の（状態の番号, 返事, 画面に流す event の data）。
+/// 動かせたら 200（記録を書き直せなければ warning を付ける）、断ったらその番号、途中で失敗したら 500。
+/// 戻せなかったファイルがあれば、500 の返事の moved にそれを入れる。
+fn rename_answer(
+  result : Result[RenameDone, RenameFailure],
+  place : BookPlace,
+) -> (Int32, Json, Json?) {
+  match result {
     Ok(done) => {
       let warning = done.record_error.map(m => {
         m +
         "。CLI は XCEL_PORT を付けないとこのサーバーを見つけられない。サーバーを起動し直すと直る"
       })
+      let path = place.path
+      let file = place.file()
       let reply : @view.RenameReply = {
-        path: place.path,
-        file: place.file(),
+        path,
+        file,
         moved: done.moved,
         warning,
       }
-      let event : @view.RenamedEvent = { path: place.path, file: place.file(), }
+      let event : @view.RenamedEvent = { path, file, }
       (200, reply.to_json(), Some(event.to_json()))
     }
     Err(Refused(r)) => (r.status, r.to_json(), None)

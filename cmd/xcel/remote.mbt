@@ -894,17 +894,34 @@ fn lookup_port(
 }
 
 ///|
-/// ブック want を開いた xcel-serve を待つポート。XCEL_PORT があればそれ（開いたブックは check_server が確かめる）。
-/// 無ければ、動いているサーバーの記録から want を開いたものを探す（lookup_server）。
+/// ブック want を開いた xcel-serve を待つポート。XCEL_PORT があればそれ（env_port）、無ければ動いているサーバーに聞いて
+/// 探す（asked_port）。
 /// WHY XCEL_PORT を先にする: 人が選んだポートを記録より信じる。違うブックを開いたポートなら check_server が断るので、
 /// 取り違えて別のブックに書くことはない。
 async fn server_port(want : String, token : String) -> Result[Int32, NoServer] {
-  match @local.port_override() {
-    Err(m) => return Err(Refused(m))
-    Ok(Some(p)) => return Ok(p)
-    Ok(None) => ()
+  match env_port(@local.port_override()) {
+    Ok(Some(p)) => Ok(p)
+    Ok(None) =>
+      asked_port(want, @local.ask_servers(@local.running_servers(), token))
+    Err(no) => Err(no)
   }
-  let asked = @local.ask_servers(@local.running_servers(), token)
+}
+
+///|
+/// XCEL_PORT を読んだ結果 read（@local.port_override）から、つなぐポート。付いていなければ Ok(None)（サーバーに聞いて探す）、
+/// 読めなければ Refused（打った人が指したサーバーが分からないので、読むコマンドも断る）。
+fn env_port(read : Result[Int32?, String]) -> Result[Int32?, NoServer] {
+  read.map_err(m => Refused(m))
+}
+
+///|
+/// 動いているサーバーに開いたブックを聞いた結果 asked から、want を開いたサーバーのポート（lookup_port）。
+/// 見つからず、返事を読めなかったサーバーがあれば Refused。そのサーバーが want を開いているかもしれないので、
+/// 読むコマンドもファイルへ逃げない。
+fn asked_port(
+  want : String,
+  asked : @local.AskedServers,
+) -> Result[Int32, NoServer] {
   match lookup_port(want, @local.lookup_server(asked.servers, want)) {
     Err(Absent(_)) if asked.unreadable is [port, ..] =>
       Err(unreadable_book("ポート \{port}"))

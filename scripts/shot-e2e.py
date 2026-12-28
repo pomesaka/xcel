@@ -17,7 +17,7 @@
 4. Chrome が撮る前に終わる: すぐに 1 で終わり、終了コードと標準エラーの末尾が文に入る。プロファイルが消えている
 5. 断り: サーバーが無い、XCEL_CHROME が無いパス、大きすぎる範囲（Chrome を起動しない）
 
-前提: moon build --target native --release を済ませてある。HOME を一時のフォルダにするので、手元のトークンに触らない。
+始めに moon build --target native --release を打つ（moon が PATH に要る。済んでいれば数秒で戻る）。HOME を一時のフォルダにするので、手元のトークンに触らない。
 失敗すれば、どの段で何が違ったかを出して終了コード 1。
 """
 
@@ -281,11 +281,20 @@ def run(work):
         serve.wait(timeout=TIMEOUT)
 
 
+def build():
+    """CLI とサーバーを release でビルドする。済んでいれば数秒で戻る。手で打ったときに、前のビルドのバイナリで
+    通らないようにする。バイナリの時刻では比べない（テストのファイルだけを変えると、moon はバイナリを作り直さない）。"""
+    p = subprocess.run(["moon", "build", "--target", "native", "--release"], cwd=ROOT,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    if p.returncode != 0:
+        print("moon build --target native --release が失敗した:\n%s" % p.stderr, file=sys.stderr)
+        return False
+    return True
+
+
 def main():
-    for p in (SERVE, CLI):
-        if not os.path.exists(p):
-            print("%s が無い。moon build --target native --release を先に打つ" % p, file=sys.stderr)
-            return 1
+    if not build():
+        return 1
     work = tempfile.mkdtemp(prefix="xcel-shot-e2e-")
     try:
         run(work)
