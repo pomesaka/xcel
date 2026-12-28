@@ -16,8 +16,37 @@ test "format_json: 既定と違う項目だけを書き、何も無ければ書�
     )
     @view.format_json(wb, st.cell_formats.length() - 1)
   }
+  // テーマの色の表（clrScheme の順。4 番は accent1）
+  wb.styles.set_colors({
+    theme: [0x000000, 0xFFFFFF, 0x44546A, 0xE7E6E6, 0x4472C4],
+    indexed: None,
+  })
+  let patterned = {
+    let st = wb.styles
+    guard st.fills.search(Other("gray125")) is Some(fill_id) else {
+      fail("既定の fills に gray125 が無い")
+    }
+    st.cell_formats.push(@core.CellFormat::new(fill_id~))
+    @view.format_json(wb, st.cell_formats.length() - 1)
+  }
   let cases : Array[(String, Json?, Json?)] = [
     ("書式 0", @view.format_json(wb, 0), None),
+    (
+      "テーマの色の文字は、解いた #RRGGBB にする",
+      of({ ..none, font_color: Some(SetColor(Theme(4, 0.0))), }),
+      Some({ "color": "#4472C4" }),
+    ),
+    (
+      "テーマの色の塗り",
+      of({ ..none, fill: Some(SolidFill(Theme(4, 0.0))), }),
+      Some({ "fill": "#4472C4" }),
+    ),
+    ("模様の塗りは fill を書かない", patterned, None),
+    (
+      "解けない番号の色は color を書かない",
+      of({ ..none, font_color: Some(SetColor(Theme(20, 0.0))), }),
+      None,
+    ),
     ("表に無い番号", @view.format_json(wb, 999), None),
     ("太字", of({ ..none, bold: Some(true), }), Some({ "bold": true })),
     ("斜体", of({ ..none, italic: Some(true), }), Some({ "italic": true })),

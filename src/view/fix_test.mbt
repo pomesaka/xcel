@@ -471,3 +471,13 @@ test "doubled-bottom-border: 上の閉じの線を、1 つ上の行の下の辺�
   }
   assert_eq(b.bottom, Some(Draw({ style: Thin, color: red, })))
 }
+
+///|
+test "doubled-bottom-border: 3 行続く閉じの線は、最後の行のほかを 1 回の直しで全部消す" {
+  let wb = bottom_book(["D", "L", "L", "L"])
+  let plan = fix_of(wb, [DoubledBottomBorder])
+  assert_eq(plan.skipped.length(), 0)
+  assert_eq(fixed_brief(plan), [
+    "doubled-bottom-border A2 {\"border\":{\"bottom\":\"erase\"}}", "doubled-bottom-border A3 {\"border\":{\"bottom\":\"erase\"}}",
+  ])
+}
