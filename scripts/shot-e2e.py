@@ -11,7 +11,7 @@
    止まるまで待って消す。書き続けて消せないときも、撮れていれば成功で返し、消せなかった profile を標準エラーに出す
 2. 印の口: 印で書く口、SSE、/api/book、別のシートの形、印の作成、結果の口は 401。結果を返した後は撮るシートの形も 401。
    トークンで /api/shot/spec は 401
-3. 撮影のページが {error} を返す: すぐに 1 で終わり、その理由が文に入る
+3. 撮影のページが {error} を返す: すぐに 1 で終わり、その理由が文に入る。profile を消せないときは、理由の後ろに添える
 4. Chrome が撮る前に終わる: すぐに 1 で終わり、終了コードと標準エラーの末尾が文に入る。プロファイルが消えている
 5. 断り: サーバーが無い、XCEL_CHROME が無いパス、大きすぎる範囲（Chrome を起動しない）
 
@@ -234,6 +234,20 @@ def run(work):
         code, _, err, took = shot(["--out", out_png], mode="error")
         check(code == 1 and "偽のページの失敗" in err, "ページの失敗の理由が出ない（%d）: %s" % (code, err))
         check(took < TIMEOUT, "ページの失敗で %.1f 秒待った" % took)
+        # 消せない profile が重なっても、元の理由を前に残し、消せなかった profile を添える
+        code, _, err, _ = shot(["--out", out_png], mode="error", extra={"FAKE_LINGER": "30"})
+        helper = fake_report().get("helper")
+        try:
+            left = profiles()
+            check(code == 1 and "偽のページの失敗" in err and len(left) == 1 and left[0] in err,
+                  "ページの失敗に消せない profile が重なったときの文（%d）: %s / %s" % (code, err, left))
+            check(err.index("偽のページの失敗") < err.index(left[0]), "元の理由が前に無い: %s" % err)
+        finally:
+            if helper:
+                os.kill(helper, 15)
+                time.sleep(0.2)
+            for n in profiles():
+                shutil.rmtree(os.path.join(cache, n), ignore_errors=True)
 
         # 4. Chrome が撮る前に終わる
         code, _, err, took = shot(["--out", out_png], mode="exit")

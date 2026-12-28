@@ -85,11 +85,16 @@ suberror UsageError {
 ///|
 /// 標準エラーに出す 1 行。
 fn error_json(e : Error) -> String {
-  let message = match e {
+  @view.ErrorReply::{ error: error_message(e), }.to_json().stringify()
+}
+
+///|
+/// 誤りの文。UsageError なら書いた文のまま、ほかは表示の形。
+fn error_message(e : Error) -> String {
+  match e {
     UsageError(m) => m
     other => "\{other}"
   }
-  @view.ErrorReply::{ error: message, }.to_json().stringify()
 }
 
 ///|
