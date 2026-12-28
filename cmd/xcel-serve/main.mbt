@@ -25,6 +25,9 @@ async fn main {
     Ok(s) => s
     Err(msg) => die(msg)
   }
+  // ビルドの印は、何よりも先に読む。ブックを開く数秒の間に scripts/install.sh が入れ替えると、古い中身で動くのに
+  // 新しい印を名乗り、CLI が書き込みを送ってしまう
+  let build = @local.own_build()
   let port = match @local.port() {
     Ok(p) => p
     Err(msg) => die(msg)
@@ -94,7 +97,7 @@ async fn main {
   // 表示の形式の地域は、CLI がファイルを読むときと同じ手元の環境で決める
   opened.workbook().styles.set_locale(@local.locale())
   let t1 = @env.now()
-  let state = State::new(opened, now)
+  let state = State::new(opened, now, build~)
   let edits = Edits::new()
   let shots = ShotTickets::new()
   let comments = CommentHub::open(opened.place(), local_utc_offset())

@@ -226,3 +226,45 @@ async test "hold_book: 1 つのブックのロックは 1 つだけが取れ、�
     }
   }
 }
+
+///|
+test "paired_server_exe: moon のビルドの置き場は同じビルドの xcel-serve.exe、ほかは同じフォルダの xcel-serve" {
+  // (CLI の実行ファイル, 組の xcel-serve)
+  let cases : Array[(String, String)] = [
+    (
+      "/w/_build/native/release/build/cmd/xcel/xcel.exe", "/w/_build/native/release/build/cmd/xcel-serve/xcel-serve.exe",
+    ),
+    (
+      "/w/_build/native/debug/build/cmd/xcel/xcel.exe", "/w/_build/native/debug/build/cmd/xcel-serve/xcel-serve.exe",
+    ),
+    ("/h/.local/share/xcel/xcel", "/h/.local/share/xcel/xcel-serve"),
+    ("/h/bin/xcel.exe", "/h/bin/xcel-serve"),
+  ]
+  for c in cases {
+    assert_eq(@local.paired_server_exe(c.0), c.1, msg=c.0)
+  }
+}
+
+///|
+async test "file_build: 中身の FNV-1a を 16 桁の 16 進で返し、symlink は先の中身、読めなければ None" {
+  let dir = @fs.tmpdir(prefix="xcel-build")
+  defer @async.protect_from_cancel(() => @fs.remove(dir, recursive=true))
+  @fs.write_text(dir + "/empty", "")
+  @fs.write_text(dir + "/a", "a")
+  @fs.write_text(dir + "/b", "b")
+  sh("ln -s '\{dir}/a' '\{dir}/link'") |> ignore
+  // (名前, パス, 印)
+  let cases : Array[(String, String, String?)] = [
+    ("空", dir + "/empty", Some("cbf29ce484222325")),
+    ("a", dir + "/a", Some("af63dc4c8601ec8c")),
+    ("symlink は先の中身", dir + "/link", Some("af63dc4c8601ec8c")),
+    ("無い", dir + "/none", None),
+  ]
+  for c in cases {
+    assert_eq(@local.file_build(c.1), c.2, msg=c.0)
+  }
+  assert_true(
+    @local.file_build(dir + "/b") != @local.file_build(dir + "/a"),
+    msg="中身が違えば印も違う",
+  )
+}

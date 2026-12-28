@@ -1179,3 +1179,20 @@ test "POST /api/set: 人（画面）の書き込みの返事には、エージ�
     assert_eq(get(reply, "hints") is Array([_, ..]), c.1, msg=reply.stringify())
   }
 }
+
+///|
+test "book_reply: 起動したときに決めたビルドの印を build に出し、決められなければ欄を書かない" {
+  let e = Edits::new()
+  // (名前, State の印)
+  let cases : Array[(String, String?)] = [
+    ("印がある", Some("0123456789abcdef")),
+    ("読めなかった", None),
+  ]
+  for c in cases {
+    let s = State::new(Built(write_book()), 46024.0, build=c.1)
+    let b = book_reply(s, e)
+    assert_eq(b.build, c.1, msg=c.0)
+    guard b.to_json() is Object(o) else { fail("\{c.0}: object でない") }
+    assert_eq(o.get("build") is Some(_), c.1 is Some(_), msg=c.0)
+  }
+}

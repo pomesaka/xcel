@@ -23,6 +23,7 @@ echo $!                                 # 止めるときはこの PID だけを
 - `--demo` の大きさは `XCEL_DEMO_ROWS`、`XCEL_DEMO_COLS`。`XCEL_DEMO_DENSE=1` で全部のセルに文字を入れる（いちばん重い場合。このときガントの塗りは条件付き書式でなくセルの書式）
 - 能力の確かめのブックは `XCEL_CAPABILITY_XLSX` のパスで開く。取引先の資料なので、スクリーンショットはスクラッチの場所に置き、見た後に消す。値、シート名、人の名前を報告やコミットに写さない
 - サーバーは起動したときに 1 回だけ、起動したフォルダからの相対パス `_build/js/release/build/web/web.js`（`XCEL_WEB_JS` で変えられる）を読み、その中身を `GET /app.js` で返し続ける。js をビルドし直したら、サーバーを起動し直してから `reload` する。リポジトリの直下で起動する。ブックのフォルダ（スクラッチの work など）で起動するときは、`XCEL_WEB_JS=<写した先>/_build/js/release/build/web/web.js` を付ける
+- CLI（`xcel`）は、同じビルドの `cmd/xcel-serve/xcel-serve.exe` の中身と、つないだサーバーの `GET /api/book` の `build` が違えば、書き込みを断る。`moon run cmd/xcel` だけを打つと xcel-serve.exe が作り直されないので、CLI と xcel-serve は同じ `moon build --target native --release` で作り、その xcel-serve.exe で起動する
 - 同じ作業コピーで別のセッションが `moon build` すると、次に起動するバイナリと `app.js` が入れ替わる。版を止めて確かめるときは、作業コピーをスクラッチへ写してそこでビルドし、そのフォルダで起動する
 
 ```sh
@@ -590,6 +591,7 @@ bun .claude/skills/verify/drawing/marker_flow.ts server "$HOME/.claude/tmp/xcel-
 - replace の知らせ: ブックを作って `xcel-serve` を起動してから `node .claude/skills/verify/flows/screen_replace_flash.js <木> <ポート> <work> <ブック名> <画像の置き場>`（版は `XCEL_VERIFY_REV`）。見えている H1:H2 を CLI の `replace` で置き換えても帯の下の知らせを積まないこと、格子を PageDown で送った後の置き換えで「の語を置き換えた」の知らせが出ること、式だけに当たる置き換えが終了コード 1 になることを見る。H 列を書き換えるので、流すたびにブックを作り直す
 - channels: `python3 -I .claude/skills/verify/flows/channels_all_servers.py <木> <work> <ポート1> <ポート2>`。`HOME=<work>/home` で 2 台とチャネル 1 つを起こすので、ほかのセッションのサーバーには聞かない。空の HOME で 2 台を同時に起動すると、両方がトークンを作り、片方が 401 になる（流れは 1 台ずつ起動する）
 - コメントの id、同じブックの同時の起動、空の HOME での同時の起動（トークン）、サーバーが見つからないときの断りの文、`replace -- --x y`: `python3 -I .claude/skills/verify/flows/ids_lock_message.py <木> <work> <ポート>`（`<ポート>` から 3 つを使い、`HOME=<work>/home-<n>` で起動して止める）。保存していない削除で消えたコメントが起動し直して戻るのは、保存の後にあったコメントだけ（保存の前に足して消したものは戻らず、番号も使い回さない）
+- CLI とサーバーのビルドの印（`GET /api/book` の `build`）: `python3 -I .claude/skills/verify/flows/build_mismatch.py <新しい木> <前の木> <work> <ポート>`（`<ポート>` から 2 つを使い、`HOME=<work>/home` で起動して止める。`<work>` は流すたびに消して作り直す）。`<前の木>` は「スクラッチへ写す」の `git archive main` で写して release でビルドした、印を名乗らない版。印の違う組は、`<work>/odd/` に新しい `xcel.exe` を `xcel` の名前で写し、隣に前の木の `xcel-serve.exe` を `xcel-serve` の名前で置いて作る（`xcel` は realpath と同じフォルダの `xcel-serve` を組にする）
 - 本物の `~/.cache/xcel/servers` で `xcel channels` を打つと、ほかのセッションの `xcel-serve` にも聞く（読むだけ）。サーバーの見つからない `xcel set` の誤りの文には、ほかのセッションが開いているブックの絶対パスが全部入る
 
 ## 片付け

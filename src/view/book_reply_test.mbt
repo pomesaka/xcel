@@ -12,11 +12,14 @@ test "BookReply: 同じ値に読み、欠けた欄と形の違う欄は失敗に
     date1904: false,
     today: 46024,
     can_format: true,
+    build: Some("0123456789abcdef"),
   }
   let cases : Array[@view.BookReply] = [
     book,
     // --demo はパスが無く、選ばれていたシートが消されていれば active も無い
     { ..book, path: None, active: None, date1904: true, can_format: false, },
+    // 印を名乗らない前の版のサーバーは build の欄を書かない
+    { ..book, build: None, },
   ]
   for c in cases {
     assert_eq(@view.BookReply::of_json(c.to_json()), Ok(c))
@@ -39,6 +42,7 @@ test "BookReply: 同じ値に読み、欠けた欄と形の違う欄は失敗に
     ("シートに hidden が無い", change("sheets", Some([{ "name": "S" }]))),
     ("circular が無い", change("circular", None)),
     ("sheets が無い", change("sheets", None)),
+    ("build が数", change("build", Some(1))),
   ]
   for c in bad {
     assert_true(@view.BookReply::of_json(c.1) is Err(_), msg=c.0)

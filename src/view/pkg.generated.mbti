@@ -427,6 +427,7 @@ pub(all) struct BookReply {
   date1904 : Bool
   today : Int32
   can_format : Bool
+  build : String?
 }
 pub fn BookReply::of_json(@json.Json) -> Result[Self, String]
 pub fn BookReply::to_json(Self) -> @json.Json

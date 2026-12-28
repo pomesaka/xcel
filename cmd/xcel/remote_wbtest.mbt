@@ -304,6 +304,7 @@ test "parse_remote: set、changes、save の引数" {
       sheets: ["First", "Second"],
       date_system: Date1900,
       today: 46024,
+      build: None,
     }).unwrap()
     let m = match route.verb() {
       Get => "GET"
@@ -467,7 +468,12 @@ test "parse_remote: 引数の誤りを断る" {
 test "remote_request: シートの無いブックへ --sheet を省いた set は断る" {
   let cmd = remote_args(["set", "b.xlsx", "A1", "1"])
   assert_true(
-    remote_request(cmd.op, { sheets: [], date_system: Date1900, today: 46024, })
+    remote_request(cmd.op, {
+      sheets: [],
+      date_system: Date1900,
+      today: 46024,
+      build: None,
+    })
     is Err(_),
   )
 }
@@ -479,6 +485,7 @@ test "remote_request: 1904 年基準のブックへは、日付を 1904 年基�
     sheets: ["S"],
     date_system: Date1904,
     today: 46024,
+    build: None,
   }).unwrap()
   assert_eq(
     body.unwrap().stringify(),
@@ -501,6 +508,7 @@ test "check_server: 渡したブックを開いているサーバーだけを通
       date1904: false,
       today: 46024,
       can_format: true,
+      build: None,
     }.to_json()
   }
   assert_eq(
@@ -652,6 +660,7 @@ test "remote_request: 年を省いた日付をサーバーの today の年にし
       sheets: ["S"],
       date_system: Date1900,
       today: 46024,
+      build: None,
     }).unwrap().1
     .unwrap()
     .stringify(),
@@ -680,6 +689,7 @@ test "parse_remote: set --cells は複数のセルを 1 本の POST /api/set に
       sheets: ["First"],
       date_system: Date1900,
       today: 46024,
+      build: None,
     }).unwrap()
     assert_eq(route, Set, msg=c.0.join(" "))
     assert_eq(body.unwrap().stringify(), c.2, msg=c.0.join(" "))
@@ -738,6 +748,7 @@ test "remote_request: 1904 年基準のブックへは、--cells の日付のセ
     sheets: ["S"],
     date_system: Date1904,
     today: 46024,
+    build: None,
   }).unwrap()
   assert_eq(
     body.unwrap().stringify(),
@@ -984,6 +995,7 @@ test "check_server: XCEL_PORT のサーバーが別のブックを開いてい�
       date1904: false,
       today: 0,
       can_format: true,
+      build: None,
     }.to_json()
   }
   // (説明, サーバーのブック, 期待の文)
@@ -1001,5 +1013,66 @@ test "check_server: XCEL_PORT のサーバーが別のブックを開いてい�
       Err(no) => no.message()
     }
     assert_eq(got, c.2, msg=c.0)
+  }
+}
+
+///|
+test "build_mismatch: 印が組の xcel-serve と同じときだけ通し、名乗らないサーバーと組を読めないときも違うとする" {
+  // (名前, サーバーの印, 組の印, 違う訳に入る語)
+  let cases : Array[(String, String?, Result[String, String], String?)] = [
+    ("同じ印", Some("aaaa"), Ok("aaaa"), None),
+    ("違う印", Some("aaaa"), Ok("bbbb"), Some("違うビルド")),
+    (
+      "名乗らない前の版",
+      None,
+      Ok("bbbb"),
+      Some("名乗らない前の版"),
+    ),
+    (
+      "組を読めない",
+      Some("aaaa"),
+      Err("/x/xcel-serve"),
+      Some("/x/xcel-serve"),
+    ),
+    (
+      "名乗らず組も読めない",
+      None,
+      Err("/x/xcel-serve"),
+      Some("比べられない"),
+    ),
+  ]
+  for c in cases {
+    let got = build_mismatch(4860, c.1, c.2)
+    match (got, c.3) {
+      (None, None) => ()
+      (Some(m), Some(word)) => {
+        assert_true(m.contains(word), msg="\{c.0}: \{m}")
+        assert_true(m.contains("4860"), msg="\{c.0}: \{m}")
+      }
+      _ => fail("\{c.0}: \{got.unwrap_or("None")}")
+    }
+  }
+}
+
+///|
+test "allowed_on_other_build: 違うビルドのサーバーに送るのは、保存と読むだけの操作" {
+  // (引数, 送ってよいか)
+  let cases : Array[(Array[String], Bool)] = [
+    (["save", "b.xlsx"], true),
+    (["comments", "b.xlsx"], true),
+    (["changes", "b.xlsx"], true),
+    (["changes", "b.xlsx", "--clear"], false),
+    (["delete-rows", "b.xlsx", "--sheet", "S", "15", "1"], false),
+    (["set", "b.xlsx", "--sheet", "S", "A1", "1"], false),
+    (["reply", "b.xlsx", "c1", "ok"], false),
+    (["resolve", "b.xlsx", "c1"], false),
+  ]
+  for c in cases {
+    let name = c.0.join(" ")
+    guard parse_cli(c.0) is Remote(Ready(cmd)) else {
+      fail("\{name}: 送る要求にならない")
+    }
+    let op = cmd.op
+    assert_eq(op.allowed_on_other_build(), c.1, msg=name)
   }
 }
