@@ -157,7 +157,7 @@ xcel shot <book> [--sheet S] [--range A1:I30] [--scale 1-4] --out out.png
 - 写すのは格子だけ（塗り、罫線、文字、結合、格子の線、条件付き書式の結果）。行と列の見出し、選択の枠、コメントとメモの印、オートフィルターの ▼、帯は写さない。図（図形、画像、グラフ）は画面も描かないので写らない。図は`xcel drawing`で読む
 - `--range`を省くと、シートの描く範囲（A1 から、値か書式を持つセルと結合の最後まで。固定した行と列があればそこまで広げる）。範囲がそれより広くても、空のセルとして描く。隠した行と列は画面と同じく幅 0
 - `--scale`は PNG の倍率（既定 2）。PNG の大きさは、範囲の CSS ピクセルの幅と高さに、端の罫線が切れないための余白（上と左に 1、右と下に 2）を足して × scale。1 辺が 16384 ピクセルを超える範囲は、Chrome を起動する前に断る。`--range`を省いて断られたときは、文に描く範囲の番地（`A1:AZ5000`など）が入るので、その一部を`--range`に渡す
-- 成功すると`{"out", "sheet", "range", "width", "height", "scale"}`。失敗は終了コード 1 と標準エラーの`{"error"}`で、理由を分けて書く。撮影のページが読み込みか描画で失敗した（その理由）、Chrome が撮る前に終わった（終了コードと標準エラーの末尾）、30 秒待っても結果が届かない、のどれか。撮った後は Chrome の使い捨ての置き場（`~/.cache/xcel/shot-<PID>`）を消す。Chrome が止まった後も書き込みが続いて 2 秒試しても消せないときは、撮れていれば成功で返し、標準エラーに`{"warning"}`（消せなかった置き場のパスと理由）を 1 行出す。失敗のときは`{"error"}`の理由の後ろに同じ文を添える。残った置き場は Chrome が止まってから消してよい
+- 成功すると`{"out", "sheet", "range", "width", "height", "scale"}`。失敗は終了コード 1 と標準エラーの`{"error"}`で、理由を分けて書く。撮影のページが読み込みか描画で失敗した（その理由）、Chrome が撮る前に終わった（終了コードと標準エラーの末尾）、30 秒待っても結果が届かない、のどれか。撮った後は Chrome の使い捨ての置き場（`~/.cache/xcel/shot-<PID>`）を消す。Chrome が止まった後も書き込みが続いて 2 秒試しても消せないときは、撮れていれば成功で返し、標準エラーに`{"warning"}`（消せなかった置き場のパスと理由）を 1 行出す。失敗のときは`{"error"}`の理由の後ろに同じ文を添える。残った置き場は、次の`xcel shot`が起動のときに消す（PID の生きていない`shot-<PID>`のフォルダだけ。消せなくても撮る）
 - 保存していない書き込みも写る（サーバーの今の値で描く）
 
 ## 比べる
@@ -678,7 +678,7 @@ xcel shot <book> [--sheet S] [--range A1:I30] [--scale 1-4] --out out.png
 | `xcel comments <book>` | コメントの一覧。`{"book": 絶対パス, "comments": [...]}` |
 | `xcel reply <book> <コメントの id> <本文> [--changed <範囲>[,<範囲>…]]` | コメントに Claude の返事を書く。`{"comment": {...}}`を返す。返事の前に変えたセルがあれば`--changed`に範囲を渡す。`--`で始まる本文は、フラグの後に`--`を置いてから書く（`… --changed A1 -- --x の件`） |
 | `xcel resolve <book> <コメントの id> [--reopen]` | 解決済みにする。`--reopen`で未解決に戻す |
-| `xcel channels` | `{"channels": [...], "servers": [...]}`。`channels`はサーバーにつながっているチャネル（`root`、`pid`、`listening`、`stale`）、`servers`は動いている`xcel-serve`（`port`、`pid`、`book`、`stale`）。`book`は開いたブックの絶対パスで、`--demo`か、ブックを記録しない前の版のサーバーなら`null`。`stale`は、起動した後に xcel が入れ直され、古い中身で動いているか（`true`、`false`、読めなければ`null`）。例は`{"channels": [{"root": "/w/proj", "pid": 4211, "listening": true, "stale": false}], "servers": [{"port": 4848, "pid": 4102, "book": "/w/proj/a.xlsx", "stale": true}]}`。一覧は配列でなく、この 2 つの鍵を持つオブジェクト。直し方は下の「届かないときに見ること」 |
+| `xcel channels` | `{"channels": [...], "servers": [...]}`。動いている`xcel-serve`の記録にある全部のサーバーに聞く（`XCEL_PORT`は見ない）。`channels`はサーバーにつながっているチャネル（`root`、`pid`、`listening`、`stale`、つないでいるサーバーの`port`）で、同じチャネルが 2 台につながれば 2 件、並びはサーバーのポートの順。`servers`は動いている`xcel-serve`（`port`、`pid`、`book`、`stale`）で、答えないか読めない返事のサーバーには`error`（理由の文）が付き、そのサーバーのチャネルは`channels`に入らない。ほかのサーバーの答えは返し、終了コードは 0。動いているサーバーが無ければ両方とも`[]`。`book`は開いたブックの絶対パスで、`--demo`か、ブックを記録しない前の版のサーバーなら`null`。`stale`は、起動した後に xcel が入れ直され、古い中身で動いているか（`true`、`false`、読めなければ`null`）。例は`{"channels": [{"root": "/w/proj", "pid": 4211, "listening": true, "port": 4848, "stale": false}], "servers": [{"port": 4848, "pid": 4102, "book": "/w/proj/a.xlsx", "stale": true}]}`。一覧は配列でなく、この 2 つの鍵を持つオブジェクト。直し方は下の「届かないときに見ること」 |
 | `xcel channel [--root フォルダ]` | Claude Code のチャネルとして動く。`.mcp.json`から起動され、人は打たない |
 
 コメントは`{"id": "c1", "sheet", "range": "B3:C5", "thread": [{"by": "human"|"claude", "at": "2026-12-05T21:03:00+09:00", "text", "changed"?}], "resolved", "unsent", "waiting"}`。`changed`は Claude の返事だけが持つ、変えた範囲の並び`[{"sheet", "range"}]`で、無ければ鍵ごと無い。`unsent`は、人が送ったときに届け先のセッションが無かった印（返事を書くと外れる）。`waiting`は、最後が人の文で、届いていて、未解決のとき。人が解決済みのコメントに書き足すと、未解決に戻る。
@@ -750,7 +750,7 @@ xcel shot <book> [--sheet S] [--range A1:I30] [--scale 1-4] --out out.png
 
 届かないときに見ること:
 
-- `xcel channels`の`channels`が空: `xcel channels`を打つ`XCEL_PORT`が、そのブックのサーバーか（チャネルは 2 秒ごとに動いているサーバーを見直してつなぐ）、`/mcp`で`xcel`が失敗していないか
+- `xcel channels`の`channels`に、そのブックのサーバーの`port`の行が無い: `servers`にそのサーバーがあるか（無ければ`xcel-serve <book.xlsx>`で起動していない）、そのサーバーに`error`が付いていないか、`/mcp`で`xcel`が失敗していないか（チャネルは 2 秒ごとに動いているサーバーを見直してつなぐ）
 - `listening`が`false`: 旗を付けずに起動した。旗のあるセッションの子でないと判定したときは、`.mcp.json`の`env`に`XCEL_CHANNEL_FORCE: "1"`を入れる
 - `stale`が`true`のチャネル: 起動した後に xcel が入れ直され、チャネルは古い中身で動いている。`listening`が`true`でも、コメントを届けないことがある。そのセッションの Claude Code で`/mcp`を開き、`xcel`を選んで reconnect する。この版より後に起動したチャネルは、古くなるとセッションに`<channel source="xcel" kind="stale">`を 1 回送るので、受けた Claude は利用者に reconnect を頼む
 - `stale`が`true`のサーバー: 起動した後に xcel が入れ直され、サーバーと画面は古い中身で動いている（入れ直した後に画面が白くなるのも、これで起きる）。画面で保存していない変更があれば先に保存（⌘S か`xcel save`）してから、そのサーバーを止めて`xcel-serve <book.xlsx>`で起動し直し、画面を開き直す。保存していない変更は、起動し直すと消える

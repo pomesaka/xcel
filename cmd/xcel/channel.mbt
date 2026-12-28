@@ -498,81 +498,117 @@ async fn run_channel_command(c : ChannelCommand) -> Unit {
   match c {
     Run(root~) => run_channel(root)
     Channels => {
-      let port = local_port()
-      let conn = local_conn(port)
-      let (head, body) = @http.get(
-        conn.base + @view.Route::Channels.path(),
-        headers=conn.headers,
-      ) catch {
-        _ =>
-          raise UsageError(
-            "xcel-serve につながらない（ポート \{port}）",
-          )
+      let answers = []
+      for s in @local.running_servers() {
+        answers.push((s, ask_channels(s.port)))
       }
-      guard head.code == 200 else {
-        raise UsageError("xcel-serve の返事が \{head.code}")
-      }
-      let channels = @json.parse(@utf8.decode_lossy(body.binary())) catch {
-        _ =>
-          raise UsageError(
-            "xcel-serve の返事をチャネルの一覧として読めない",
-          )
-      }
-      println(
-        channels_report(
-          channels,
-          @local.running_servers(),
-          @local.process_stale,
-        ).stringify(),
-      )
+      println(channels_report(answers, @local.process_stale).stringify())
     }
   }
 }
 
 ///|
-/// xcel channels の出力。サーバーが返したチャネルの一覧 channels と、動いているサーバー servers の各々に、古い中身で
-/// 動いているか（stale。@local.process_stale。読めなければ null）を足す。
+/// xcel channels が 1 台のサーバーの答えを待つ上限（ミリ秒）。記録の PID が生きていて答えないサーバー
+/// （止められたか、同じポートで受けるだけのプロセス）が 1 台あっても、ほかのサーバーの答えを返す。
+let channels_wait_ms : Int32 = 3000
+
+///|
+/// port の xcel-serve の /api/channels の返事。聞けないか読めなければ理由の文。
+async fn ask_channels(port : Int32) -> Result[Array[Map[String, Json]], String] {
+  guard ServerConn::load(port~) is Some(conn) else {
+    return Err(no_token("xcel-serve <book> で起動する"))
+  }
+  let got = @async.with_timeout_opt(channels_wait_ms, () => {
+    @http.get(conn.base + @view.Route::Channels.path(), headers=conn.headers)
+  }) catch {
+    e =>
+      return Err(
+        "xcel-serve につながらない（ポート \{port}）: \{e}",
+      )
+  }
+  guard got is Some((head, body)) else {
+    return Err(
+      "xcel-serve が \{channels_wait_ms / 1000} 秒答えない（ポート \{port}）",
+    )
+  }
+  guard head.code == 200 else {
+    return Err("xcel-serve の返事が \{head.code}")
+  }
+  let j = @json.parse(@utf8.decode_lossy(body.binary())) catch {
+    _ => return Err(unreadable_channels)
+  }
+  match channel_list(j) {
+    Some(list) => Ok(list)
+    None => Err(unreadable_channels)
+  }
+}
+
+///|
+/// /api/channels の返事を、チャネルのオブジェクトの一覧として読む。一覧でないか、オブジェクトでない要素があれば None。
+fn channel_list(j : Json) -> Array[Map[String, Json]]? {
+  guard j is Array(list) else { return None }
+  let out = []
+  for c in list {
+    guard c is Object(o) else { return None }
+    out.push(o)
+  }
+  Some(out)
+}
+
+///|
+/// /api/channels の返事を、チャネルのオブジェクトの一覧として読めないときの error。
+let unreadable_channels = "xcel-serve の返事をチャネルの一覧として読めない"
+
+///|
+/// xcel channels の出力。動いているサーバーの各々について、聞いた答え answers（サーバーと、/api/channels の返事か
+/// 聞けないか読めなかった理由）から、チャネルの一覧とサーバーの一覧を組む。チャネルには、つないでいるサーバーの port と、
+/// 古い中身で動いているか（stale。@local.process_stale。読めなければ null）を足す。聞けないか読めなかったサーバーは、
+/// servers のその件に error を書き、ほかのサーバーの答えは返す。
 /// WHY ここ（CLI）で決める: CLI は打つたびに今入っている版で走る。サーバーとチャネルは、起動した後に入れ直されると
 /// 古い中身のまま動き続け、古い版は自分が古いと言えない（前の版のチャネルは listening:true のままコメントを届けなかった）
+/// WHY 全部に聞く: チャネル（relay_all）は動いているサーバーの全部につなぐ。1 台にだけ聞くと、ほかのブックの
+/// サーバーにつながっているかが見えなかった
 fn channels_report(
-  channels : Json,
-  servers : Array[@local.RunningServer],
+  answers : Array[
+    (@local.RunningServer, Result[Array[Map[String, Json]], String]),
+  ],
   stale : (Int32) -> Bool?,
-) -> Json raise UsageError {
+) -> Json {
   let stale_json = (pid : Int32) => {
     match stale(pid) {
       Some(b) => Json::boolean(b)
       None => Json::null()
     }
   }
-  guard channels is Array(list) else {
-    raise UsageError(
-      "xcel-serve の返事をチャネルの一覧として読めない",
-    )
-  }
-  let out = list.map(c => {
-    guard c is Object(o) else { return c }
-    let o = o.copy()
-    o["stale"] = match o.get("pid") {
-      Some(Number(pid, ..)) => stale_json(pid.to_int())
-      _ => Json::null()
+  let channels = []
+  let servers = []
+  for a in answers {
+    let (s, answer) = a
+    let server : Map[String, Json] = {
+      "port": Json::number(s.port.to_double()),
+      "pid": Json::number(s.pid.to_double()),
+      "book": match s.book {
+        Some(b) => Json::string(b)
+        None => Json::null()
+      },
+      "stale": stale_json(s.pid),
     }
-    Json::object(o)
-  })
-  {
-    "channels": Json::array(out),
-    "servers": Json::array(
-      servers.map(s => {
-        "port": Json::number(s.port.to_double()),
-        "pid": Json::number(s.pid.to_double()),
-        "book": match s.book {
-          Some(b) => Json::string(b)
-          None => Json::null()
-        },
-        "stale": stale_json(s.pid),
-      }),
-    ),
+    match answer {
+      Ok(list) =>
+        for c in list {
+          let o = c.copy()
+          o["port"] = Json::number(s.port.to_double())
+          o["stale"] = match o.get("pid") {
+            Some(Number(pid, ..)) => stale_json(pid.to_int())
+            _ => Json::null()
+          }
+          channels.push(Json::object(o))
+        }
+      Err(m) => server["error"] = Json::string(m)
+    }
+    servers.push(Json::object(server))
   }
+  { "channels": Json::array(channels), "servers": Json::array(servers) }
 }
 
 ///|
@@ -586,22 +622,4 @@ fn stale_notice() -> Json {
       "meta": { "kind": "stale" },
     },
   }
-}
-
-///|
-/// XCEL_PORT のポート（無ければ既定のポート）。読めなければ断る。
-fn local_port() -> Int32 raise UsageError {
-  match @local.port() {
-    Ok(p) => p
-    Err(m) => raise UsageError(m)
-  }
-}
-
-///|
-/// port の xcel-serve につなぐ先（ServerConn::load）。トークンが無ければ断る。
-async fn local_conn(port : Int32) -> ServerConn {
-  guard ServerConn::load(port~) is Some(conn) else {
-    raise UsageError(no_token("xcel-serve <book> で起動する"))
-  }
-  conn
 }

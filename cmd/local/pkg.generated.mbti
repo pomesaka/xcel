@@ -47,7 +47,11 @@ pub fn servers_dir() -> String?
 
 pub fn shot_profile_dir() -> String?
 
+pub fn stale_shot_dirs(Array[String], (Int32) -> Bool, Int32) -> Array[String]
+
 pub fn stale_since(ProcessImage) -> Bool?
+
+pub async fn sweep_shot_dirs() -> Unit
 
 pub fn token_path() -> String?
 

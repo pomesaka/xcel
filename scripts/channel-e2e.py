@@ -30,6 +30,8 @@ xcel-serve で作り物のブックを開き、xcel channel を子プロセス�
    同じブックを開いたサーバーがあれば、2 台目の xcel-serve は起動せずに 1 で終わる
 10. xcel rename-book で名前を変えると、xlsx とコメントのファイルが動き、SSE に event: renamed が流れ、/api/book と
    チャネルの知らせの book が新しいパスになり、新しいパスで CLI がつながる
+11. xcel channels は XCEL_PORT に依らず記録の全部のサーバーに聞き、受けるだけで答えないサーバーには error を付けて、
+   ほかのサーバーの答えを返す
 
 Claude Code の実際の手順のうち、公式の文書（https://code.claude.com/docs/en/channels-reference.md と mcp.md、
 2026-12-06 に確認）に書かれていないもの（initialize で送る protocolVersion と capabilities、要求の順）は、
@@ -432,6 +434,7 @@ def run(work):
         check(not os.path.exists(record), "SIGTERM で止めたサーバーの記録が残る")
 
         stale_records(home, book, ch_env, cli, procs)
+        channels_all(home, book, ch_env, cli, procs)
     finally:
         for p in procs:
             if p.poll() is None:
@@ -518,6 +521,47 @@ def stale_records(home, book, ch_env, cli, procs):
     first.wait(timeout=TIMEOUT)
 
 
+
+def channels_all(home, book, ch_env, cli, procs):
+    """11. xcel channels は、XCEL_PORT に依らず記録の全部のサーバーに聞き、答えないサーバーには error を付けて返す。"""
+    servers = os.path.join(home, ".cache", "xcel", "servers")
+    other = os.path.join(os.path.dirname(book), "other2.xlsx")
+    shutil.copy(book, other)
+    ports = sorted([free_port(), free_port()])
+    started = []
+    for port, b in zip(ports, (book, other)):
+        p = start_serve([b], dict(ch_env, XCEL_PORT=str(port)))
+        procs.append(p)
+        started.append(p)
+    # 受けるだけで答えないサーバー。記録の PID は生きているこのプロセス
+    silent = socket.socket()
+    silent.bind(("127.0.0.1", 0))
+    silent.listen(8)
+    silent_port = silent.getsockname()[1]
+    record = os.path.join(servers, str(silent_port))
+    with open(record, "w") as f:
+        json.dump({"pid": os.getpid(), "book": os.path.join(os.path.dirname(book), "silent.xlsx")}, f)
+    try:
+        t0 = time.time()
+        code, out = cli(["channels"], dict(ch_env, XCEL_PORT=str(free_port())))
+        took = time.time() - t0
+        check(code == 0, "答えないサーバーがあると xcel channels が 0 で終わらない: %s" % out)
+        j = json.loads(out)
+        got = {s["port"]: s for s in j["servers"]}
+        for port in ports:
+            check(port in got and "error" not in got[port], "動いているサーバー %d の答えが無い: %s" % (port, out))
+        check(silent_port in got and "error" in got[silent_port], "答えないサーバーに error が無い: %s" % out)
+        check([s["port"] for s in j["servers"]] == sorted(got), "servers がポートの順でない: %s" % out)
+        check(isinstance(j["channels"], list), "channels が一覧でない: %s" % out)
+        check(took < TIMEOUT, "答えないサーバーで %.1f 秒待った" % took)
+    finally:
+        os.remove(record)
+        silent.close()
+        for p in started:
+            p.terminate()
+            p.wait(timeout=TIMEOUT)
+
+
 def main():
     for exe in (SERVE, CLI):
         if not os.path.exists(exe):
@@ -531,7 +575,7 @@ def main():
         return 1
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    print("ok: initialize、initialized の後の届け先、送る→知らせ、道具の無い宣言、xcel reply と xcel resolve→SSE の comment、返事待ちの解決→知らせ、つないだときの送り直し、終わり、読めない SSE の件の後も届く、後から起動したサーバーにつなぐ、SIGTERM で記録を消す、XCEL_PORT の無い CLI が記録のブックでつなぎ残った記録を取り違えない、同じブックの 2 台目を断る、rename-book")
+    print("ok: initialize、initialized の後の届け先、送る→知らせ、道具の無い宣言、xcel reply と xcel resolve→SSE の comment、返事待ちの解決→知らせ、つないだときの送り直し、終わり、読めない SSE の件の後も届く、後から起動したサーバーにつなぐ、SIGTERM で記録を消す、XCEL_PORT の無い CLI が記録のブックでつなぎ残った記録を取り違えない、同じブックの 2 台目を断る、rename-book、xcel channels が全部のサーバーに聞き答えないサーバーに error を付ける")
     return 0
 
 
