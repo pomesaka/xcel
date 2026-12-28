@@ -782,22 +782,113 @@ priv struct ServedBook {
 priv enum NoServer {
   /// 動いているサーバーが無いか、別のブックか --demo を開いている。読むコマンドはファイルを読む
   Absent(String)
-  /// サーバーは動いているが、/api/book の返事を読めない（xcel と xcel-serve の版の食い違い）。そのブックを開いているかを
-  /// 決められないので、読むコマンドもファイルへ逃げずに断る（保存していない編集の抜けた値を返さないため）
-  Unreadable(String)
+  /// そのブックを開いたサーバーがあるかもしれないか、どのサーバーの値が今の値かを決められない。読むコマンドもファイルへ
+  /// 逃げずに断る（保存していない編集の抜けた値を返さないため）。/api/book の返事を読めない（xcel と xcel-serve の版の
+  /// 食い違い）、同じブックを 2 つのサーバーが開いている、XCEL_PORT がポートとして読めない、のどれか
+  Refused(String)
 }
 
 ///|
 fn NoServer::message(self : NoServer) -> String {
   match self {
-    Absent(m) | Unreadable(m) => m
+    Absent(m) | Refused(m) => m
   }
+}
+
+///|
+/// 動いているサーバーの記録をブック want（resolve の形）で探した結果 lookup から、つなぐポートか、見つからない訳。
+fn lookup_port(
+  want : String,
+  lookup : @local.ServerLookup,
+) -> Result[Int32, NoServer] {
+  let start = "xcel-serve \{want} を起動してから打つ"
+  let label = (s : @local.RunningServer) => {
+    let book = match s.book {
+      Some(b) => b
+      None => "--demo か前の版"
+    }
+    "\{book}（ポート \{s.port}）"
+  }
+  match lookup {
+    Found(s) => Ok(s.port)
+    Duplicated(list) =>
+      Err(
+        Refused(
+          "\{want} を \{list.length()} つの xcel-serve（ポート \{list.map(s => s.port.to_string()).join("、")}）が開いている。" +
+          "どれに書くかを決められないので、1 つを残して止めてから打つ",
+        ),
+      )
+    Missing([]) => Err(Absent("xcel-serve が動いていない。" + start))
+    Missing(list) =>
+      Err(
+        Absent(
+          "\{want} を開いている xcel-serve が無い。開いているのは \{list.map(label).join("、")}。" +
+          start,
+        ),
+      )
+  }
+}
+
+///|
+/// ブック want を開いた xcel-serve を待つポート。XCEL_PORT があればそれ（開いたブックは check_server が確かめる）。
+/// 無ければ、動いているサーバーの記録から want を開いたものを探す（lookup_server）。
+/// WHY XCEL_PORT を先にする: 人が選んだポートを記録より信じる。違うブックを開いたポートなら check_server が断るので、
+/// 取り違えて別のブックに書くことはない。
+async fn server_port(want : String, token : String) -> Result[Int32, NoServer] {
+  match @local.port_override() {
+    Err(m) => return Err(Refused(m))
+    Ok(Some(p)) => return Ok(p)
+    Ok(None) => ()
+  }
+  let (running, unreadable) = ask_books(@local.running_servers(), token)
+  match lookup_port(want, @local.lookup_server(running, want)) {
+    Err(Absent(_)) if unreadable is [port, ..] =>
+      Err(unreadable_book("ポート \{port}"))
+    r => r
+  }
+}
+
+///|
+/// 記録に book の無いサーバー（前の版か --demo）に GET /api/book で開いたブックを聞いて埋める。
+/// 返すのは（埋めた記録, 返事を読めなかったポート）。つながらないサーバーは book を None のまま残す。
+/// WHY 聞く: scripts/install.sh は動いているサーバーを止めないので、入れ直した後もしばらく、book を書かない前の版の
+/// サーバーが動く。記録だけで決めると、読むコマンドはそのサーバーの開いたブックを、保存していない値の抜けたファイルで読む。
+async fn ask_books(
+  running : Array[@local.RunningServer],
+  token : String,
+) -> (Array[@local.RunningServer], Array[Int32]) {
+  let unreadable : Array[Int32] = []
+  let filled : Array[@local.RunningServer] = []
+  for s in running {
+    guard s.book is None else {
+      filled.push(s)
+      continue
+    }
+    let conn = ServerConn::at(s.port, token)
+    let book = try {
+      let (_, body) = @http.get(
+        conn.base + @view.Route::Book.path(),
+        headers=conn.headers,
+      )
+      match @view.BookReply::of_json(body.json()) {
+        Ok(reply) => reply.path
+        Err(_) => {
+          unreadable.push(s.port)
+          None
+        }
+      }
+    } catch {
+      _ => None
+    }
+    filled.push({ ..s, book, })
+  }
+  (filled, unreadable)
 }
 
 ///|
 /// /api/book の返事を読めないときの文。m は読めなかった訳。
 fn unreadable_book(m : String) -> NoServer {
-  Unreadable(
+  Refused(
     "xcel-serve の返事を読めない（\{m}）。xcel と xcel-serve を同じ版でビルドし直し、xcel-serve を起動し直す",
   )
 }
@@ -1149,31 +1240,46 @@ fn no_token(start : String) -> String {
 }
 
 ///|
-/// 手元のポートとトークンからつなぐ先を作る。サーバーが一度も動いていない（トークンが無い）なら None（no_token）。
-async fn ServerConn::load(port~ : Int32 = @local.port()) -> ServerConn? {
+/// 手元のトークンから port につなぐ先を作る。サーバーが一度も動いていない（トークンが無い）なら None（no_token）。
+async fn ServerConn::load(port~ : Int32) -> ServerConn? {
   guard @local.read_token() is Some(token) else { return None }
-  Some({
+  Some(ServerConn::at(port, token))
+}
+
+///|
+/// port の xcel-serve に token でつなぐ先。
+fn ServerConn::at(port : Int32, token : String) -> ServerConn {
+  {
     base: "http://127.0.0.1:\{port}",
     headers: Map([(@http.CaseInsensitiveString("x-xcel-token"), token)]),
-  })
+  }
 }
 
 ///|
 /// 渡したブックを開いている xcel-serve。
 priv struct Server {
+  /// 待っているポート（断りの文に出す）
+  port : Int32
   conn : ServerConn
   served : ServedBook
 }
 
 ///|
-/// path のブックを開いている xcel-serve を探す。トークンが無い、つながらない、別のブックか --demo を開いているときは
-/// Err(Absent)、返事を読めないときは Err(Unreadable)。書くコマンドはどちらも断り、読むコマンドは Absent ならファイルを読む。
+/// path のブックを開いている xcel-serve を探す（つなぐポートは server_port）。トークンが無い、そのブックを開いたサーバーが
+/// 無い、つながらない、つないだサーバーが別のブックか --demo を開いているとき（PID が使い回された古い記録も）は
+/// Err(Absent)。返事を読めない、同じブックを 2 つが開いている、XCEL_PORT が読めないときは Err(Refused)。
+/// 書くコマンドはどちらも断り、読むコマンドは Absent ならファイルを読む。
 async fn find_server(path : String) -> Result[Server, NoServer] {
   let want = @local.resolve(path)
   let start = "xcel-serve \{want} を起動してから打つ"
-  guard ServerConn::load() is Some(conn) else {
+  guard @local.read_token() is Some(token) else {
     return Err(Absent(no_token(start)))
   }
+  let port = match server_port(want, token) {
+    Ok(p) => p
+    Err(no) => return Err(no)
+  }
+  let conn = ServerConn::at(port, token)
   let (_, book_body) = @http.get(
     conn.base + @view.Route::Book.path(),
     headers=conn.headers,
@@ -1181,8 +1287,7 @@ async fn find_server(path : String) -> Result[Server, NoServer] {
     _ =>
       return Err(
         Absent(
-          "xcel-serve につながらない（ポート \{@local.port()}）。" +
-          start,
+          "xcel-serve につながらない（ポート \{port}）。" + start,
         ),
       )
   }
@@ -1190,7 +1295,7 @@ async fn find_server(path : String) -> Result[Server, NoServer] {
     _ => return Err(unreadable_book("JSON でない"))
   }
   match check_server(book, want) {
-    Ok(served) => Ok({ conn, served, })
+    Ok(served) => Ok({ port, conn, served, })
     Err(m) => Err(m)
   }
 }
@@ -1237,7 +1342,7 @@ async fn send(
   } catch {
     _ =>
       raise UsageError(
-        "xcel-serve との通信が途中で切れた（ポート \{@local.port()}）。" +
+        "xcel-serve との通信が途中で切れた（ポート \{server.port}）。" +
         start,
       )
   }
@@ -1260,7 +1365,7 @@ async fn run_read(
   let server = match find_server(path) {
     Ok(s) => s
     Err(Absent(_)) => return None
-    Err(Unreadable(m)) => raise UsageError(m)
+    Err(Refused(m)) => raise UsageError(m)
   }
   if today_mismatch(server.served.today, today) is Some(m) {
     raise UsageError(m)

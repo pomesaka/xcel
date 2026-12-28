@@ -15,11 +15,17 @@ pub fn absolute_path(String, String) -> String
 
 pub fn locale() -> @core.Locale
 
+pub fn lookup_server(Array[RunningServer], String) -> ServerLookup
+
 pub fn own_pid() -> Int32
+
+pub fn parse_port(String?) -> Result[Int32?, String]
 
 pub fn pid_alive(Int32) -> Bool
 
-pub fn port() -> Int32
+pub fn port() -> Result[Int32, String]
+
+pub fn port_override() -> Result[Int32?, String]
 
 pub fn process_image(Int32) -> ProcessImage?
 
@@ -27,7 +33,7 @@ pub fn process_stale(Int32) -> Bool?
 
 pub async fn read_token() -> String?
 
-pub async fn register_server(String, Int32) -> String
+pub async fn register_server(String, Int32, String?) -> String
 
 pub async fn resolve(String) -> String
 
@@ -56,6 +62,14 @@ pub(all) struct ProcessImage {
 pub(all) struct RunningServer {
   port : Int32
   pid : Int32
+  book : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ServerLookup {
+  Found(RunningServer)
+  Duplicated(Array[RunningServer])
+  Missing(Array[RunningServer])
 }
 
 // Type aliases
