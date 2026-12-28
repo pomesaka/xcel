@@ -20,6 +20,9 @@ priv struct State {
   mut saved_sheet_edits : Int32
   /// 起動したときの今の日付と時刻。開いたときの Calc（TODAY() と NOW()）と、画面と CLI に渡す今日（/api/book の today）、年を省いた日付の入力に使う
   now : Double
+  /// このサーバーのビルドの印（@local.own_build）。起動したときに 1 回だけ読む。読めなければ None で、CLI は
+  /// 名乗らないサーバーとして書き込みを送らない
+  build : String?
 }
 
 ///|
@@ -134,7 +137,7 @@ fn State::note_stale(self : State, report : @calc.Report) -> Unit {
 /// ブックを再計算してから持つ。now は NOW() が返す今の日付と時刻（1900 年基準のシリアル値）で、
 /// TODAY() はその整数部。
 /// FIXME: now は起動したときに決める。動かし続けると NOW() は起動した時刻のまま、日をまたぐと TODAY() が前の日のまま。
-fn State::new(opened : Opened, now : Double) -> State {
+fn State::new(opened : Opened, now : Double, build~ : String? = None) -> State {
   let book = opened.workbook()
   let calc = @calc.Calc::new(book, today=now.floor().to_int(), now~)
   let report = calc.recalc_missing()
@@ -149,6 +152,7 @@ fn State::new(opened : Opened, now : Double) -> State {
     saved_line_edits: 0,
     saved_sheet_edits: 0,
     now,
+    build,
   }
 }
 

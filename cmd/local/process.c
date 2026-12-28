@@ -79,3 +79,72 @@ int32_t xcel_proc_exec_path(int32_t pid, uint8_t *buf, int32_t cap) {
 }
 int64_t xcel_file_mtime_us(const uint8_t *path) { (void)path; return -1; }
 #endif
+
+// ビルドの印（build.mbt）のための口。
+#include <fcntl.h>
+#include <limits.h>
+#ifndef __APPLE__
+#include <stdlib.h>
+#include <string.h>
+#endif
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
+
+// このプロセスの実行ファイルのパスを、symlink をたどった絶対パスにして buf に写し、長さを返す。読めないか cap に
+// 収まらなければ -1。
+int32_t xcel_self_exe(uint8_t *buf, int32_t cap) {
+  char raw[PATH_MAX];
+#ifdef __APPLE__
+  uint32_t size = sizeof raw;
+  if (_NSGetExecutablePath(raw, &size) != 0) {
+    return -1;
+  }
+#else
+  strcpy(raw, "/proc/self/exe");
+#endif
+  char real[PATH_MAX];
+  if (realpath(raw, real) == NULL) {
+    return -1;
+  }
+  size_t len = strlen(real);
+  if (len == 0 || len >= (size_t)cap) {
+    return -1;
+  }
+  memcpy(buf, real, len);
+  return (int32_t)len;
+}
+
+// NUL で終わるパスのファイルの中身の FNV-1a（64 ビット）を、16 桁の 16 進で out に書く。読めなければ -1、書けたら 0。
+// WHY C で数える: xcel-serve の実行ファイルは数 MB あり、書き込みのたびに CLI が数えるので速さが要る。
+int32_t xcel_file_fnv64(const uint8_t *path, uint8_t *out) {
+  int fd = open((const char *)path, O_RDONLY);
+  if (fd < 0) {
+    return -1;
+  }
+  uint64_t h = 0xcbf29ce484222325ULL;
+  unsigned char chunk[65536];
+  for (;;) {
+    ssize_t n = read(fd, chunk, sizeof chunk);
+    if (n < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      close(fd);
+      return -1;
+    }
+    if (n == 0) {
+      break;
+    }
+    for (ssize_t i = 0; i < n; i++) {
+      h ^= chunk[i];
+      h *= 0x100000001b3ULL;
+    }
+  }
+  close(fd);
+  static const char hex[] = "0123456789abcdef";
+  for (int i = 0; i < 16; i++) {
+    out[15 - i] = (uint8_t)hex[(h >> (i * 4)) & 0xf];
+  }
+  return 0;
+}

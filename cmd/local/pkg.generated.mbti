@@ -18,6 +18,8 @@ pub async fn ask_servers(Array[RunningServer], String) -> AskedServers
 
 pub fn book_lock_path(String, String) -> String
 
+pub fn file_build(String) -> String?
+
 pub async fn hold_book(String, String) -> @fs.File?
 
 pub fn locale() -> @core.Locale
@@ -26,7 +28,13 @@ pub fn locks_dir() -> String?
 
 pub fn lookup_server(Array[RunningServer], String) -> ServerLookup
 
+pub fn own_build() -> String?
+
 pub fn own_pid() -> Int32
+
+pub fn paired_server_build() -> Result[String, String]
+
+pub fn paired_server_exe(String) -> String
 
 pub fn parse_port(String?) -> Result[Int32?, String]
 
@@ -51,6 +59,8 @@ pub async fn resolve(String) -> String
 pub async fn running_servers() -> Array[RunningServer]
 
 pub async fn running_servers_in(String, (Int32) -> Bool) -> Array[RunningServer]
+
+pub fn self_exe() -> String?
 
 pub fn servers_dir() -> String?
 

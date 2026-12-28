@@ -278,6 +278,7 @@ async fn run_shot(cmd : ShotCommand) -> ShotDone {
     Ok(s) => s
     Err(no) => raise UsageError(no.message())
   }
+  check_build(server, cmd.path, allowed=true)
   let req : @view.ShotRequest = {
     sheet: cmd.sheet,
     range: cmd.range,

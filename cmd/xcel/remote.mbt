@@ -839,6 +839,8 @@ priv struct ServedBook {
   date_system : @core.DateSystem
   /// サーバーの今日（1900 年基準のシリアル値）。打った `1/5` のような年を省いた日付をこの年にする
   today : Int32
+  /// サーバーが名乗ったビルドの印（/api/book の build）。名乗らない前の版は None
+  build : String?
 }
 
 ///|
@@ -966,8 +968,9 @@ fn unreadable_book(m : String) -> NoServer {
 fn check_server(book : Json, want : String) -> Result[ServedBook, NoServer] {
   let start = "xcel-serve \{want} を起動してから打つ"
   match @view.BookReply::of_json(book) {
-    Ok({ path: Some(p), sheets, date1904, today, .. }) if p == want =>
+    Ok({ path: Some(p), sheets, date1904, today, build, .. }) if p == want =>
       Ok({
+        build,
         sheets: sheets.map(s => s.name),
         date_system: if date1904 {
           Date1904
@@ -1401,13 +1404,84 @@ async fn find_server(path : String) -> Result[Server, NoServer] {
 }
 
 ///|
+/// サーバーのビルドが CLI と違っても送ってよい操作か。読むだけの操作と保存だけが送ってよい。
+/// WHY 保存を通す: 違うビルドのサーバーは起動し直すことになり、起動し直すと保存していない人の変更が消える。
+/// 保存は画面の ⌘S と同じことをするだけで、前の版のサーバーでも危なくない。
+fn RemoteOp::allowed_on_other_build(self : RemoteOp) -> Bool {
+  match self {
+    Save | Comments | Changes(clear=false) => true
+    _ => false
+  }
+}
+
+///|
+/// サーバーが名乗った印 served と、CLI と組になる xcel-serve の印 paired（@local.paired_server_build）を比べ、
+/// 違えば何が違うかの文。同じなら None。名乗らない（None）サーバーは違うとみなす。
+fn build_mismatch(
+  port : Int32,
+  served : String?,
+  paired : Result[String, String],
+) -> String? {
+  match (served, paired) {
+    (_, Err(path)) =>
+      Some(
+        "この xcel と組になる xcel-serve \{path} を読めず、ポート \{port} の xcel-serve とビルドを比べられない",
+      )
+    (None, _) =>
+      Some(
+        "ポート \{port} の xcel-serve は、ビルドの印を名乗らない前の版で動いている",
+      )
+    (Some(s), Ok(p)) if s == p => None
+    (Some(s), Ok(p)) =>
+      Some(
+        "ポート \{port} の xcel-serve は、この xcel と違うビルドで動いている（印はサーバーが \{s}、組の xcel-serve が \{p}。起動した後に入れ直したか、別の置き場のビルド）",
+      )
+  }
+}
+
+///|
+/// server のビルドが CLI と違えば、allowed が偽なら断り（UsageError）、真なら標準エラーに {"warning"} を 1 行出して続ける。
+/// 書き込みは全部 run_remote を通り、そこで止める。読むコマンドと shot は知らせるだけ（今の値はサーバーにしか無い）。
+/// WHY 書く前に止める: 前の版のサーバーは、CLI が送った本文の欄（delete-rows の drop_comments）を読み捨て、未解決の
+/// コメントのある行を断らずに消した。書いた後に気づいても戻せない。
+fn check_build(
+  server : Server,
+  book : String,
+  allowed~ : Bool,
+) -> Unit raise UsageError {
+  guard build_mismatch(
+      server.port,
+      server.served.build,
+      @local.paired_server_build(),
+    )
+    is Some(what) else {
+    return
+  }
+  if allowed {
+    let j : Json = {
+      "warning": Json::string(
+        what +
+        "。答えはそのサーバーの今の値。xcel-serve \{book} を起動し直すと揃う",
+      ),
+    }
+    eprintln(j.stringify())
+  } else {
+    raise UsageError(
+      what +
+      "。書き込みは送っていない。保存していない変更があれば xcel save か画面で保存してから、xcel-serve \{book} を起動し直して打つ",
+    )
+  }
+}
+
+///|
 /// サーバーを通して実行し、（出す JSON, 終了コード, 標準エラーに出すか）を返す。
-/// サーバーにつながらないか、別のブックを開いていれば UsageError。
+/// サーバーにつながらないか、別のブックを開いているか、ビルドが違えば（check_build）UsageError。
 async fn run_remote(cmd : RemoteCommand) -> (String, Int32, Bool) {
   let server = match find_server(cmd.path) {
     Ok(s) => s
     Err(no) => raise UsageError(no.message())
   }
+  check_build(server, cmd.path, allowed=cmd.op.allowed_on_other_build())
   let (route, body) = match remote_request(cmd.op, server.served) {
     Ok(r) => r
     Err(m) => raise UsageError(m)
@@ -1470,6 +1544,7 @@ async fn run_read(
   if today_mismatch(server.served.today, today) is Some(m) {
     raise UsageError(m)
   }
+  check_build(server, path, allowed=true)
   let (code, j) = send(server, Read, Some(query.to_json()))
   let (exit, to_stderr) = read_exit(query, code, j)
   Some((j.stringify(), exit, to_stderr))

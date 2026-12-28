@@ -1026,6 +1026,7 @@ test "parse_cli: コメントとチャネルのコマンドの引数" {
           sheets: ["S"],
           date_system: Date1900,
           today: 46024,
+          build: None,
         }).unwrap()
         let m = match route.verb() {
           Get => "GET"

@@ -31,6 +31,9 @@ pub(all) struct BookReply {
   today : Int32
   /// 書式を変えられるか（styles.xml の有るブック）。偽なら、書式の口は 409 で断る
   can_format : Bool
+  /// サーバーのビルドの印（xcel-serve の実行ファイルの中身のハッシュ）。欄の無い返事（印を名乗らない前の版）は None。
+  /// CLI は、これが組の xcel-serve の印と同じでなければ書き込みを送らない（cmd/xcel の build_mismatch）
+  build : String?
 }
 
 ///|
@@ -57,6 +60,9 @@ pub fn BookReply::to_json(self : BookReply) -> Json {
   }
   if self.active is Some(a) {
     o["active"] = Json::string(a)
+  }
+  if self.build is Some(b) {
+    o["build"] = Json::string(b)
   }
   Json::object(o)
 }
@@ -129,6 +135,11 @@ pub fn BookReply::of_json(j : Json) -> Result[BookReply, String] {
     Ok(b) => b
     Err(m) => return Err(m)
   }
+  let build = match o.get("build") {
+    None => None
+    Some(String(b)) => Some(b)
+    Some(_) => return Err("build が文字でない")
+  }
   Ok({
     file,
     path,
@@ -141,6 +152,7 @@ pub fn BookReply::of_json(j : Json) -> Result[BookReply, String] {
     date1904,
     today,
     can_format,
+    build,
   })
 }
 

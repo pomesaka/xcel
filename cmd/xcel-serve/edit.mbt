@@ -672,6 +672,7 @@ fn book_reply(state : State, edits : Edits) -> @view.BookReply {
     today: state.now.floor().to_int(),
     // 書式の口（handle_format）が styles.xml の無さで断るかと同じ条件
     can_format: state.opened.can_add_formats(),
+    build: state.build,
   }
 }
 
