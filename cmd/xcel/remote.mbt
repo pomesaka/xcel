@@ -871,8 +871,8 @@ fn lookup_port(
     Duplicated(list) =>
       Err(
         Refused(
-          "\{want} を \{list.length()} つの xcel-serve（ポート \{list.map(s => s.port.to_string()).join("、")}）が開いている。" +
-          "どれに書くかを決められないので、1 つを残して止めてから打つ",
+          "\{want} を \{list.length()} 台の xcel-serve（ポート \{list.map(s => s.port.to_string()).join("、")}）が開いている。" +
+          "どれに書くかを決められないので、1 台を残して止めてから打つ",
         ),
       )
     Missing([]) => Err(Absent("xcel-serve が動いていない。" + start))
@@ -885,11 +885,11 @@ fn lookup_port(
       let rest = list.length() - near.length()
       let open = match (near, rest) {
         ([], n) =>
-          "動いている \{n} つは、ほかのフォルダのブックか --demo か前の版を開いている"
+          "動いている \{n} 台は、ほかのフォルダのブックか --demo か前の版を開いている"
         (near, 0) =>
           "同じフォルダで開いているのは \{near.join("、")}"
         (near, n) =>
-          "同じフォルダで開いているのは \{near.join("、")}。ほかに \{n} つが動いている"
+          "同じフォルダで開いているのは \{near.join("、")}。ほかに \{n} 台が動いている"
       }
       Err(
         Absent(
