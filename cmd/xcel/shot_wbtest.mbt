@@ -179,3 +179,48 @@ test "chrome_missing: XCEL_CHROME の有無で文を分ける" {
     )
   }
 }
+
+///|
+test "retry_remove: 最初の失敗から 2 秒までは試し直し、それを過ぎたらあきらめる" {
+  let cases : Array[(Int32, Bool)] = [
+    (0, true),
+    (profile_remove_ms - profile_remove_poll_ms, true),
+    (profile_remove_ms, false),
+    (profile_remove_ms + profile_remove_poll_ms, false),
+  ]
+  for c in cases {
+    assert_eq(retry_remove(c.0), c.1, msg="elapsed \{c.0}")
+  }
+}
+
+///|
+test "with_left_profile: 元の理由を前に残し、消せなかった profile を後ろに添える" {
+  let left = left_profile_message("/h/.cache/xcel/shot-1", "not empty")
+  let cases : Array[(Error, String?, String)] = [
+    (UsageError("ページの失敗"), None, "ページの失敗"),
+    (
+      UsageError("ページの失敗"),
+      Some(left),
+      "ページの失敗。" + left,
+    ),
+  ]
+  for c in cases {
+    let got = match with_left_profile(c.0, c.1) {
+      UsageError(m) => m
+      other => "\{other}"
+    }
+    assert_eq(got, c.2)
+  }
+}
+
+///|
+test "shot_warning: 消せなかった profile のパスと理由を warning の 1 行の JSON にする" {
+  let left = left_profile_message("/h/.cache/xcel/shot-1", "not empty")
+  assert_true(
+    left.contains("/h/.cache/xcel/shot-1") && left.contains("not empty"),
+  )
+  assert_eq(
+    @json.parse(shot_warning(left)),
+    Json::object({ "warning": Json::string(left) }),
+  )
+}

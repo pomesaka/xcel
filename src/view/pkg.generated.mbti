@@ -534,6 +534,7 @@ pub(all) struct CellsBody {
   range : @core.Range
   shift : @core.CellShift
   base : Int32?
+  drop_comments : Bool
 }
 pub fn CellsBody::edit(Self) -> @core.LineEdit
 pub fn CellsBody::to_json(Self) -> @json.Json
@@ -1439,6 +1440,7 @@ pub(all) struct RowsBody {
   edit : @core.LineEdit
   base : Int32?
   deleted : Int32?
+  drop_comments : Bool
 }
 pub fn RowsBody::to_json(Self) -> @json.Json
 

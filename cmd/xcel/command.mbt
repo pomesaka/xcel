@@ -85,11 +85,16 @@ suberror UsageError {
 ///|
 /// 標準エラーに出す 1 行。
 fn error_json(e : Error) -> String {
-  let message = match e {
+  @view.ErrorReply::{ error: error_message(e), }.to_json().stringify()
+}
+
+///|
+/// 誤りの文。UsageError なら書いた文のまま、ほかは表示の形。
+fn error_message(e : Error) -> String {
+  match e {
     UsageError(m) => m
     other => "\{other}"
   }
-  @view.ErrorReply::{ error: message, }.to_json().stringify()
 }
 
 ///|
@@ -337,8 +342,8 @@ let commands : Array[CommandSpec] = [
   },
   {
     name: "delete-rows",
-    usage: "xcel delete-rows <book> [--sheet S] <行> [<行の数>]",
-    summary: "動いている xcel-serve を通して、<行> から行を消す。消えたセルを指す参照は #REF! になる",
+    usage: "xcel delete-rows <book> [--sheet S] [--drop-comments] <行> [<行の数>]",
+    summary: "動いている xcel-serve を通して、<行> から行を消す。消えたセルを指す参照は #REF! になる。範囲が全部消える未解決のコメントがあれば断る（--drop-comments で一緒に消す）",
     kind: ThroughServer,
   },
   {
@@ -349,8 +354,8 @@ let commands : Array[CommandSpec] = [
   },
   {
     name: "delete-cols",
-    usage: "xcel delete-cols <book> [--sheet S] <列> [<列の数>]",
-    summary: "動いている xcel-serve を通して、<列> から列を消す。消えたセルを指す参照は #REF! になる",
+    usage: "xcel delete-cols <book> [--sheet S] [--drop-comments] <列> [<列の数>]",
+    summary: "動いている xcel-serve を通して、<列> から列を消す。消えたセルを指す参照は #REF! になる。範囲が全部消える未解決のコメントがあれば断る（--drop-comments で一緒に消す）",
     kind: ThroughServer,
   },
   {
@@ -361,8 +366,8 @@ let commands : Array[CommandSpec] = [
   },
   {
     name: "delete-cells",
-    usage: "xcel delete-cells <book> [--sheet S] <範囲> --shift up|left",
-    summary: "動いている xcel-serve を通して、<範囲> のセルを消し、下か右のセルを詰める（Excel のセルの削除）。消えたセルを指す参照は #REF! になる",
+    usage: "xcel delete-cells <book> [--sheet S] [--drop-comments] <範囲> --shift up|left",
+    summary: "動いている xcel-serve を通して、<範囲> のセルを消し、下か右のセルを詰める（Excel のセルの削除）。消えたセルを指す参照は #REF! になる。範囲が全部消える未解決のコメントがあれば断る（--drop-comments で一緒に消す）",
     kind: ThroughServer,
   },
   {

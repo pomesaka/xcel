@@ -71,6 +71,7 @@ fn handle_cells(
     edit: req.edit(),
     base: req.base,
     deleted: None,
+    drop_comments: req.drop_comments,
   }
   apply_rows(state, edits, hub, rows, writer~, fresh)
 }
@@ -147,6 +148,14 @@ fn apply_rows(
         )
       }
       Some((v, d))
+    }
+  }
+  // エージェントは格子のコメントの印を見ずに消すので、返事を待つスレッドを知らずに消さないよう断る。
+  // 人（画面）は印を見て消し、⌘Z でスレッドも戻るので今のまま消す
+  if writer is Agent && !req.drop_comments {
+    let lost = comments.open_lost_by(name, req.edit)
+    if !lost.is_empty() {
+      return Err(open_comments_refused(lost))
     }
   }
   let writable = match check_writable(state, Lines(name, req.edit)) {
@@ -260,6 +269,7 @@ fn apply_rows(
         } else {
           None
         },
+        drop_comments: false,
       })
   }
   let reply : @view.LinesReply = {
