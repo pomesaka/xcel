@@ -9,7 +9,13 @@ test "LinesReply: 挿入、戻せない削除、削除を戻した返事を同�
     changed: 1,
     comments_removed: [],
     circular: Json::null(),
-    undo: Some({ sheet: "S", edit: del, base: Some(4), deleted: None, }),
+    undo: Some({
+      sheet: "S",
+      edit: del,
+      base: Some(4),
+      deleted: None,
+      drop_comments: false,
+    }),
     undo_blocked: None,
     restored: None,
     layout: { version: 4, same: [4], },
@@ -31,7 +37,13 @@ test "LinesReply: 挿入、戻せない削除、削除を戻した返事を同�
       "削除を戻した",
       {
         ..base,
-        undo: Some({ sheet: "S", edit: del, base: Some(4), deleted: None, }),
+        undo: Some({
+          sheet: "S",
+          edit: del,
+          base: Some(4),
+          deleted: None,
+          drop_comments: false,
+        }),
         restored: Some({
           comments: ["c2"],
           skipped: [Part(sheet=Some("S"), part="merges")],
@@ -43,7 +55,13 @@ test "LinesReply: 挿入、戻せない削除、削除を戻した返事を同�
       {
         ..base,
         edit: del,
-        undo: Some({ sheet: "S", edit: ins, base: Some(4), deleted: Some(4), }),
+        undo: Some({
+          sheet: "S",
+          edit: ins,
+          base: Some(4),
+          deleted: Some(4),
+          drop_comments: false,
+        }),
       },
     ),
   ]

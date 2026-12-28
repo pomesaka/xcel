@@ -81,6 +81,18 @@ test "parse_remote: set、changes、save の引数" {
       "b.xlsx POST /api/cells/delete {\"sheet\":\"First\",\"range\":\"B2\",\"shift\":\"left\"}",
     ),
     (
+      ["delete-rows", "b.xlsx", "--drop-comments", "3"],
+      "b.xlsx POST /api/rows/delete {\"sheet\":\"First\",\"at\":2,\"count\":1,\"drop_comments\":true}",
+    ),
+    (
+      ["delete-cols", "b.xlsx", "C", "--drop-comments"],
+      "b.xlsx POST /api/cols/delete {\"sheet\":\"First\",\"at\":2,\"count\":1,\"drop_comments\":true}",
+    ),
+    (
+      ["delete-cells", "b.xlsx", "B2", "--shift", "up", "--drop-comments"],
+      "b.xlsx POST /api/cells/delete {\"sheet\":\"First\",\"range\":\"B2\",\"shift\":\"up\",\"drop_comments\":true}",
+    ),
+    (
       ["add-sheet", "b.xlsx", "New"],
       "b.xlsx POST /api/sheets/add {\"name\":\"New\"}",
     ),
@@ -338,6 +350,11 @@ test "parse_remote: 引数の誤りを断る" {
     ["insert-cells", "b", "A3:B4"],
     ["insert-cells", "b", "A3:B4", "--shift", "up"],
     ["delete-cells", "b", "A3:B4", "--shift", "down"],
+    // --drop-comments は削除だけ
+    ["insert-rows", "b", "3", "--drop-comments"],
+    ["insert-cells", "b", "A3", "--shift", "down", "--drop-comments"],
+    ["delete-sheet", "b", "First", "--drop-comments"],
+    ["delete-rows", "b", "3", "--drop-comments=yes"],
     ["insert-cells", "b", "A3:", "--shift", "down"],
     ["insert-cells", "b", "--shift", "down"],
     ["add-sheet", "b"],

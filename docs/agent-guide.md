@@ -290,11 +290,11 @@ xcel shot <book> [--sheet S] [--range A1:I30] [--scale 1-4] --out out.png
 | `xcel filter <book> [--sheet S] '<JSON>'` と `--clear` | オートフィルターを置いて条件を当てるか、外す。下の「オートフィルター」を見る |
 | `xcel freeze <book> [--sheet S] <行の数> [<列の数>]` と `--clear` | 上から行の数、左から列の数を固定する（Excel のウィンドウ枠の固定）か、外す。下の「行と列の固定」を見る |
 | `xcel insert-rows <book> [--sheet S] <行> [<行の数>]` | `<行>`（1 から数える）の前に行を足す（行の数の既定は 1）。下の「行と列の挿入と削除」を見る |
-| `xcel delete-rows <book> [--sheet S] <行> [<行の数>]` | `<行>` から行を消す。下の「行と列の挿入と削除」を見る |
+| `xcel delete-rows <book> [--sheet S] [--drop-comments] <行> [<行の数>]` | `<行>` から行を消す。下の「行と列の挿入と削除」を見る |
 | `xcel insert-cols <book> [--sheet S] <列> [<列の数>]` | `<列>`（`C` のような列の文字）の前に列を足す（列の数の既定は 1）。下の「行と列の挿入と削除」を見る |
-| `xcel delete-cols <book> [--sheet S] <列> [<列の数>]` | `<列>` から列を消す。下の「行と列の挿入と削除」を見る |
+| `xcel delete-cols <book> [--sheet S] [--drop-comments] <列> [<列の数>]` | `<列>` から列を消す。下の「行と列の挿入と削除」を見る |
 | `xcel insert-cells <book> [--sheet S] <範囲> --shift down\|right` | 範囲にセルを足し、元のセルを下か右へずらす（Excel のセルの挿入）。下の「セルの挿入と削除」を見る |
-| `xcel delete-cells <book> [--sheet S] <範囲> --shift up\|left` | 範囲のセルを消し、下か右のセルを詰める（Excel のセルの削除）。下の「セルの挿入と削除」を見る |
+| `xcel delete-cells <book> [--sheet S] [--drop-comments] <範囲> --shift up\|left` | 範囲のセルを消し、下か右のセルを詰める（Excel のセルの削除）。下の「セルの挿入と削除」を見る |
 | `xcel move <book> [--sheet S] [--to-sheet T] <範囲> <先の左上>` | 範囲を動かす（Excel の切り取りと貼り付け）。下の「範囲を動かす」を見る |
 | `xcel sort <book> [--sheet S] <範囲> --key <列>[:desc][,…] [--header] [--case-sensitive]` | 範囲の行を列の鍵で並べ替える（Excel のデータの並べ替え）。下の「並べ替え」を見る |
 | `xcel changes <book> [--clear]` | 人がブラウザで変えたセルの一覧。下の「人が画面で変えたこと」を見る |
@@ -522,6 +522,10 @@ xcel shot <book> [--sheet S] [--range A1:I30] [--scale 1-4] --out out.png
 番地でセルを指すほかの書き手（人の画面、別のエージェント）がいるので、行か列を足すか消すと、ほかの書き手が読んだ番地がずれる。列も行と同じ決まりで動く。
 
 - Excel と同じくずらす。ブック中の式（ほかのシートからの参照も）、結合、条件付き書式と入力規則、定義された名前、固定、オートフィルター（列の編集では絞り込みの列も）、ハイパーリンク、人の変更の記録、コメントの範囲。消えたセルを指す単独の参照は `#REF!`、範囲は残った部分に縮む。範囲が全部消えたコメントは消す
+- 消す行か列（セルの削除では消すセル）に範囲が全部入る**解決していない**コメントがあると、何も変えずに断る（終了コード 1、HTTP は 409）。文には該当するコメントの id と番地（`c3 'S'!B5:C6`）が全部入り、HTTP の返事は`open_comments`（`[{"id", "sheet", "range"}]`）も持つ。先に`xcel comments`で読み、`xcel reply`で返事をするか`xcel resolve`で解決にしてから消す。人の頼みを読まずに`--drop-comments`（HTTP は本文に`"drop_comments": true`）を付けない。付けると断らずにコメントごと消し、返事の`comments_removed`に入れる
+  - 範囲の一部だけが消えるコメントは断らない（縮んで残り、返事も解決もできる）。解決済みのコメントは断らずに消す（シートの削除と同じ決まり）
+  - 断るのはエージェントの削除（`x-xcel-client`の無い要求。CLI はこれ）だけ。人が画面で消すときは今のまま消す（格子のコメントの印を見て消し、元に戻すでコメントも戻る）
+  - `--drop-comments`は`delete-rows`、`delete-cols`、`delete-cells`だけが受ける。挿入の口の本文に`drop_comments`を書くと 400
 - 列全体の参照（`A:C`）は列の編集で動き、行の編集では動かない。行全体の参照（`1:3`）はその逆
 - 足した行には、上の行（1 行目に足したときは下の行）の高さと書式を写す。足した列には、左の列（A 列に足したときは右の列）の幅と書式を写す。値と式は写さない
 - 返事は `{"version", "sheet", "edit": {"axis": "rows"|"cols", "kind": "insert"|"delete", "at": 0 から数えた行か列, "count"}, "changed": 値の変わったセルの数, "comments_removed": [消したコメントの id], "circular": [{"sheet", "at"}], "undo"}`。`circular` は `set` の返事と同じ

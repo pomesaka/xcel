@@ -408,7 +408,7 @@ async test "シートの削除は、未解決のコメントがあれば断り�
             e,
             hub.comments,
             "delete",
-            "{\"sheet\":\"S\",\"at\":2,\"count\":1}",
+            "{\"sheet\":\"S\",\"at\":2,\"count\":1,\"drop_comments\":true}",
           ).0,
           200,
         )

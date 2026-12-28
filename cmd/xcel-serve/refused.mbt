@@ -1,6 +1,7 @@
 ///|
 /// 書き込みの口の断り。status は HTTP の状態の番号。返事は `{"error": message}` に extra の欄を足した JSON（Refused::to_json）。
-/// extra は断りに添える欄で、今は結合を塞ぐ断り（refused_of_calc の MergeBlocked）の blocking（塞いでいるセル）だけが使う。
+/// extra は断りに添える欄で、結合を塞ぐ断り（refused_of_calc の MergeBlocked）の blocking（塞いでいるセル）と、
+/// 削除で消える未解決のコメントの断り（open_comments_refused）の open_comments が使う。
 priv struct Refused {
   status : Int32
   message : String
@@ -8,7 +9,7 @@ priv struct Refused {
 }
 
 ///|
-/// 添える欄の無い断り。断りはこれで組む（extra を足す refused_of_calc の MergeBlocked だけが字面で組む）。
+/// 添える欄の無い断り。断りはこれで組む（extra を足す refused_of_calc の MergeBlocked と open_comments_refused だけが字面で組む）。
 fn refused(status : Int32, message : String) -> Refused {
   { status, message, extra: {}, }
 }
@@ -116,5 +117,29 @@ fn refused_of_calc(e : @calc.CalcError) -> Refused {
       }
     }
     PartOfArray(_) | KeptFilter(_) => unexpected_refusal(@debug.to_string(e))
+  }
+}
+
+///|
+/// エージェントの行か列かセルの削除で、範囲が全部消える解決していないコメント lost があるときの断り（409）。
+/// open_comments に `[{"id", "sheet", "range"}]` を添える。
+fn open_comments_refused(lost : Array[@comment.Comment]) -> Refused {
+  let places = lost
+    .map(c => {
+      "\{c.id} \{@formula.quoted_sheet_name(c.sheet)}!\{c.range.to_a1()}"
+    })
+    .join("、")
+  let items = lost.map(c => {
+    let j : Json = {
+      "id": Json::string(c.id),
+      "sheet": Json::string(c.sheet),
+      "range": Json::string(c.range.to_a1()),
+    }
+    j
+  })
+  {
+    status: 409,
+    message: "消す範囲に、解決していないコメントがある（\{places}）。xcel comments で人の頼みを読み、xcel reply で返事をするか xcel resolve で解決にしてから消す。頼みを読んでコメントごと消してよいと分かったときだけ --drop-comments を付ける（HTTP は本文に \"drop_comments\": true）",
+    extra: { "open_comments": Json::array(items) },
   }
 }

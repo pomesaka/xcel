@@ -1499,3 +1499,46 @@ test "from_json: 最後が Claude の返事なら、ファイルの unsent を�
     assert_eq(got.unsent, c.3, msg=c.0)
   }
 }
+
+///|
+test "open_lost_by: 削除で範囲が全部消える未解決のコメントだけを、コメントの順に返す" {
+  let cs = @comment.Comments::new()
+  // c1 S!B3:B4、c2 S!B5、c3 S!C3（解決済み）、c4 T!B3
+  let _ = cs.add(sheet="S", range=range("B3:B4"), text="a", at="t")
+  let _ = cs.add(sheet="S", range=range("B5"), text="b", at="t")
+  let _ = cs.add(sheet="S", range=range("C3"), text="c", at="t")
+  let _ = cs.set_resolved("c3", true)
+  let _ = cs.add(sheet="T", range=range("B3"), text="d", at="t")
+  let rows = (at, count) => {
+    @core.LineEdit::Delete(axis=Rows, at~, count~, across=Whole)
+  }
+  // (シート, 編集, 返る id)
+  let cases : Array[(String, @core.LineEdit, Array[String])] = [
+    // 範囲の高さちょうど（3 行目と 4 行目）
+    ("S", rows(2, 2), ["c1"]),
+    // 1 行少ないと縮んで残る
+    ("S", rows(2, 1), []),
+    // 範囲のすぐ下
+    ("S", rows(5, 1), []),
+    // 2 件。コメントの順
+    ("S", rows(2, 3), ["c1", "c2"]),
+    // シートの名前は大文字小文字を区別しない
+    ("s", rows(4, 1), ["c2"]),
+    // ほかのシート
+    ("U", rows(2, 3), []),
+    // 挿入では消えない
+    ("S", Insert(axis=Rows, at=2, count=3, across=Whole), []),
+    // 列の削除。B 列を丸ごと
+    ("S", Delete(axis=Cols, at=1, count=1, across=Whole), ["c1", "c2"]),
+    // セルの削除（帯）。B3:B4 は帯の中、B5 は帯の外の行
+    ("S", @core.LineEdit::cells(range("B3:B4"), Up), ["c1"]),
+    // 帯の外の列の範囲は入らない
+    ("S", @core.LineEdit::cells(range("A3:A4"), Up), []),
+  ]
+  for i, c in cases {
+    assert_eq(cs.open_lost_by(c.0, c.1).map(x => x.id), c.2, msg="case \{i}")
+  }
+  // 1 回目の削除で消えて保存を待つコメントは、2 回目では入らない
+  let _ = cs.delete_lines("S", rows(4, 1))
+  assert_eq(cs.open_lost_by("S", rows(4, 1)).map(x => x.id), [])
+}

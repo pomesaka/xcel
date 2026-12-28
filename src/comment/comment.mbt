@@ -1165,6 +1165,19 @@ pub fn Comments::open_on_sheet(self : Comments, sheet : String) -> Bool {
 }
 
 ///|
+/// sheet のシートの行か列の削除 edit で範囲が全部消える、解決していないコメント。並びはコメントの順。
+/// 削除を断るのに使う。範囲の一部だけが消えるコメントは縮んで残るので入れない。解決済みは open_on_sheet と同じく
+/// 数えない（やりとりが終わっていて、消しても返事を待つ人がいない）。挿入では何も消えないので空。
+pub fn Comments::open_lost_by(
+  self : Comments,
+  sheet : String,
+  edit : @core.LineEdit,
+) -> Array[Comment] {
+  let shift = lines_shift(sheet, edit)
+  self.items.filter(c => !c.resolved && shift(c.sheet, c.range) is Gone)
+}
+
+///|
 /// シートの編集に合わせて付け替え（Comments::apply）、消したコメントの id を返す。
 /// FIXME: サーバーが Comments::apply を通すようになったら消す
 pub fn Comments::edit_sheet(

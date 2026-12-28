@@ -67,6 +67,15 @@ test "parse_rows_body は口の作り方で編集を作り、count の既定は 
     (true, { "sheet": "S", "at": 2, "deleted": 5 }, Err(())),
     (false, { "sheet": "S", "at": 2, "base": 5, "deleted": 5 }, Err(())),
     (true, { "sheet": "S", "at": 2, "base": 5, "deleted": -1 }, Err(())),
+    // drop_comments は削除の口だけで、真偽値で書く
+    (
+      false,
+      { "sheet": "S", "at": 2, "drop_comments": true },
+      Ok(("S", { "axis": "rows", "kind": "delete", "at": 2, "count": 1 }, None)),
+    ),
+    (true, { "sheet": "S", "at": 2, "drop_comments": true }, Err(())),
+    (true, { "sheet": "S", "at": 2, "drop_comments": false }, Err(())),
+    (false, { "sheet": "S", "at": 2, "drop_comments": "yes" }, Err(())),
   ]
   for c in cases {
     let make : (Int32, Int32) -> @core.LineEdit = if c.0 {
@@ -184,6 +193,22 @@ test "セルの口の本文は range と shift を読み、口に合わない向
     (Insert, { "sheet": "S", "range": "A3" }, None),
     (Insert, { "range": "A3", "shift": "down" }, None),
     (Insert, { "sheet": "S", "range": "A3", "shift": "down", "base": -1 }, None),
+    // drop_comments は削除の口だけで、真偽値で書く
+    (
+      Delete,
+      { "sheet": "S", "range": "A3", "shift": "up", "drop_comments": true },
+      Some(Delete(axis=Rows, at=2, count=1, across=Band(first=0, last=0))),
+    ),
+    (
+      Insert,
+      { "sheet": "S", "range": "A3", "shift": "down", "drop_comments": true },
+      None,
+    ),
+    (
+      Delete,
+      { "sheet": "S", "range": "A3", "shift": "up", "drop_comments": 1 },
+      None,
+    ),
   ]
   for c in cases {
     let got = @view.parse_cells_body(c.1, c.0).map(b => b.edit()).to_option()
@@ -194,6 +219,7 @@ test "セルの口の本文は range と shift を読み、口に合わない向
     range: @core.Range::parse("A3:B4").unwrap(),
     shift: Down,
     base: Some(4),
+    drop_comments: false,
   }
   assert_eq(
     @view.parse_cells_body(body.to_json(), Insert).map(b => b.base),
@@ -208,16 +234,57 @@ test "RowsBody::to_json: 手で組んでいた行と列の本文と同じ JSON �
   let cases : Array[(String, @view.RowsBody, Json)] = [
     (
       "CLI（版なし）",
-      { sheet: "S", edit: ins(2, 3), base: None, deleted: None, },
+      {
+        sheet: "S",
+        edit: ins(2, 3),
+        base: None,
+        deleted: None,
+        drop_comments: false,
+      },
       { "sheet": "S", "at": 2, "count": 3 },
     ),
     (
       "画面（版あり）",
-      { sheet: "S", edit: ins(2, 3), base: Some(7), deleted: None, },
+      {
+        sheet: "S",
+        edit: ins(2, 3),
+        base: Some(7),
+        deleted: None,
+        drop_comments: false,
+      },
       { "sheet": "S", "at": 2, "count": 3, "base": 7 },
     ),
   ]
   for c in cases {
     assert_eq(c.1.to_json(), c.2, msg=c.0)
   }
+}
+
+///|
+test "drop_comments: 真なら読んで書き、無ければ偽で、偽は本文に書かない" {
+  let rows = (j : Json) => {
+    @view.parse_rows_body(j, (at, count) => {
+      Delete(axis=Rows, at~, count~, across=Whole)
+    })
+  }
+  let cells = (j : Json) => @view.parse_cells_body(j, Delete)
+  let cases : Array[(Json, Bool)] = [
+    ({ "sheet": "S", "at": 2, "drop_comments": true }, true),
+    ({ "sheet": "S", "at": 2, "drop_comments": false }, false),
+    ({ "sheet": "S", "at": 2 }, false),
+  ]
+  for c in cases {
+    let b = rows(c.0).unwrap()
+    assert_eq(b.drop_comments, c.1, msg=c.0.stringify())
+    assert_eq(rows(b.to_json()).map(x => x.drop_comments), Ok(c.1))
+    assert_eq(b.to_json() is Object(o) && o.contains("drop_comments"), c.1)
+  }
+  let b = cells({
+    "sheet": "S",
+    "range": "A3",
+    "shift": "up",
+    "drop_comments": true,
+  }).unwrap()
+  assert_true(b.drop_comments)
+  assert_eq(cells(b.to_json()).map(x => x.drop_comments), Ok(true))
 }
