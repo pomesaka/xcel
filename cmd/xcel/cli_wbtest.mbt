@@ -1848,15 +1848,34 @@ test "read: ハイパーリンクの部品の範囲にあるセルに link を�
 }
 
 ///|
-test "channels_report: チャネルとサーバーの一覧に、古い中身で動いているか（stale）を pid ごとに足し、サーバーには開いたブック（book）も出す" {
-  let channels = @json.parse(
-    "[{\"root\": \"/w\", \"pid\": 11, \"listening\": true}, {\"root\": \"/v\", \"pid\": 12, \"listening\": false}]",
-  )
+test "channels_report: 全部のサーバーの答えをまとめ、チャネルに port と stale、サーバーに book と stale を足す" {
+  let ok = (text : String) => {
+    let j = @json.parse(text) catch { _ => panic() }
+    match channel_list(j) {
+      Some(list) => Ok(list)
+      None => Err(unreadable_channels)
+    }
+  }
   let servers : Array[@local.RunningServer] = [
     { port: 4848, pid: 21, book: Some("/w/a.xlsx"), },
     { port: 4850, pid: 22, book: None, },
+    { port: 4851, pid: 23, book: Some("/w/b.xlsx"), },
   ]
-  // 11 と 21 は古い、12 は新しい、22 は読めない
+  let answers : Array[
+    (@local.RunningServer, Result[Array[Map[String, Json]], String]),
+  ] = [
+    (
+      servers[0],
+      ok(
+        "[{\"root\": \"/w\", \"pid\": 11, \"listening\": true}, {\"root\": \"/v\", \"pid\": 12, \"listening\": false}]",
+      ),
+    ),
+    // 同じチャネル（11）が 2 台につながれば 2 件
+    (servers[1], ok("[{\"root\": \"/w\", \"pid\": 11, \"listening\": true}]")),
+    // 聞けなかったサーバーは error を書き、ほかの答えは返す
+    (servers[2], Err("xcel-serve につながらない（ポート 4851）")),
+  ]
+  // 11 と 21 は古い、12 は新しい、ほかは読めない
   let stale = (pid : Int32) => {
     match pid {
       11 | 21 => Some(true)
@@ -1864,21 +1883,61 @@ test "channels_report: チャネルとサーバーの一覧に、古い中身で
       _ => None
     }
   }
-  let got = channels_report(channels, servers, stale)
-  assert_eq(
-    got.stringify(),
-    @json.parse(
-      "{\"channels\": [{\"root\": \"/w\", \"pid\": 11, \"listening\": true, \"stale\": true}, {\"root\": \"/v\", \"pid\": 12, \"listening\": false, \"stale\": false}], \"servers\": [{\"port\": 4848, \"pid\": 21, \"book\": \"/w/a.xlsx\", \"stale\": true}, {\"port\": 4850, \"pid\": 22, \"book\": null, \"stale\": null}]}",
-    ).stringify(),
-  )
+  assert_eq(channels_report(answers, stale), {
+    "channels": [
+      {
+        "root": "/w",
+        "pid": 11,
+        "listening": true,
+        "port": 4848,
+        "stale": true,
+      },
+      {
+        "root": "/v",
+        "pid": 12,
+        "listening": false,
+        "port": 4848,
+        "stale": false,
+      },
+      {
+        "root": "/w",
+        "pid": 11,
+        "listening": true,
+        "port": 4850,
+        "stale": true,
+      },
+    ],
+    "servers": [
+      { "port": 4848, "pid": 21, "book": "/w/a.xlsx", "stale": true },
+      { "port": 4850, "pid": 22, "book": Json::null(), "stale": Json::null() },
+      {
+        "port": 4851,
+        "pid": 23,
+        "book": "/w/b.xlsx",
+        "stale": Json::null(),
+        "error": "xcel-serve につながらない（ポート 4851）",
+      },
+    ],
+  })
 }
 
 ///|
-test "channels_report: サーバーの返事が一覧でなければ断る" {
-  let r = Some(channels_report(@json.parse("{}"), [], _ => None)) catch {
-    _ => None
+test "channel_list: オブジェクトの一覧だけを読み、一覧でないか、オブジェクトでない要素があれば読まない" {
+  let cases : Array[(String, Int32?)] = [
+    ("[]", Some(0)),
+    ("[{\"pid\": 1}, {\"pid\": 2}]", Some(2)),
+    ("{}", None),
+    ("[{\"pid\": 1}, 1]", None),
+    ("null", None),
+  ]
+  for c in cases {
+    assert_eq(channel_list(@json.parse(c.0)).map(l => l.length()), c.1, msg=c.0)
   }
-  assert_true(r is None)
+}
+
+///|
+test "channels_report: 動いているサーバーが無ければ、どちらの一覧も空" {
+  assert_eq(channels_report([], _ => None), { "channels": [], "servers": [] })
 }
 
 ///|
