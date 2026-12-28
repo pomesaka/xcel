@@ -1119,6 +1119,11 @@ test "parse_cli: コメントとチャネルのコマンドの引数" {
       ["delete-sheet", "b.xlsx", "--", "--x"],
       "b.xlsx POST /api/sheets/delete {\"sheet\":\"--x\"}",
     ),
+    // replace の探す語も、-- の後ろなら -- で始まる語
+    (
+      ["replace", "b.xlsx", "A1:B2", "--", "--x", "y"],
+      "b.xlsx POST /api/replace {\"sheet\":\"S\",\"range\":\"A1:B2\",\"find\":\"--x\",\"replacement\":\"y\",\"dry_run\":false}",
+    ),
     (["add-sheet", "b.xlsx", "--x"], "unknown flag --x"),
     (["delete-sheet", "b.xlsx", "--x"], "unknown flag --x"),
     // 引数の空の --cells も、標準入力の空と同じ誤り
