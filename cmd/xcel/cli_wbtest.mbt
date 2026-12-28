@@ -1693,13 +1693,13 @@ test "xcel rules はブックを読まずに規則の登録を出す" {
 test "servers_to_join: まだつないでいないサーバーと、同じポートで起動し直したサーバーを選ぶ" {
   let joined : Map[Int32, Int32] = { 4871: 100, 4873: 200 }
   let running : Array[@local.RunningServer] = [
-    { port: 4871, pid: 100, }, // つないでいる
-    { port: 4873, pid: 201, }, // 起動し直した
-    { port: 4875, pid: 300, }, // 新しい
+    { port: 4871, pid: 100, book: None, }, // つないでいる
+    { port: 4873, pid: 201, book: None, }, // 起動し直した
+    { port: 4875, pid: 300, book: None, }, // 新しい
   ]
   assert_eq(servers_to_join(running, joined), [
-    { port: 4873, pid: 201, },
-    { port: 4875, pid: 300, },
+    { port: 4873, pid: 201, book: None, },
+    { port: 4875, pid: 300, book: None, },
   ])
   assert_eq(servers_to_join([], joined), [])
 }
@@ -1848,13 +1848,13 @@ test "read: ハイパーリンクの部品の範囲にあるセルに link を�
 }
 
 ///|
-test "channels_report: チャネルとサーバーの一覧に、古い中身で動いているか（stale）を pid ごとに足す" {
+test "channels_report: チャネルとサーバーの一覧に、古い中身で動いているか（stale）を pid ごとに足し、サーバーには開いたブック（book）も出す" {
   let channels = @json.parse(
     "[{\"root\": \"/w\", \"pid\": 11, \"listening\": true}, {\"root\": \"/v\", \"pid\": 12, \"listening\": false}]",
   )
   let servers : Array[@local.RunningServer] = [
-    { port: 4848, pid: 21, },
-    { port: 4850, pid: 22, },
+    { port: 4848, pid: 21, book: Some("/w/a.xlsx"), },
+    { port: 4850, pid: 22, book: None, },
   ]
   // 11 と 21 は古い、12 は新しい、22 は読めない
   let stale = (pid : Int32) => {
@@ -1868,7 +1868,7 @@ test "channels_report: チャネルとサーバーの一覧に、古い中身で
   assert_eq(
     got.stringify(),
     @json.parse(
-      "{\"channels\": [{\"root\": \"/w\", \"pid\": 11, \"listening\": true, \"stale\": true}, {\"root\": \"/v\", \"pid\": 12, \"listening\": false, \"stale\": false}], \"servers\": [{\"port\": 4848, \"pid\": 21, \"stale\": true}, {\"port\": 4850, \"pid\": 22, \"stale\": null}]}",
+      "{\"channels\": [{\"root\": \"/w\", \"pid\": 11, \"listening\": true, \"stale\": true}, {\"root\": \"/v\", \"pid\": 12, \"listening\": false, \"stale\": false}], \"servers\": [{\"port\": 4848, \"pid\": 21, \"book\": \"/w/a.xlsx\", \"stale\": true}, {\"port\": 4850, \"pid\": 22, \"book\": null, \"stale\": null}]}",
     ).stringify(),
   )
 }

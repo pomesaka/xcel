@@ -25,7 +25,10 @@ async fn main {
     Ok(s) => s
     Err(msg) => die(msg)
   }
-  let port = @local.port()
+  let port = match @local.port() {
+    Ok(p) => p
+    Err(msg) => die(msg)
+  }
   let js_path = match @env.get_env_var("XCEL_WEB_JS") {
     Some(p) => p
     None => "_build/js/release/build/web/web.js"
@@ -89,7 +92,7 @@ async fn main {
   // scripts/channel-e2e.py が SIGTERM で確かめる）。SIGKILL で残った記録は、チャネルが PID で見分けて読まない。
   // その PID がほかのプロセスに使い回されると、次にこのポートで起動するまで、チャネルはつながらないログを出し続ける
   let record = match @local.servers_dir() {
-    Some(dir) => Some(@local.register_server(dir, port))
+    Some(dir) => Some(@local.register_server(dir, port, opened.path()))
     None => None
   }
   defer (if record is Some(p) { @fs.remove(p, allow_missing=true) })

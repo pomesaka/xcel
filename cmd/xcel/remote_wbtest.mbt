@@ -490,7 +490,7 @@ test "check_server: 渡したブックを開いているサーバーだけを通
     let got = match check_server(c.1, "/w/b.xlsx") {
       Ok(_) => None
       Err(Absent(_)) => Some(false)
-      Err(Unreadable(_)) => Some(true)
+      Err(Refused(_)) => Some(true)
     }
     assert_eq(got, Some(c.2), msg=c.0)
   }
@@ -786,4 +786,44 @@ test "parse_remote: format の色の誤りを日本語で断る（--border-color
     }
     assert_eq(msg, c.1, msg=c.0.join(" "))
   }
+}
+
+///|
+test "lookup_port: 2 つが開いていれば読むコマンドも断り（Refused）、無ければ Absent。文に 2 つのポートか、開いているブックとポートの一覧を入れる" {
+  let want = "/w/a.xlsx"
+  let a : @local.RunningServer = { port: 4850, pid: 1, book: Some(want), }
+  let a2 : @local.RunningServer = { port: 4852, pid: 2, book: Some(want), }
+  let b : @local.RunningServer = {
+    port: 4851,
+    pid: 3,
+    book: Some("/w/b.xlsx"),
+  }
+  let demo : @local.RunningServer = { port: 4853, pid: 4, book: None, }
+  // (説明, 探した結果, 期待の文。先頭の [断る] は Refused、[無い] は Absent)
+  let cases : Array[(String, @local.ServerLookup, String)] = [
+    (
+      "2 つが開いている",
+      Duplicated([a, a2]),
+      "[断る] /w/a.xlsx を 2 つの xcel-serve（ポート 4850、4852）が開いている。どれに書くかを決められないので、1 つを残して止めてから打つ",
+    ),
+    (
+      "ほかのブックだけ",
+      Missing([b, demo]),
+      "[無い] /w/a.xlsx を開いている xcel-serve が無い。開いているのは /w/b.xlsx（ポート 4851）、--demo か前の版（ポート 4853）。xcel-serve /w/a.xlsx を起動してから打つ",
+    ),
+    (
+      "動いていない",
+      Missing([]),
+      "[無い] xcel-serve が動いていない。xcel-serve /w/a.xlsx を起動してから打つ",
+    ),
+  ]
+  for c in cases {
+    let got = match lookup_port(want, c.1) {
+      Ok(p) => "ポート \{p}"
+      Err(Refused(m)) => "[断る] " + m
+      Err(Absent(m)) => "[無い] " + m
+    }
+    assert_eq(got, c.2, msg=c.0)
+  }
+  assert_true(lookup_port(want, Found(a)) is Ok(4850))
 }

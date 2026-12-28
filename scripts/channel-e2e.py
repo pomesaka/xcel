@@ -25,6 +25,9 @@ xcel-serve で作り物のブックを開き、xcel channel を子プロセス�
    本物のサーバーは文字から JSON を組んで送るので、読めない件を作れない）。偽のサーバーは、このスクリプトの PID で
    記録を残し、チャネルがつないだ後に起動して、本物のサーバーと並べて動かす
 8. サーバーを SIGTERM で止めると、~/.cache/xcel/servers の記録を消して終わる
+9. XCEL_PORT を持たない CLI は、記録のブックでサーバーを見つける（4 と 5 もこれで打ち、5 はシンボリックリンクの下の
+   パスで渡す）。前の版の PID だけの記録は、/api/book でブックを聞いて見つける。kill -9 で残った記録と、PID の使い回しで残った記録は、無いものとして扱う（読むはファイル、書くは断る）。
+   同じブックを 2 つのサーバーが開いていれば、読むコマンドも断る
 
 Claude Code の実際の手順のうち、公式の文書（https://code.claude.com/docs/en/channels-reference.md と mcp.md、
 2026-12-06 に確認）に書かれていないもの（initialize で送る protocolVersion と capabilities、要求の順）は、
@@ -40,6 +43,7 @@ import json
 import os
 import queue
 import re
+import signal
 import shutil
 import socket
 import subprocess
@@ -246,9 +250,9 @@ def run(work):
         srv = Server(port, m.group(1))
         sheet = srv.call("GET", "/api/book")["sheets"][0]["name"]
 
-        def cli(args):
+        def cli(args, cli_env=None):
             # Claude が Bash で打つのと同じく、サーバーのポートとトークン（HOME の下）を使って xcel を打つ
-            p = subprocess.run([CLI] + args, cwd=root, env=env, capture_output=True, text=True, timeout=TIMEOUT)
+            p = subprocess.run([CLI] + args, cwd=root, env=cli_env or env, capture_output=True, text=True, timeout=TIMEOUT)
             return p.returncode, p.stdout + p.stderr
 
         events = queue.Queue()
@@ -329,7 +333,8 @@ def run(work):
 
         # 4. xcel reply。book と comment は届いた meta をそのまま渡す（instructions のとおり）
         # 変えた範囲は、シートを省けばコメントのシートで付く（instructions の --changed）
-        code, out = cli(["reply", meta["book"], meta["comment"], "合計は 6 です", "--changed", "B2"])
+        # 9 の一部。Claude Code の Bash は XCEL_PORT を持たないので、記録のブックでサーバーを見つける
+        code, out = cli(["reply", meta["book"], meta["comment"], "合計は 6 です", "--changed", "B2"], ch_env)
         check(code == 0, "xcel reply が失敗: %s" % out)
         c = next_comment_event(events, lambda c: c["id"] == comment_id and c["thread"][-1]["by"] == "claude", "返事")
         check(c["thread"][-1]["text"] == "合計は 6 です", "返事の本文が違う: %s" % c["thread"][-1])
@@ -337,7 +342,10 @@ def run(work):
               "返事の変えた範囲が違う: %s" % c["thread"][-1])
 
         # 5. xcel resolve
-        code, out = cli(["resolve", meta["book"], comment_id])
+        # 記録のブックは実のパスなので、シンボリックリンクの下のパスで渡しても同じサーバーを見つける
+        link = os.path.join(work, "link")
+        os.symlink(root, link)
+        code, out = cli(["resolve", os.path.join(link, "book.xlsx"), comment_id], ch_env)
         check(code == 0, "xcel resolve が失敗: %s" % out)
         next_comment_event(events, lambda c: c["id"] == comment_id and c["resolved"], "解決")
 
@@ -389,11 +397,82 @@ def run(work):
         serve.terminate()
         serve.wait(timeout=TIMEOUT)
         check(not os.path.exists(record), "SIGTERM で止めたサーバーの記録が残る")
+
+        stale_records(home, book, ch_env, cli, procs)
     finally:
         for p in procs:
             if p.poll() is None:
                 p.kill()
                 p.wait()
+
+
+def start_serve(args, env):
+    """xcel-serve を起動し、1 行目（画面の URL）を読むまで待って、プロセスを返す。"""
+    proc = subprocess.Popen([SERVE] + args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env)
+    check("#k=" in proc.stdout.readline().decode(), "xcel-serve %s の 1 行目に URL が無い" % args)
+    return proc
+
+
+def stale_records(home, book, ch_env, cli, procs):
+    """9. XCEL_PORT を持たない CLI が、残った記録を動いているサーバーと取り違えない。"""
+    servers = os.path.join(home, ".cache", "xcel", "servers")
+
+    def read_source():
+        code, out = cli(["read", book, "--range", "A1"], ch_env)
+        check(code == 0, "xcel read が失敗: %s" % out)
+        return json.loads(out).get("source")
+
+    def set_refused(what):
+        code, out = cli(["set", book, "A1", "1"], ch_env)
+        check(code == 1, "%s で xcel set が 1 で断られない: %s" % (what, out))
+        check("error" in json.loads(out), "%s の xcel set の断りが {\"error\"} でない: %s" % (what, out))
+
+    # 開いていれば、記録でつなぐ
+    port = free_port()
+    serve = start_serve([book], dict(ch_env, XCEL_PORT=str(port)))
+    procs.append(serve)
+    record = os.path.join(servers, str(port))
+    with open(record) as f:
+        check(json.load(f) == {"pid": serve.pid, "book": book}, "記録の中身が違う: %s" % record)
+    check(read_source() == "server", "記録のブックでサーバーを見つけない")
+    # 前の版のサーバーは PID だけを書く。ブックを /api/book で聞いて見つける（入れ直した後も前の版が動き続ける）
+    with open(record, "w") as f:
+        f.write("%d\n" % serve.pid)
+    check(read_source() == "server", "PID だけの記録（前の版）のサーバーを見つけない")
+
+    # kill -9 で止めると記録が残るが、PID が動いていないので読まない
+    os.kill(serve.pid, signal.SIGKILL)
+    serve.wait(timeout=TIMEOUT)
+    check(os.path.exists(record), "kill -9 で止めたのに記録が消えた（確かめる場面が作れていない）")
+    check(read_source() == "file", "kill -9 で残った記録のサーバーを読みにいく")
+    set_refused("kill -9 で残った記録")
+
+    # 別のブックを開いて動いているサーバーの PID で、このブックを開いたと書いた記録（PID の使い回し）。
+    # つないで /api/book の path が違うので、無いものとして扱う
+    other = os.path.join(os.path.dirname(book), "other.xlsx")
+    shutil.copy(book, other)
+    demo_port = free_port()
+    demo = start_serve([other], dict(ch_env, XCEL_PORT=str(demo_port)))
+    procs.append(demo)
+    with open(record, "w") as f:
+        json.dump({"pid": demo.pid, "book": book}, f)
+    os.rename(record, os.path.join(servers, str(demo_port)))
+    check(read_source() == "file", "PID を使い回した記録のサーバーを読みにいく")
+    set_refused("PID を使い回した記録")
+    demo.terminate()
+    demo.wait(timeout=TIMEOUT)
+
+    # 同じブックを 2 つのサーバーが開いていれば、読むコマンドも断る
+    twins = []
+    for _ in range(2):
+        p = start_serve([book], dict(ch_env, XCEL_PORT=str(free_port())))
+        procs.append(p)
+        twins.append(p)
+    code, out = cli(["read", book, "--range", "A1"], ch_env)
+    check(code == 1 and "error" in json.loads(out), "同じブックを 2 つが開いているのに xcel read が断らない: %s" % out)
+    for p in twins:
+        p.terminate()
+        p.wait(timeout=TIMEOUT)
 
 
 def main():
@@ -409,7 +488,7 @@ def main():
         return 1
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    print("ok: initialize、initialized の後の届け先、送る→知らせ、道具の無い宣言、xcel reply と xcel resolve→SSE の comment、返事待ちの解決→知らせ、つないだときの送り直し、終わり、読めない SSE の件の後も届く、後から起動したサーバーにつなぐ、SIGTERM で記録を消す")
+    print("ok: initialize、initialized の後の届け先、送る→知らせ、道具の無い宣言、xcel reply と xcel resolve→SSE の comment、返事待ちの解決→知らせ、つないだときの送り直し、終わり、読めない SSE の件の後も届く、後から起動したサーバーにつなぐ、SIGTERM で記録を消す、XCEL_PORT の無い CLI が記録のブックでつなぎ残った記録を取り違えない")
     return 0
 
 

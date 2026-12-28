@@ -5,11 +5,30 @@
 pub const DEFAULT_PORT : Int32 = 4848
 
 ///|
-/// サーバーのポート。XCEL_PORT があればそれ、無いか読めなければ DEFAULT_PORT。
-pub fn port() -> Int32 {
-  match @env.get_env_var("XCEL_PORT") {
-    Some(p) => @string.parse_int(p) catch { _ => DEFAULT_PORT }
-    None => DEFAULT_PORT
+/// サーバーのポート。XCEL_PORT があればそれ、無ければ DEFAULT_PORT。XCEL_PORT が読めなければ Err（parse_port）。
+pub fn port() -> Result[Int32, String] {
+  port_override().map(p => p.unwrap_or(DEFAULT_PORT))
+}
+
+///|
+/// XCEL_PORT で決めたポート（parse_port）。
+/// CLI は、付いていればそのポートだけを使い、無ければ動いているサーバーの記録からブックで探す（lookup_server）。
+pub fn port_override() -> Result[Int32?, String] {
+  parse_port(@env.get_env_var("XCEL_PORT"))
+}
+
+///|
+/// XCEL_PORT の値 raw を読む。付いていなければ Ok(None)、1 から 65535 の整数なら Ok(Some)、ほかは Err（断りの文）。
+/// WHY 読めない値を既定に戻さない: 記録で探すか既定のポートに移ると、打った人が指したのと違うサーバーにつなぐか、
+/// 違うポートでサーバーを起動する。
+pub fn parse_port(raw : String?) -> Result[Int32?, String] {
+  guard raw is Some(text) else { return Ok(None) }
+  let bad = "XCEL_PORT は 1 から 65535 の整数で書く: \{text}"
+  let p = @string.parse_int(text) catch { _ => return Err(bad) }
+  if p >= 1 && p <= 65535 {
+    Ok(Some(p))
+  } else {
+    Err(bad)
   }
 }
 
@@ -168,13 +187,16 @@ extern "C" fn c_proc_exec_path(
 extern "C" fn c_file_mtime_us(path : Bytes) -> Int64 = "xcel_file_mtime_us"
 
 ///|
-/// 動いている xcel-serve の 1 つ。servers_dir の下の、ポートの名前のファイルに PID を書いて残す。
+/// 動いている xcel-serve の 1 つ。servers_dir の下の、ポートの名前のファイルに、PID と開いたブックを書いて残す。
 /// WHY 残す: XCEL_PORT を変えて 2 つめのサーバーを起動すると、チャネル（xcel channel）は既定のポートしか知らず、
 /// そのブックのコメントが Claude Code に届かなかった。チャネルはこの記録で、動いているサーバー全部につなぐ。
+/// CLI は、この記録の book で、渡されたブックを開いたサーバーのポートを決める（lookup_server）。
 #derive(Eq, Debug)
 pub(all) struct RunningServer {
   port : Int32
   pid : Int32
+  /// 開いたブックの、resolve で比べる形のパス。--demo（ファイルを開いていない）と、book を書かない前の版のサーバーは None
+  book : String?
 }
 
 ///|
@@ -190,18 +212,53 @@ pub fn shot_profile_dir() -> String? {
 }
 
 ///|
-/// dir に、port で待つこのプロセスの記録を書き、そのパスを返す。サーバーは終わるときにこれを消す。
-/// 同じポートの古い記録（止まったサーバーの残り）は上書きする。ポートは同時に 1 つのプロセスしか待てない。
-pub async fn register_server(dir : String, port : Int32) -> String {
+/// dir に、port で待つこのプロセスと、開いたブック book（resolve の形。--demo なら None）の記録を書き、そのパスを返す。
+/// サーバーは終わるときにこれを消す。同じポートの古い記録（止まったサーバーの残り）は上書きする。
+/// ポートは同時に 1 つのプロセスしか待てない。
+pub async fn register_server(
+  dir : String,
+  port : Int32,
+  book : String?,
+) -> String {
   @fs.mkdir(dir, permission=0o700, recursive=true, allow_existing=true)
   let path = dir + "/" + port.to_string()
-  @fs.write_text(path, own_pid().to_string() + "\n", permission=0o600)
+  @fs.write_text(path, record_text(own_pid(), book), permission=0o600)
   path
 }
 
 ///|
+/// 記録の中身。{"pid": 123, "book": "/a/b.xlsx"}（book が None なら書かない）。
+fn record_text(pid : Int32, book : String?) -> String {
+  let o : Map[String, Json] = { "pid": Json::number(pid.to_double()) }
+  if book is Some(b) {
+    o["book"] = Json::string(b)
+  }
+  Json::object(o).stringify() + "\n"
+}
+
+///|
+/// 記録の中身を（PID, ブック）に読む。前の版のサーバーが書いた PID だけの形（"123\n"）は、ブックを None にする。
+/// 読めなければ None。
+fn parse_record(text : String) -> (Int32, String?)? {
+  let t = text.trim().to_owned()
+  let old = Some(@string.parse_int(t)) catch { _ => None }
+  if old is Some(pid) {
+    return Some((pid, None))
+  }
+  let j = @json.parse(t) catch { _ => return None }
+  guard j is Object(o) && o.get("pid") is Some(Number(n, ..)) else {
+    return None
+  }
+  match o.get("book") {
+    None => Some((n.to_int(), None))
+    Some(String(b)) => Some((n.to_int(), Some(b)))
+    Some(_) => None
+  }
+}
+
+///|
 /// dir の記録のうち、PID が alive なものを、ポートの順に返す。dir が無いか読めなければ空。
-/// 名前がポートの数でないファイル、中身が PID の数でないファイル、止まったサーバー（SIGKILL などで消せなかった記録）は除く。
+/// 名前がポートの数でないファイル、中身を読めないファイル（parse_record）、止まったサーバー（SIGKILL などで消せなかった記録）は除く。
 pub async fn running_servers_in(
   dir : String,
   alive : (Int32) -> Bool,
@@ -211,9 +268,9 @@ pub async fn running_servers_in(
   for name in names {
     let port = @string.parse_int(name) catch { _ => continue }
     let text = @fs.read_text(dir + "/" + name) catch { _ => continue }
-    let pid = @string.parse_int(text.trim()) catch { _ => continue }
+    guard parse_record(text) is Some((pid, book)) else { continue }
     if alive(pid) {
-      found.push({ port, pid, })
+      found.push({ port, pid, book, })
     }
   }
   found.sort_by_key(s => s.port)
@@ -226,5 +283,33 @@ pub async fn running_servers() -> Array[RunningServer] {
   match servers_dir() {
     Some(dir) => running_servers_in(dir, pid_alive)
     None => []
+  }
+}
+
+///|
+/// 動いているサーバーの記録から、あるブックを開いたものを探した結果。
+#derive(Eq, Debug)
+pub(all) enum ServerLookup {
+  /// そのブックを開いたサーバーが 1 つだけある
+  Found(RunningServer)
+  /// 同じブックを 2 つ以上のサーバーが開いている（ポートの順）。どちらに書くかを決められないので、つながない
+  Duplicated(Array[RunningServer])
+  /// そのブックを開いたサーバーが無い。中身は動いているサーバーの全部（断りの文に出す一覧）
+  Missing(Array[RunningServer])
+}
+
+///|
+/// 動いているサーバー running（running_servers の答え）のうち、book（resolve の形）を開いたものを探す。
+/// 記録の book が None のサーバー（--demo と前の版）は、どのブックとも合わないとする。
+/// WHY 記録だけで決めて、つないで確かめるのは呼ぶ側: 記録は PID が使い回されると古いまま残るので、
+/// 選んだサーバーの GET /api/book の path を呼ぶ側が確かめる。
+pub fn lookup_server(
+  running : Array[RunningServer],
+  book : String,
+) -> ServerLookup {
+  match running.filter(s => s.book == Some(book)) {
+    [one] => Found(one)
+    [] => Missing(running)
+    many => Duplicated(many)
   }
 }

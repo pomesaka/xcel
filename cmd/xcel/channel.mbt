@@ -498,14 +498,15 @@ async fn run_channel_command(c : ChannelCommand) -> Unit {
   match c {
     Run(root~) => run_channel(root)
     Channels => {
-      let conn = local_conn()
+      let port = local_port()
+      let conn = local_conn(port)
       let (head, body) = @http.get(
         conn.base + @view.Route::Channels.path(),
         headers=conn.headers,
       ) catch {
         _ =>
           raise UsageError(
-            "xcel-serve につながらない（ポート \{@local.port()}）",
+            "xcel-serve につながらない（ポート \{port}）",
           )
       }
       guard head.code == 200 else {
@@ -564,6 +565,10 @@ fn channels_report(
       servers.map(s => {
         "port": Json::number(s.port.to_double()),
         "pid": Json::number(s.pid.to_double()),
+        "book": match s.book {
+          Some(b) => Json::string(b)
+          None => Json::null()
+        },
         "stale": stale_json(s.pid),
       }),
     ),
@@ -584,9 +589,18 @@ fn stale_notice() -> Json {
 }
 
 ///|
-/// 手元の xcel-serve につなぐ先（ServerConn::load）。トークンが無ければ断る。
-async fn local_conn() -> ServerConn {
-  guard ServerConn::load() is Some(conn) else {
+/// XCEL_PORT のポート（無ければ既定のポート）。読めなければ断る。
+fn local_port() -> Int32 raise UsageError {
+  match @local.port() {
+    Ok(p) => p
+    Err(m) => raise UsageError(m)
+  }
+}
+
+///|
+/// port の xcel-serve につなぐ先（ServerConn::load）。トークンが無ければ断る。
+async fn local_conn(port : Int32) -> ServerConn {
+  guard ServerConn::load(port~) is Some(conn) else {
     raise UsageError(no_token("xcel-serve <book> で起動する"))
   }
   conn

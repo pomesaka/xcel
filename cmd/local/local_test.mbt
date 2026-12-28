@@ -28,35 +28,45 @@ test "pid_alive: 動いているプロセスだけを生きているとし、0 �
 }
 
 ///|
-async test "register_server: ポートの名前の記録を書き、running_servers_in が読み、消すと読まない" {
-  let dir = @fs.tmpdir(prefix="xcel-servers") + "/servers"
-  let path = @local.register_server(dir, 4871)
-  assert_eq(@local.running_servers_in(dir, @local.pid_alive), [
-    { port: 4871, pid: @local.own_pid(), },
-  ])
-  @fs.remove(path)
-  assert_eq(@local.running_servers_in(dir, @local.pid_alive), [])
-  @fs.remove(dir[:dir.rev_find("/").unwrap()], recursive=true)
+async test "register_server: ポートの名前の記録に PID とブックを書き、running_servers_in が読み、消すと読まない" {
+  for book in [Some("/w/a.xlsx"), None] {
+    let dir = @fs.tmpdir(prefix="xcel-servers") + "/servers"
+    let path = @local.register_server(dir, 4871, book)
+    assert_eq(@local.running_servers_in(dir, @local.pid_alive), [
+      { port: 4871, pid: @local.own_pid(), book, },
+    ])
+    @fs.remove(path)
+    assert_eq(@local.running_servers_in(dir, @local.pid_alive), [])
+    @fs.remove(dir[:dir.rev_find("/").unwrap()], recursive=true)
+  }
 }
 
 ///|
-async test "running_servers_in: 生きている PID の記録だけを、ポートの順に返す" {
+async test "running_servers_in: 生きている PID の記録だけを、ポートの順に返す。前の版の PID だけの記録は book を None で読む" {
   let dir = @fs.tmpdir(prefix="xcel-servers")
   // (ファイルの名前, 中身)
   let files : Array[(String, String)] = [
-    ("4873", "200\n"),
+    ("4873", "200\n"), // 前の版の、PID だけの記録
     ("4871", "100\n"),
     ("4875", "300\n"), // 止まったサーバーの残った記録
     ("4877", "壊れた中身"),
     ("notes.txt", "100\n"),
+    ("4881", "{\"pid\": 100, \"book\": \"/w/a.xlsx\"}\n"),
+    ("4883", "{\"pid\": 200}\n"), // --demo
+    ("4885", "{\"pid\": 300, \"book\": \"/w/a.xlsx\"}\n"), // kill -9 で残った記録
+    ("4887", "{\"book\": \"/w/a.xlsx\"}"),
+    ("4889", "{\"pid\": \"100\"}"),
+    ("4891", "{\"pid\": 100, \"book\": 1}"),
   ]
   for f in files {
     @fs.write_text(dir + "/" + f.0, f.1)
   }
   let alive = (pid : Int32) => pid == 100 || pid == 200
   assert_eq(@local.running_servers_in(dir, alive), [
-    { port: 4871, pid: 100, },
-    { port: 4873, pid: 200, },
+    { port: 4871, pid: 100, book: None, },
+    { port: 4873, pid: 200, book: None, },
+    { port: 4881, pid: 100, book: Some("/w/a.xlsx"), },
+    { port: 4883, pid: 200, book: None, },
   ])
   assert_eq(@local.running_servers_in(dir + "/none", alive), [])
   @fs.remove(dir, recursive=true)
@@ -96,4 +106,58 @@ async test "process_stale: 起動した後に、起動したパスのファイ�
     msg="このテスト",
   )
   assert_eq(@local.process_stale(0), None, msg="プロセスが無い")
+}
+
+///|
+test "lookup_server: 記録の book が渡したブックと同じものを探し、1 つなら Found、2 つ以上なら Duplicated、無ければ全部を Missing に入れる" {
+  let a1 : @local.RunningServer = {
+    port: 4848,
+    pid: 1,
+    book: Some("/w/a.xlsx"),
+  }
+  let b : @local.RunningServer = {
+    port: 4849,
+    pid: 2,
+    book: Some("/w/b.xlsx"),
+  }
+  let a2 : @local.RunningServer = {
+    port: 4850,
+    pid: 3,
+    book: Some("/w/a.xlsx"),
+  }
+  let demo : @local.RunningServer = { port: 4851, pid: 4, book: None, }
+  // (説明, 記録, 探すブック, 期待)
+  let cases : Array[
+    (String, Array[@local.RunningServer], String, @local.ServerLookup),
+  ] = [
+    ("1 つだけ合う", [a1, b, demo], "/w/b.xlsx", Found(b)),
+    ("2 つが合う", [a1, b, a2], "/w/a.xlsx", Duplicated([a1, a2])),
+    ("合わない", [a1, b, demo], "/w/c.xlsx", Missing([a1, b, demo])),
+    ("記録が無い", [], "/w/a.xlsx", Missing([])),
+    // book の無い記録（--demo と前の版）は、どのブックとも合わない
+    ("book の無い記録だけ", [demo], "/w/a.xlsx", Missing([demo])),
+  ]
+  for c in cases {
+    assert_eq(@local.lookup_server(c.1, c.2), c.3, msg=c.0)
+  }
+}
+
+///|
+test "parse_port: 付いていなければ None、1 から 65535 の整数なら Some、ほかは断る" {
+  // (XCEL_PORT の値, 期待。Err は断ること)
+  let cases : Array[(String?, Result[Int32?, Unit])] = [
+    (None, Ok(None)),
+    (Some("4871"), Ok(Some(4871))),
+    (Some("1"), Ok(Some(1))),
+    (Some("65535"), Ok(Some(65535))),
+    (Some(""), Err(())),
+    (Some("abc"), Err(())),
+    (Some("0"), Err(())),
+    (Some("70000"), Err(())),
+    (Some("-1"), Err(())),
+  ]
+  for c in cases {
+    let got = @local.parse_port(c.0).map_err(_ => ())
+    assert_eq(got, c.1, msg=c.0.unwrap_or("(無し)"))
+  }
 }
