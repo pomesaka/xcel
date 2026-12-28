@@ -10,12 +10,18 @@ priv struct BookPlace {
   lock : @async.Mutex
   /// 動いているサーバーの記録（置き場, ポート）。書いたら rename も書き直す。記録の置き場が無ければ None
   mut record : (String, Int32)?
+  /// path のブックのロック（@local.hold_book）と、その置き場。rename は新しい path のロックに持ち替える。
+  /// HOME が無いときとテストは None
+  mut hold : (String, @fs.File)?
 }
 
 ///|
-/// path（resolve の形）の置き場。記録はまだ書いていない。
-fn BookPlace::at(path : String) -> BookPlace {
-  { path, lock: @async.Mutex(), record: None, }
+/// path（resolve の形）の置き場。記録はまだ書いていない。hold は path のブックのロック。
+fn BookPlace::at(
+  path : String,
+  hold~ : (String, @fs.File)? = None,
+) -> BookPlace {
+  { path, lock: @async.Mutex(), record: None, hold, }
 }
 
 ///|
@@ -66,10 +72,10 @@ fn rename_target(path : String, name : String) -> Result[String, String] {
 
 ///|
 /// 名前の変更で動かしたもの。to は新しい xlsx の絶対パス、moved は動かしたファイル（元, 先）。
-/// record_error は、ファイルは動いたがサーバーの記録を書き直せなかった訳（CLI がこのサーバーを見つけられない）。
+/// warning は、ファイルは動いたが、サーバーの記録を書き直せなかった訳と、それで起きること。
 priv struct RenameDone {
   moved : Array[(String, String)]
-  record_error : String?
+  warning : String?
 }
 
 ///|
@@ -124,6 +130,33 @@ async fn BookPlace::rename(
       ),
     )
   }
+  // 動かす前に新しい名前のロックを取る。動かした後に取ると、その間に新しい名前で起動した xcel-serve がロックを取り、
+  // 同じブックを 2 台が開く
+  let next = match self.hold {
+    Some((dir, _)) =>
+      match (Ok(@local.hold_book(dir, to)) catch { e => Err(e) }) {
+        Ok(Some(f)) => Some(f)
+        Ok(None) =>
+          return Err(
+            Refused(
+              refused(
+                409,
+                "\{to} を、ほかの xcel-serve が開こうとしている。別の名前にするか、そのサーバーを止めてから打つ",
+              ),
+            ),
+          )
+        Err(e) =>
+          return Err(
+            Refused(
+              refused(
+                500,
+                "\{to} のロックを取れない（\{e}）。動かしていない",
+              ),
+            ),
+          )
+      }
+    None => None
+  }
   let moved : Array[(String, String)] = []
   for i, p in pairs {
     // xlsx（先頭）は必ず動かす。ブックに付くファイルは、あるものだけを動かす
@@ -140,28 +173,42 @@ async fn BookPlace::rename(
         // xlsx が新しい名前に残ったなら、path をそこに合わせる。元の path のままだと、次の保存が元の名前に
         // 新しく書き、xlsx が 2 つになる
         if failure is Stranded(moved=left, ..) && left.contains(pairs[0]) {
-          self.moved_to(to) |> ignore
+          self.moved_to(to, next) |> ignore
+        } else if next is Some(f) {
+          f.close()
         }
         return Err(failure)
       }
     }
     moved.push(p)
   }
-  let record_error = self.moved_to(to)
-  Ok({ moved, record_error, })
+  let warning = self.moved_to(to, next)
+  Ok({ moved, warning, })
 }
 
 ///|
-/// xlsx が to に動いたので、path とサーバーの記録の book を to にする。記録を書き直せなければその訳。
-async fn BookPlace::moved_to(self : BookPlace, to : String) -> String? {
+/// xlsx が to に動いたので、path とサーバーの記録の book を to にし、ブックのロックを next（rename が動かす前に取った
+/// to のロック）に持ち替える。記録を書き直せなければその訳。
+async fn BookPlace::moved_to(
+  self : BookPlace,
+  to : String,
+  next : @fs.File?,
+) -> String? {
   self.path = to
+  if (self.hold, next) is (Some((dir, old)), Some(f)) {
+    self.hold = Some((dir, f))
+    old.close()
+  }
   match self.record {
     Some((dir, port)) =>
       try {
         @local.register_server(dir, port, Some(to)) |> ignore
         None
       } catch {
-        e => Some("サーバーの記録を書き直せない（\{e}）")
+        e =>
+          Some(
+            "サーバーの記録を書き直せない（\{e}）。CLI は XCEL_PORT を付けないとこのサーバーを見つけられない。サーバーを起動し直すと直る",
+          )
       }
     None => None
   }
@@ -235,17 +282,13 @@ fn rename_answer(
 ) -> (Int32, Json, Json?) {
   match result {
     Ok(done) => {
-      let warning = done.record_error.map(m => {
-        m +
-        "。CLI は XCEL_PORT を付けないとこのサーバーを見つけられない。サーバーを起動し直すと直る"
-      })
       let path = place.path
       let file = place.file()
       let reply : @view.RenameReply = {
         path,
         file,
         moved: done.moved,
-        warning,
+        warning: done.warning,
       }
       let event : @view.RenamedEvent = { path, file, }
       (200, reply.to_json(), Some(event.to_json()))

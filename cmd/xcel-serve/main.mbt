@@ -62,15 +62,33 @@ async fn main {
         ),
       )
     Path(path) => {
-      // 大きなブックは開くのに時間がかかるので、読む前に断る（記録を書く前にもう一度照らす）
-      refuse_if_open(@local.resolve(path), token)
+      let resolved = @local.resolve(path)
+      // 大きなブックは開くのに時間がかかるので、読む前に断る。2 台を同時に起動しても、ブックのロックを取れるのは
+      // 1 台だけ。サーバーに聞く（refuse_if_open）のは、断りの文にポートを入れるためと、ロックを持たない前の版の
+      // サーバーを数えるため
+      let hold = match @local.locks_dir() {
+        Some(dir) =>
+          match (Ok(@local.hold_book(dir, resolved)) catch { e => Err(e) }) {
+            Ok(Some(f)) => Some((dir, f))
+            Err(e) =>
+              die("ブックのロックを \{dir} に取れない: \{e}")
+            Ok(None) => {
+              refuse_if_open(resolved, token)
+              die(
+                "\{resolved} は、起動の途中のほかの xcel-serve が開いている。そのサーバーを使うか、止めてから起動する",
+              )
+            }
+          }
+        None => None
+      }
+      refuse_if_open(resolved, token)
       let bytes = @fs.read_binary(path) catch {
         e => die("ブックのファイルを読めない: \{e}")
       }
       let book = @xlsx.Book::open(bytes) catch {
         e => die("xlsx として読めない: \{e}")
       }
-      Opened::File(place=BookPlace::at(@local.resolve(path)), book~)
+      Opened::File(place=BookPlace::at(resolved, hold~), book~)
     }
   }
   // 表示の形式の地域は、CLI がファイルを読むときと同じ手元の環境で決める
@@ -91,10 +109,6 @@ async fn main {
   // scripts/channel-e2e.py が SIGTERM で確かめる）。SIGKILL で残った記録は、チャネルが PID で見分けて読まない。
   // その PID がほかのプロセスに使い回されると、次にこのポートで起動するまで、チャネルはつながらないログを出し続ける
   // 名前の変更（BookPlace::rename）は、この記録の book も書き直す
-  // 開いている間に、ほかのサーバーが同じブックを開いて記録を書いていれば断る（2 つを同時に起動したとき）
-  if opened.path() is Some(p) {
-    refuse_if_open(p, token)
-  }
   let record = match @local.servers_dir() {
     Some(dir) => {
       if opened.place() is Some(place) {
@@ -605,8 +619,8 @@ async fn refuse_if_open(book : String, token : String) -> Unit {
 ///|
 /// 動いているサーバー running（@local.ask_servers が答えを聞いたもの）のどれかが book（resolve の形）を開いていれば、起動を断る文。
 /// WHY 断る: 2 つのサーバーが同じブックを開くと、片方の保存がもう片方の変更を消し、CLI はどちらに書くかを決められない
-/// （cmd/xcel の lookup_port は読むコマンドも断る）。2 つを同時に起動すると、記録を書く前の照らし直しの間に
-/// どちらも通ることがまだある。
+/// （cmd/xcel の lookup_port は読むコマンドも断る）。2 つを同時に起動したときは、ブックのロック（@local.hold_book）が断る。
+/// ロックを持たない前の版のサーバーと同時に起動したときは、2 つが立ちうる（前の版はすぐ入れ替わるので、照らし直しは持たない）。
 fn already_open(
   running : Array[@local.RunningServer],
   book : String,

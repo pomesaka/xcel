@@ -47,7 +47,14 @@ pub fn token_path() -> String? {
 ///|
 /// 置いてあるトークン。無いか短ければ None（サーバーが動いたことが無い）。
 pub async fn read_token() -> String? {
-  guard token_path() is Some(path) && @fs.exists(path) else { return None }
+  guard token_path() is Some(path) else { return None }
+  read_token_at(path)
+}
+
+///|
+/// path に置いてあるトークン。無いか短ければ None。
+pub async fn read_token_at(path : String) -> String? {
+  guard @fs.exists(path) else { return None }
   let saved = @fs.read_text(path).trim().to_owned()
   if saved.length() >= 32 {
     Some(saved)

@@ -2,6 +2,7 @@
 package "pomesaka/xcel/cmd/local"
 
 import {
+  "moonbitlang/core/async/fs",
   "moonbitlang/core/debug",
   "pomesaka/xcel/src/core",
 }
@@ -15,7 +16,13 @@ pub fn absolute_path(String, String) -> String
 
 pub async fn ask_servers(Array[RunningServer], String) -> AskedServers
 
+pub fn book_lock_path(String, String) -> String
+
+pub async fn hold_book(String, String) -> @fs.File?
+
 pub fn locale() -> @core.Locale
+
+pub fn locks_dir() -> String?
 
 pub fn lookup_server(Array[RunningServer], String) -> ServerLookup
 
@@ -34,6 +41,8 @@ pub fn process_image(Int32) -> ProcessImage?
 pub fn process_stale(Int32) -> Bool?
 
 pub async fn read_token() -> String?
+
+pub async fn read_token_at(String) -> String?
 
 pub async fn register_server(String, Int32, String?) -> String
 

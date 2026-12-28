@@ -863,6 +863,11 @@ test "lookup_port: 2 つが開いていれば読むコマンドも断り（Refus
     book: Some("/w/b.xlsx"),
   }
   let demo : @local.RunningServer = { port: 4853, pid: 4, book: None, }
+  let far : @local.RunningServer = {
+    port: 4854,
+    pid: 5,
+    book: Some("/x/客先.xlsx"),
+  }
   // (説明, 探した結果, 期待の文。先頭の [断る] は Refused、[無い] は Absent)
   let cases : Array[(String, @local.ServerLookup, String)] = [
     (
@@ -871,9 +876,19 @@ test "lookup_port: 2 つが開いていれば読むコマンドも断り（Refus
       "[断る] /w/a.xlsx を 2 つの xcel-serve（ポート 4850、4852）が開いている。どれに書くかを決められないので、1 つを残して止めてから打つ",
     ),
     (
-      "ほかのブックだけ",
-      Missing([b, demo]),
-      "[無い] /w/a.xlsx を開いている xcel-serve が無い。開いているのは /w/b.xlsx（ポート 4851）、--demo か前の版（ポート 4853）。xcel-serve /w/a.xlsx を起動してから打つ",
+      "同じフォルダのほかのブックだけ",
+      Missing([b]),
+      "[無い] /w/a.xlsx を開いている xcel-serve が無い。同じフォルダで開いているのは b.xlsx（ポート 4851）。xcel-serve /w/a.xlsx を起動してから打つ",
+    ),
+    (
+      "同じフォルダのブックと、ほかのフォルダのブックと --demo",
+      Missing([far, b, demo]),
+      "[無い] /w/a.xlsx を開いている xcel-serve が無い。同じフォルダで開いているのは b.xlsx（ポート 4851）。ほかに 2 つが動いている。xcel-serve /w/a.xlsx を起動してから打つ",
+    ),
+    (
+      "ほかのフォルダのブックと --demo だけ",
+      Missing([far, demo]),
+      "[無い] /w/a.xlsx を開いている xcel-serve が無い。動いている 2 つは、ほかのフォルダのブックか --demo か前の版を開いている。xcel-serve /w/a.xlsx を起動してから打つ",
     ),
     (
       "動いていない",
@@ -936,6 +951,55 @@ test "asked_port: 見つからず読めない返事のサーバーがあれば�
         Refused(_) => "Refused"
       }
     })
+    assert_eq(got, c.2, msg=c.0)
+  }
+}
+
+///|
+test "other_book: ほかのサーバーのブックは、同じフォルダならファイル名を見せ、ほかのフォルダなら見せない" {
+  // (説明, ほかのブック, 期待)
+  let cases : Array[(String, String, String?)] = [
+    ("同じフォルダ", "/w/b.xlsx", Some("b.xlsx")),
+    ("下のフォルダ", "/w/sub/b.xlsx", None),
+    ("上のフォルダ", "/b.xlsx", None),
+    ("名前の頭が同じフォルダ", "/w2/b.xlsx", None),
+  ]
+  for c in cases {
+    assert_eq(other_book("/w/a.xlsx", c.1), c.2, msg=c.0)
+  }
+}
+
+///|
+test "check_server: XCEL_PORT のサーバーが別のブックを開いていれば、ほかのフォルダのパスを文に出さない" {
+  let book = (path : String) => {
+    @view.BookReply::{
+      path: Some(path),
+      file: "",
+      sheets: [],
+      circular: [],
+      active: None,
+      version: 0,
+      saved_version: 0,
+      agent_writes: 0,
+      date1904: false,
+      today: 0,
+      can_format: true,
+    }.to_json()
+  }
+  // (説明, サーバーのブック, 期待の文)
+  let cases : Array[(String, String, String)] = [
+    (
+      "同じフォルダ", "/w/c.xlsx", "動いている xcel-serve は別のブック（同じフォルダの c.xlsx）を開いている。xcel-serve /w/b.xlsx を起動してから打つ",
+    ),
+    (
+      "ほかのフォルダ", "/x/客先.xlsx", "動いている xcel-serve はほかのフォルダのブックを開いている。xcel-serve /w/b.xlsx を起動してから打つ",
+    ),
+  ]
+  for c in cases {
+    let got = match check_server(book(c.1), "/w/b.xlsx") {
+      Ok(_) => "ok"
+      Err(no) => no.message()
+    }
     assert_eq(got, c.2, msg=c.0)
   }
 }

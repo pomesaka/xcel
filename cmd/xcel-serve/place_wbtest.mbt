@@ -95,7 +95,7 @@ async test "BookPlace::rename: xlsx とコメントのファイルを動かし�
       moved.push((dir + "/b.xlsx.xcel.json", dir + "/c.xlsx.xcel.json"))
     }
     assert_eq(done.moved, moved, msg="comments=\{comments}")
-    assert_eq(done.record_error, None)
+    assert_eq(done.warning, None)
     assert_eq(place.path, dir + "/c.xlsx")
     assert_eq(place.file(), "c.xlsx")
     assert_eq(
@@ -289,10 +289,10 @@ test "rename_answer: 記録を書き直せなければ 200 に warning、途中�
   ] = [
     (
       "記録を書き直せない",
-      Ok({ moved, record_error: Some("記録の誤り"), }),
+      Ok({ moved, warning: Some("記録の誤り"), }),
       (
         200,
-        "{\"path\":\"/w/c.xlsx\",\"file\":\"c.xlsx\",\"moved\":[{\"from\":\"/w/b.xlsx\",\"to\":\"/w/c.xlsx\"}],\"warning\":\"記録の誤り。CLI は XCEL_PORT を付けないとこのサーバーを見つけられない。サーバーを起動し直すと直る\"}",
+        "{\"path\":\"/w/c.xlsx\",\"file\":\"c.xlsx\",\"moved\":[{\"from\":\"/w/b.xlsx\",\"to\":\"/w/c.xlsx\"}],\"warning\":\"記録の誤り\"}",
         Some("{\"path\":\"/w/c.xlsx\",\"file\":\"c.xlsx\"}"),
       ),
     ),
@@ -324,4 +324,56 @@ test "rename_answer: 記録を書き直せなければ 200 に warning、途中�
       msg=c.0,
     )
   }
+}
+
+///|
+async test "BookPlace::rename: ブックのロックを新しい名前に持ち替え、元の名前のロックを放す" {
+  let (place, dir) = placed(false)
+  defer @async.protect_from_cancel(() => @fs.remove(dir, recursive=true))
+  let locks = dir + "/locks"
+  let from = place.path
+  guard @local.hold_book(locks, from) is Some(f) else {
+    abort("ロックを取れない")
+  }
+  place.hold = Some((locks, f))
+  guard place.rename("c.xlsx") is Ok(done) else { abort("動かせない") }
+  assert_eq(done.warning, None)
+  // 新しい名前は、このサーバーが持っているので取れない。元の名前は放したので取れる
+  assert_true(@local.hold_book(locks, dir + "/c.xlsx") is None)
+  // files_wbtest が並んで ln を起動すると、fork から exec までの間は子もロックの fd を持つので、少し待って取り直す
+  let mut released = None
+  for _ in 0..<50 {
+    released = @local.hold_book(locks, from)
+    if released is Some(_) {
+      break
+    }
+    @async.sleep(10)
+  }
+  guard released is Some(old) else {
+    abort("元の名前のロックを放していない")
+  }
+  old.close()
+  if place.hold is Some((_, f)) {
+    f.close()
+  }
+}
+
+///|
+async test "BookPlace::rename: 新しい名前のロックをほかが持っていれば、何も動かさずに 409 で断る" {
+  let (place, dir) = placed(false)
+  defer @async.protect_from_cancel(() => @fs.remove(dir, recursive=true))
+  let locks = dir + "/locks"
+  guard @local.hold_book(locks, place.path) is Some(mine) else {
+    abort("ロックを取れない")
+  }
+  place.hold = Some((locks, mine))
+  guard @local.hold_book(locks, dir + "/c.xlsx") is Some(other) else {
+    abort("ロックを取れない")
+  }
+  guard place.rename("c.xlsx") is Err(Refused(r)) else { abort("断らない") }
+  assert_eq(r.status, 409)
+  assert_eq(place.path, dir + "/b.xlsx")
+  assert_eq(names_in(dir), ["b.xlsx", "locks"])
+  other.close()
+  mine.close()
 }

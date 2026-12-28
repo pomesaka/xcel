@@ -186,3 +186,43 @@ test "stale_shot_dirs: shot-<PID> の形で、PID が自分でなく生きてい
     "shot-43", "shot-42",
   ])
 }
+
+///|
+test "book_lock_path: 同じパスは同じ名前、違うパスは違う名前で、長いパスも名前の長さは変わらない" {
+  let long = "/w/" + "あ".repeat(400) + ".xlsx"
+  let a = @local.book_lock_path("/l", "/w/a.xlsx")
+  assert_eq(a, @local.book_lock_path("/l", "/w/a.xlsx"))
+  assert_true(a != @local.book_lock_path("/l", "/w/b.xlsx"))
+  assert_true(a.has_prefix("/l/") && a.has_suffix(".lock"))
+  assert_eq(@local.book_lock_path("/l", long).length(), a.length())
+}
+
+///|
+async test "hold_book: 1 つのブックのロックは 1 つだけが取れ、放すと次が取れる。違うブックは別に取れる" {
+  let dir = @fs.tmpdir(prefix="xcel-book-lock")
+  defer @async.protect_from_cancel(() => @fs.remove(dir, recursive=true))
+  let first = @local.hold_book(dir, "/w/a.xlsx")
+  assert_true(first is Some(_))
+  assert_true(@local.hold_book(dir, "/w/a.xlsx") is None)
+  let other = @local.hold_book(dir, "/w/b.xlsx")
+  assert_true(other is Some(_))
+  if first is Some(f) {
+    f.close()
+  }
+  // 同じパッケージのほかのテストが並んで子のプロセスを起動すると、fork から exec までの間は子もロックの fd を
+  // 持つ（O_CLOEXEC は exec で閉じる）ので、少し待って取り直す。xcel-serve はプロセスを起動しないので、こうならない
+  let mut again = None
+  for _ in 0..<50 {
+    again = @local.hold_book(dir, "/w/a.xlsx")
+    if again is Some(_) {
+      break
+    }
+    @async.sleep(10)
+  }
+  assert_true(again is Some(_))
+  for f in [again, other] {
+    if f is Some(f) {
+      f.close()
+    }
+  }
+}
