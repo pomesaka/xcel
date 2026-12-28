@@ -200,7 +200,7 @@ fn open_comment(app : App, id : String) -> Unit {
   guard p.book.items.search_by(c => c.id == id) is Some(i) else { return }
   let c = p.book.items[i]
   set_side(app, Comments)
-  p.view = Thread(id)
+  p.show(Thread(id), reply_text())
   p.send_error = None
   match app.sheet {
     Some(sv) if sv.name == c.sheet => select_range(app, c.range)
@@ -250,7 +250,7 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
         Thread(id) => "row:" + id
         _ => ""
       }
-      p.view = List
+      p.show(List, reply_text())
       p.send_error = None
       render_comments(app, from)
     }
@@ -291,22 +291,46 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
         new_comment_body(at.sheet, at.range, text),
         NewComment,
         fn(c) {
-          // 送れたら枠を閉じて格子へ戻る。パネルは開かず、やりとりへも移らない（続けてほかのセルに書けるように）。
-          // 送れたことはセルの角の印で見えるので、画面には足さず読み上げだけにする
+          // 送れたら枠を閉じ、そのやりとりをパネルに開いて、返事をそこに出す（返事を読むたびに開き直さなくてよいように）。
+          // focus は格子へ戻し、パネルには移さない（続けてほかのセルに書けるように）。狭い幅では開かない（open_sent）。
+          // 送れたことはセルの角の印とパネルで見えるので、画面には足さず読み上げだけにする
           p.compose_sent(at)
+          let opened = p.open_sent(c.id, reply_text(), narrow=narrow_screen())
+          if opened {
+            set_side(app, Comments)
+          }
           let (note, loud) = sent_note(c)
           announce(note, loud)
           render_comments(app, "", clear="new-text")
           focus_editor()
+          // パネルが開いて格子が狭くなり、送った範囲がパネルの下に隠れたら、見える所まで動かす
+          if opened && app.sheet is Some(sv) && sv.name == at.sheet {
+            show_range(app, sv, at.range)
+          }
         },
       )
     }
     SendReply(text) =>
       if p.view is Thread(id) {
         send_comment(app, Send, send_body(id, text), Reply, fn(c) {
+          p.reply_sent(id)
           let (note, loud) = sent_note(c)
           announce(note, loud)
-          render_comments(app, "reply-text", clear="reply-text")
+          // 送っている間にほかのやりとりへ移っていたら、欄（今はそのやりとりの書きかけ）を空にせず、focus も動かさない。
+          // セルの横の書く枠を開いていたら、そこで打っている文から focus を奪わない
+          if p.view == Thread(id) {
+            render_comments(
+              app,
+              if p.compose is None {
+                "reply-text"
+              } else {
+                ""
+              },
+              clear="reply-text",
+            )
+          } else {
+            render_comments(app, "")
+          }
         })
       }
     Resend(id) =>
@@ -344,7 +368,7 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
             render_comments(app, "")
           }
         })
-        p.view = List
+        p.show(List, reply_text())
         p.show_resolved = false
         let next = next_after(ids, c.id)
         announce("\{c.range.to_a1()} を解決にした", false)
@@ -382,7 +406,7 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
         [c] => open_comment(app, c.id)
         _ => {
           set_side(app, Comments)
-          p.view = List
+          p.show(List, reply_text())
           p.this_sheet = true
           p.show_resolved = false
           render_comments(app, "current")

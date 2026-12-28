@@ -274,6 +274,10 @@ extern "js" fn render_comment_panel(
   #|  $("panel-banner").replaceChildren(m.connected ? "" : msgbox("error", "返事を受け取れていない",
   #|    ["xcel-serve との接続が切れている。ターミナルで ", h("code", {}, "xcel-serve <ブック>"), " を起動し直すと、自動でつなぎ直し、届いていた返事も出す。"]));
   #|  for (const v of ["list", "thread"]) $("view-" + v).hidden = v !== m.view;
+  #|  // 続けて書く欄は、やりとりの間で使い回す 1 つの要素。出すやりとりが替わったときだけ、そのやりとりの書きかけ
+  #|  // （thread.draft）を入れる。描き直しのたびに入れると、打っている文を消す
+  #|  if (m.view !== "thread") delete $("reply-text").dataset.id;
+  #|  else if ($("reply-text").dataset.id !== m.thread.id) { $("reply-text").value = m.thread.draft; $("reply-text").dataset.id = m.thread.id; }
   #|  // 送れなかった理由は、MoonBit が決めた所（send_error.at）にだけ出す
   #|  const sendErr = (at) => m.send_error != null && m.sending === "" && m.send_error.at === at ? msgbox("error", "送れなかった", m.send_error.text) : "";
   #|  const busy = (btn, on, label) => { btn.replaceChildren(...(on ? [h("span", { class: "spinner" }), label] : [label])); if (on) btn.setAttribute("aria-busy", "true"); else btn.removeAttribute("aria-busy"); };
@@ -420,6 +424,11 @@ extern "js" fn place_compose(s : String) -> Unit =
 /// 書く枠の欄の今の文（選ぶ範囲が変わって閉じるとき、書きかけとして残す）。
 extern "js" fn compose_text() -> String =
   #|() => document.getElementById("new-text").value
+
+///|
+/// やりとりの続けて書く欄の今の文（ほかのやりとりへ移るとき、書きかけとして残す。CommentPanel::show）。
+extern "js" fn reply_text() -> String =
+  #|() => document.getElementById("reply-text").value
 
 ///|
 /// 書く枠を開く前に focus のあった所へ戻す。その要素が無くなったか隠れていれば、格子（editor）へ。

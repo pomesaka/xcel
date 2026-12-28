@@ -96,6 +96,10 @@ priv struct CommentPanel {
   /// 送らずに閉じた枠の書きかけ（ComposeAt::key から文）。同じ範囲で開き直すと戻す。送れたら消す。
   /// 画面の中だけに持ち、読み込み直すと消える（ほかの書き手が行を動かすと、残した範囲が別のセルを指すため）
   drafts : Map[String, String]
+  /// やりとりの「続けて書く」の書きかけ（コメントの id から文）。書く欄は 1 つの要素をやりとりの間で使い回すので、
+  /// ほかのやりとりへ移るときに残し、戻ったときに欄へ戻す（CommentPanel::show）。決まりは drafts と同じで、
+  /// 画面の中だけに持ち、送れたら消す
+  reply_drafts : Map[String, String]
   /// シートの名前から、使っている範囲の写し（GET /api/region の used。セルが無ければ None）。やりとりの Claude の文で、
   /// シート名の無い番地を押せる片にするかを決める（@view.text_parts）。版を上げる event で全部捨て、描くときに取り直す
   used : Map[String, @core.Range?]
@@ -116,6 +120,7 @@ fn CommentPanel::new() -> CommentPanel {
     send_error: None,
     compose: None,
     drafts: Map([]),
+    reply_drafts: Map([]),
     used: Map([]),
     asking_used: Map([]),
   }
@@ -126,6 +131,51 @@ fn CommentPanel::new() -> CommentPanel {
 fn CommentPanel::thread(self : CommentPanel) -> @comment.Comment? {
   guard self.view is Thread(id) else { return None }
   self.book.items.search_by(c => c.id == id).map(i => self.book.items[i])
+}
+
+///|
+/// パネルに出すものを view にする。画面の操作で view を変えるときは、ここを通す。やりとりから離れるときは、書く欄の文 typed を
+/// そのやりとりの書きかけに残す（空白だけなら消す）。同じやりとりのままなら残さない（欄はそのまま）。
+fn CommentPanel::show(
+  self : CommentPanel,
+  view : PanelView,
+  typed : String,
+) -> Unit {
+  if self.view is Thread(id) && view != self.view {
+    if typed.trim() == "" {
+      self.reply_drafts.remove(id)
+    } else {
+      self.reply_drafts[id] = typed
+    }
+  }
+  self.view = view
+}
+
+///|
+/// 書く枠から送れたコメント id のやりとりを、パネルに開くか。開くなら view を id にして true を返す。
+/// 狭い幅では開かない（下から出るシートが格子の下半分を覆い、続けて書くセルが見えなくなる）。
+/// パネルを閉じていても開く（送ることは返事を待つ操作で、返事は開いたやりとりに出る）。
+/// エージェントの変更の一覧を開いていても、コメントのパネルに替える（置き場は 1 つで、替えないと送ったやりとりが
+/// 見えない。替えるのは人が送った直後で、その人の操作の結果）。
+/// 返事が届いたときは開かない（take_comment）。閉じたのも、ほかを見ているのも人の操作なので覆さない。
+fn CommentPanel::open_sent(
+  self : CommentPanel,
+  id : String,
+  typed : String,
+  narrow~ : Bool,
+) -> Bool {
+  if narrow {
+    return false
+  }
+  self.show(Thread(id), typed)
+  self.send_error = None
+  true
+}
+
+///|
+/// やりとりの続けて書く欄から送れた。そのやりとりの書きかけを消す。
+fn CommentPanel::reply_sent(self : CommentPanel, id : String) -> Unit {
+  self.reply_drafts.remove(id)
 }
 
 ///|
@@ -296,6 +346,7 @@ fn CommentPanel::model(
             around.today,
             around.names,
             self.used.get(c.sheet).unwrap_or(None),
+            draft=self.reply_drafts.get(c.id).unwrap_or(""),
           )
         // 開いていたコメントが無くなった（行を消して範囲ごと消えた）。一覧を出す
         None => {
@@ -420,12 +471,13 @@ fn empty_list(total : Int32, shown : Int32, show_resolved : Bool) -> Json? {
 
 ///|
 /// names はブックのシートの名前、used はコメントのシートの使っている範囲。Claude の文の中の番地を、押すと移る片
-/// （parts）にするのに使う。
+/// （parts）にするのに使う。draft は続けて書く欄に戻す書きかけで、DOM は出すやりとりが替わったときだけ欄に入れる。
 fn thread_model(
   c : @comment.Comment,
   today : String,
   names : Array[String],
   used : @core.Range?,
+  draft~ : String,
 ) -> Json {
   let st = comment_status(c)
   let last = c.thread.length() - 1
@@ -455,6 +507,7 @@ fn thread_model(
     "status": status_json(st),
     "resolved": Json::boolean(c.resolved),
     "messages": Json::array(messages),
+    "draft": Json::string(draft),
   }
 }
 

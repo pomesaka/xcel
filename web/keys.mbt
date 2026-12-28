@@ -276,6 +276,26 @@ fn scroll_to_show(
 }
 
 ///|
+/// 番号 first から last までを見せるためのスクロール量。長さ view に入りきらなければ first を見せる
+/// （範囲の始まりに書く枠と選んだセルがあるため）。
+fn scroll_to_show_span(
+  axis : Axis,
+  frozen : Int32,
+  first : Int32,
+  last : Int32,
+  view : Double,
+  cur : Double,
+) -> Double {
+  scroll_to_show(
+    axis,
+    frozen,
+    first,
+    view,
+    scroll_to_show(axis, frozen, last, view, cur),
+  )
+}
+
+///|
 /// 格子の長さが view + delta から view に変わった後のスクロール量。変わる前に番号 i が丸ごと見えていたら、
 /// 見えるまま最小限だけ動かす。見えていなければ、人がよそを見ているので cur のまま。
 /// 帯に知らせが出て高くなると、格子の上端が下がって下の端の行が隠れるため。

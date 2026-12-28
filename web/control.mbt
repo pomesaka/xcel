@@ -160,19 +160,27 @@ fn extend_selection(app : App, to : @core.CellRef) -> Unit {
 ///|
 /// セル at が見えるようにスクロールする。
 fn show_cell(app : App, sv : SheetView, at : @core.CellRef) -> Unit {
+  show_range(app, sv, { start: at, end: at, })
+}
+
+///|
+/// 範囲 m が見えるようにスクロールする。入りきらなければ左上を見せる（scroll_to_show_span）。
+fn show_range(app : App, sv : SheetView, m : @core.Range) -> Unit {
   let size = fit_canvas(app.ctx)
   let pos = scroll_pos()
-  let nx = scroll_to_show(
+  let nx = scroll_to_show_span(
     sv.cols,
     sv.freeze_cols,
-    at.col,
+    m.start.col,
+    m.end.col,
     size[0] - gutter_w,
     pos[0],
   )
-  let ny = scroll_to_show(
+  let ny = scroll_to_show_span(
     sv.rows,
     sv.freeze_rows,
-    at.row,
+    m.start.row,
+    m.end.row,
     size[1] - gutter_h,
     pos[1],
   )
