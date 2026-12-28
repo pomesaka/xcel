@@ -128,14 +128,17 @@ fn int_field(o : Map[String, Json], key : String) -> Int32? {
 ///|
 /// POST /api/rows/insert、/api/rows/delete、/api/cols/insert、/api/cols/delete の本文。
 /// `{"sheet": シートの名前, "at": 0 から数えた行か列, "count": 数, "across"?: {"first", "last"}, "base"?: 読んだ版,
-/// "deleted"?: 削除の版}`。across はセルの挿入と削除を元に戻す本文が持つ（line_edit_json と同じ形）。
+/// "deleted"?: 削除の版, "drop_comments"?: true}`。across はセルの挿入と削除を元に戻す本文が持つ（line_edit_json と同じ形）。
 /// 行か列か、挿入か削除かは口で決まる。deleted は、削除の返事の undo が持つ、元に戻す削除の版（挿入の口だけで読む）。
+/// drop_comments は削除の口だけで読む（parse_drop_comments）。
 #derive(Eq, Debug)
 pub(all) struct RowsBody {
   sheet : String
   edit : @core.LineEdit
   base : Int32?
   deleted : Int32?
+  /// エージェントの削除で、範囲が全部消える解決していないコメントがあっても、断らずにコメントごと消す
+  drop_comments : Bool
 }
 
 ///|
@@ -157,6 +160,9 @@ pub fn RowsBody::to_json(self : RowsBody) -> Json {
   }
   if self.deleted is Some(d) {
     o["deleted"] = Json::number(d.to_double())
+  }
+  if self.drop_comments {
+    o["drop_comments"] = Json::boolean(true)
   }
   Json::object(o)
 }
@@ -213,7 +219,26 @@ pub fn parse_rows_body(
           return Err("deleted に削除の版（0 以上の整数）を書く")
       }
   }
-  Ok({ sheet, edit, base, deleted, })
+  let drop_comments = match parse_drop_comments(o, edit is Delete(..)) {
+    Ok(d) => d
+    Err(m) => return Err(m)
+  }
+  Ok({ sheet, edit, base, deleted, drop_comments, })
+}
+
+///|
+/// 本文の drop_comments（行と列とセルの削除の口だけが読む）。無ければ偽。挿入の口に書くか、真偽値でなければ断る。
+fn parse_drop_comments(
+  o : Map[String, Json],
+  deleting : Bool,
+) -> Result[Bool, String] {
+  match o.get("drop_comments") {
+    None | Some(Null) => Ok(false)
+    Some(_) if !deleting => Err("drop_comments は削除の口だけに書く")
+    Some(True) => Ok(true)
+    Some(False) => Ok(false)
+    Some(_) => Err("drop_comments は true か false で書く")
+  }
 }
 
 ///|
@@ -284,7 +309,8 @@ pub fn line_edit_refusal(e : @core.ModelError) -> String? {
 }
 
 ///|
-/// POST /api/cells/insert と /api/cells/delete の本文。`{"sheet", "range": "A3:B4", "shift": "down"|"right"|"up"|"left", "base"?}`。
+/// POST /api/cells/insert と /api/cells/delete の本文。`{"sheet", "range": "A3:B4", "shift": "down"|"right"|"up"|"left", "base"?,
+/// "drop_comments"?: true}`。drop_comments は削除の口だけで読み、意味は RowsBody と同じ。
 /// 挿入の口は down か right、削除の口は up か left。編集は @core.LineEdit::cells(range, shift) で、行か列の編集を
 /// range の帯に限ったもの。返事と undo は行と列の口と同じ形（undo は across を持つ本文で /api/rows/* か /api/cols/* へ送る）。
 pub(all) struct CellsBody {
@@ -292,6 +318,8 @@ pub(all) struct CellsBody {
   range : @core.Range
   shift : @core.CellShift
   base : Int32?
+  /// RowsBody の drop_comments と同じ
+  drop_comments : Bool
 }
 
 ///|
@@ -347,6 +375,9 @@ pub fn CellsBody::to_json(self : CellsBody) -> Json {
   if self.base is Some(b) {
     o["base"] = Json::number(b.to_double())
   }
+  if self.drop_comments {
+    o["drop_comments"] = Json::boolean(true)
+  }
   Json::object(o)
 }
 
@@ -385,7 +416,11 @@ pub fn parse_cells_body(j : Json, op : LineOp) -> Result[CellsBody, String] {
           return Err("base に読んだ版（0 以上の整数）を書く")
       }
   }
-  let body = { sheet, range, shift, base, }
+  let drop_comments = match parse_drop_comments(o, op is Delete) {
+    Ok(d) => d
+    Err(m) => return Err(m)
+  }
+  let body = { sheet, range, shift, base, drop_comments, }
   guard body.edit().check() is Ok(_) else {
     return Err("範囲がシートの外にある")
   }

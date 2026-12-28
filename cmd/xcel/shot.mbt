@@ -11,6 +11,16 @@ let shot_wait_ms : Int32 = 30000
 let shot_poll_ms : Int32 = 100
 
 ///|
+/// profile を消せないときに試し直す間（ミリ秒）。Chrome の本体が終わった後も、Helper（網のサービスなど）が
+/// 少しの間 profile の Default に書くことがあり、その間は消すと "Directory not empty" で失敗する。
+/// 外から見た Helper の残りは 100ms ほどだった（2026-12-28）
+let profile_remove_ms : Int32 = 2000
+
+///|
+/// profile を消し直す間隔（ミリ秒）。
+let profile_remove_poll_ms : Int32 = 100
+
+///|
 /// Chrome の標準エラーの末尾から、断りの文に入れる字数。
 let chrome_stderr_tail : Int32 = 600
 
@@ -262,8 +272,8 @@ fn shot_output(cmd : ShotCommand, spec : @view.ShotSpec) -> Json {
 }
 
 ///|
-/// 撮る。標準出力に出す JSON を返す。断るときは UsageError。
-async fn run_shot(cmd : ShotCommand) -> String {
+/// 撮る。標準出力に出す JSON と、標準エラーに出す警告を返す。断るときは UsageError。
+async fn run_shot(cmd : ShotCommand) -> ShotDone {
   let server = match find_server(cmd.path) {
     Ok(s) => s
     Err(no) => raise UsageError(no.message())
@@ -291,22 +301,83 @@ async fn run_shot(cmd : ShotCommand) -> String {
     )
   }
   let url = shot_url(server.conn.base, spec.id)
-  // 後片付けは成否に依らない。誤りは run_chrome が理由を分けて投げる
-  let wait = {
-    defer @fs.remove(profile, recursive=true, allow_missing=true)
-    run_chrome(server, chrome, profile, url, spec.id)
+  // 後片付けは成否に依らない。誤りは run_chrome が理由を分けて投げ、消せなかったことはその理由に添える
+  let wait = run_chrome(server, chrome, profile, url, spec.id) catch {
+    e => raise with_left_profile(e, remove_profile(profile))
   }
+  let left = remove_profile(profile)
   let png = match shot_wait_result(wait) {
     Ok(b) => b
-    Err(m) => raise UsageError(m)
+    Err(m) => raise with_left_profile(UsageError(m), left)
   }
   guard base64_decode(png) is Some(bytes) else {
-    raise UsageError("撮影のページが返した PNG を読めない")
+    raise with_left_profile(
+      UsageError("撮影のページが返した PNG を読めない"),
+      left,
+    )
   }
   @fs.write_binary(cmd.out, bytes) catch {
-    e => raise UsageError("--out の \{cmd.out} に書けない: \{e}")
+    e =>
+      raise with_left_profile(
+        UsageError("--out の \{cmd.out} に書けない: \{e}"),
+        left,
+      )
   }
-  shot_output(cmd, spec).stringify()
+  { out: shot_output(cmd, spec).stringify(), warning: left.map(shot_warning), }
+}
+
+///|
+/// 撮れたときの出力。warning は標準エラーに出す 1 行の JSON（撮れたが profile を消せなかった）。
+priv struct ShotDone {
+  out : String
+  warning : String?
+}
+
+///|
+/// 撮れたが profile を消せなかったときに、標準エラーに出す JSON。
+fn shot_warning(left : String) -> String {
+  let j : Json = { "warning": Json::string(left) }
+  j.stringify()
+}
+
+///|
+/// 誤りに、profile を消せなかったことを添える。元の理由は前に残す。
+fn with_left_profile(e : Error, left : String?) -> Error {
+  guard left is Some(l) else { e }
+  UsageError("\{error_message(e)}。\{l}")
+}
+
+///|
+/// 消せなかった profile の文。
+fn left_profile_message(profile : String, reason : String) -> String {
+  "Chrome の一時の置き場 \{profile} を消せなかった（\{reason}）。撮影の Chrome が止まってから消してよい"
+}
+
+///|
+/// profile を消すのに失敗してから elapsed ミリ秒たったとき、もう一度試すか。
+fn retry_remove(elapsed : Int32) -> Bool {
+  elapsed < profile_remove_ms
+}
+
+///|
+/// profile を消す。Helper が書き終えるまで間を置いて試し直し、消せなければ理由の文を返す（投げない）。
+async fn remove_profile(profile : String) -> String? {
+  let mut elapsed = 0
+  while true {
+    @fs.remove(profile, recursive=true, allow_missing=true) catch {
+      e => {
+        if !retry_remove(elapsed) {
+          return Some(left_profile_message(profile, "\{e}"))
+        }
+        @async.sleep(profile_remove_poll_ms)
+        elapsed += profile_remove_poll_ms
+        continue
+      }
+    }
+    return None
+  }
+  // while true は break しないので届かない。while の値の型のために置く
+  None
 }
 
 ///|

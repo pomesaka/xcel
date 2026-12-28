@@ -25,7 +25,7 @@
 | コマンド | 返すもの |
 |---|---|
 | `xcel sheets <book>` | シートの一覧の配列。`name`、`index`（0 から）、`used_range`（値か書式を持つセルを含む最小の範囲。無ければ`null`）、`kind`（`worksheet` `chart` `dialog` `macro`。知らない種類は関係の種類の名前）、`visibility`（`visible` `hidden` `very_hidden`）、固定があれば`freeze`（`{"rows": 1, "cols": 2}`）、`drawing`（図の種類ごとの数`{"shapes", "connectors", "pictures", "groups", "charts", "other"}`。グループの子も数える。図が無ければ`null`、図の部品が読めなければ`{"error": 理由}`）。`used_range`が`null`でも`drawing`があれば、図だけのシートで、中身は`xcel drawing`で読む。`worksheet`でないシートはセルを読まず、空のシートとして返す |
-| `xcel read <book> [--sheet S] [--range A1:Z99] [--with-empty-formulas]` | `{"sheet": 名前, "cells": [...], "merged": ["A6:C6", ...]}`。`cells`は値か式を持つセルを行の順に並べ、書式だけのセルは出さない。式の結果が空の文字列のセルも、既定では出さない（補助の列の式が中身を埋もれさせるため）。`--with-empty-formulas`で出す。各セルは`ref`、`value`、`type`（`number` `text` `bool` `error`、式だけで値が無ければ`empty`で`value`は`null`）、`text`（表示の形式が読めなければ General で出し、理由を`text_error`に入れる）、日付なら`date`、式があれば`formula`（先頭の`=`は付けない。共有の式も各セルの式に展開する）。Google スプレッドシートの書き出しが Excel に無い関数の式を包んだ`IFERROR(__xludf.DUMMYFUNCTION("元の式"),値)`のセルは、`google`に`{"formula": 元の式}`（`=`を付けない）を、配列の結果の左上でないセル（元の式が`"COMPUTED_VALUE"`）は`{"array_part": true}`を持つ。包みの式は計算し、値は書き出した値になる（`DUMMYFUNCTION`は Excel と同じく`#NAME?`を返す）。配列数式は、範囲の左上のセルが`formula`と`array`（範囲）を持つ。範囲へこぼれた式は、持ち主のセルが`formula`と`spill`（こぼした範囲）を持ち、範囲のほかのセルは値だけを持つ。xcel の保存は、範囲が 2 つ以上のセルか `#SPILL!` のこぼれる式に Excel の動的配列の印（`cm`）を付けるので、開き直してもこぼれる式のまま。結果が 1 つのセルのこぼれる式は、開き直すと普通の式になる。エラー値の`value`は`#N/A`などの文字。`merged`は範囲に掛かる結合。隠れた行と列のセルも`cells`に入る。`hidden_rows`と`hidden_cols`は範囲に掛かる隠れた行と列を続く範囲ごとの名前で並べ（`["5:9", "12"]`、`["B:D", "F"]`）、`filter`はシートのオートフィルター（下の「オートフィルター」の形。無ければ`null`）。`notes`は範囲に掛かる xlsx のメモ（Excel の「メモ」と「コメント」）を行の順に並べる（`{"ref", "kind": "memo"|"thread", "entries": [{"author", "at"?, "text"}]}`。thread の先頭が最初の書き込みで、後ろが返信、`at`は書いた日時）。メモは読むだけで、xcel からは書けない。xcel のコメント（`xcel comments`）とは別のもの。`link`は、xlsx のハイパーリンクの部品（Excel の「リンクの挿入」）が掛かるセルの行き先で、外の URL か相対パス（`notes/x.md`）、ブックの中なら`#Sheet2!A1`、両方なら`URL#場所`。値の文字の URL と HYPERLINK の式の行き先は付けない（値と式を読めば分かる）。ハイパーリンクは読むだけで、xcel からは書けない |
+| `xcel read <book> [--sheet S] [--range A1:Z99] [--with-empty-formulas] [--with-format]` | `{"sheet": 名前, "cells": [...], "merged": ["A6:C6", ...]}`。`cells`は値か式を持つセルを行の順に並べ、書式だけのセルは出さない。式の結果が空の文字列のセルも、既定では出さない（補助の列の式が中身を埋もれさせるため）。`--with-empty-formulas`で出す。`--with-format`は各セルに書式の`format`を足し、値も式も無い書式だけのセルも`type`が`empty`で出す（書式の形は下の「書式を読む」）。各セルは`ref`、`value`、`type`（`number` `text` `bool` `error`、式だけで値が無ければ`empty`で`value`は`null`）、`text`（表示の形式が読めなければ General で出し、理由を`text_error`に入れる）、日付なら`date`、式があれば`formula`（先頭の`=`は付けない。共有の式も各セルの式に展開する）。Google スプレッドシートの書き出しが Excel に無い関数の式を包んだ`IFERROR(__xludf.DUMMYFUNCTION("元の式"),値)`のセルは、`google`に`{"formula": 元の式}`（`=`を付けない）を、配列の結果の左上でないセル（元の式が`"COMPUTED_VALUE"`）は`{"array_part": true}`を持つ。包みの式は計算し、値は書き出した値になる（`DUMMYFUNCTION`は Excel と同じく`#NAME?`を返す）。配列数式は、範囲の左上のセルが`formula`と`array`（範囲）を持つ。範囲へこぼれた式は、持ち主のセルが`formula`と`spill`（こぼした範囲）を持ち、範囲のほかのセルは値だけを持つ。xcel の保存は、範囲が 2 つ以上のセルか `#SPILL!` のこぼれる式に Excel の動的配列の印（`cm`）を付けるので、開き直してもこぼれる式のまま。結果が 1 つのセルのこぼれる式は、開き直すと普通の式になる。エラー値の`value`は`#N/A`などの文字。`merged`は範囲に掛かる結合。隠れた行と列のセルも`cells`に入る。`hidden_rows`と`hidden_cols`は範囲に掛かる隠れた行と列を続く範囲ごとの名前で並べ（`["5:9", "12"]`、`["B:D", "F"]`）、`filter`はシートのオートフィルター（下の「オートフィルター」の形。無ければ`null`）。`notes`は範囲に掛かる xlsx のメモ（Excel の「メモ」と「コメント」）を行の順に並べる（`{"ref", "kind": "memo"|"thread", "entries": [{"author", "at"?, "text"}]}`。thread の先頭が最初の書き込みで、後ろが返信、`at`は書いた日時）。メモは読むだけで、xcel からは書けない。xcel のコメント（`xcel comments`）とは別のもの。`link`は、xlsx のハイパーリンクの部品（Excel の「リンクの挿入」）が掛かるセルの行き先で、外の URL か相対パス（`notes/x.md`）、ブックの中なら`#Sheet2!A1`、両方なら`URL#場所`。値の文字の URL と HYPERLINK の式の行き先は付けない（値と式を読めば分かる）。ハイパーリンクは読むだけで、xcel からは書けない |
 | `xcel find <book> <文字> [--sheet S] [--formulas] [--case] [--whole]` | 文字を含むセル。`{"hits": [{"sheet", "at", "row", "col", "text", "input"}], "truncated"}`（`row`と`col`は 0 から）。`--sheet`を省けば全部のシートを、シートの順、シートの中は行の順に探す。既定は表示の文字（`text`）で探し、`--formulas`は数式バーの文字（`input`。式は`=`から、数は元の数、日付は`yyyy/mm/dd`。文字の先頭の`'`は探さない）で探す。大文字と小文字は ASCII の英字だけを同じに見て、`--case`で区別する。`--whole`はセル全体の一致。ワイルドカード（`*` `?`）は使わず、打った文字のまま探す。こぼれる式がこぼした先のセルは、`--formulas`では空。65,536 件で切り、`truncated`が`true`になる |
 | `xcel table <book> [--sheet S] [--header-rows N\|N:M] [--range …] [--key 見出し]` | シートを見出し付きの表として読む。下の「表の読み方」を見る |
 | `xcel table <book> … --as xwb` | 同じ表を、xwb のボードに貼る表の要素で出す。下の「xwb のボードに貼る」を見る |
@@ -44,6 +44,17 @@
 - 開けるのはブックのフォルダの下だけ。`..`、絶対パス、`.`で始まる名前（隠しファイル）、フォルダの外を指す symlink は断る。ブックが下のフォルダにあると、上のフォルダの資料は開けない。人に開かせたい資料は、ブックと同じフォルダかその下に置き、そこからの相対パスを書く
 - `/files/`はトークンを求める。画面が`GET /api/book`の返事で受け取る cookie で送るので、URL にトークンは入らない
 - 開いた`.md`と`.html`の中のリンクと画像は、`/files/`からは開けない（sandbox の文書からの要求には cookie が付かない）。資料どうしを行き来させたいときは、ブックのセルにそれぞれのリンクを置く
+
+### 書式を読む
+
+`xcel read --with-format`の`format`は、既定と違う項目だけを持つ。何も無いセルは`format`を持たない。
+
+- `bold`、`italic`、`underline`、`wrap`: 真のときだけ`true`
+- `fill`と`color`: 塗りと文字の色の`#RRGGBB`（テーマの色は解いた色。単色でない塗りと、解けない色は出さない）
+- `horizontal`: `left`、`center`、`right`、`fill`、`justify`、`centerContinuous`、`distributed`（標準の`general`は出さない）。`vertical`: `top`、`center`、`justify`、`distributed`（標準の`bottom`は出さない）
+- `num_fmt`: 表示の形式の文字（`General`は出さない）
+- `border`: `{"top"?, "bottom"?, "left"?, "right"?}`。辺は`{"line", "color"?}`で、`line`は`thin`、`medium`、`thick`、`double`、`dashed`など xlsx の綴り。`color`は`#RRGGBB`（自動の色なら無い）
+- 読んだ書式は`xcel format`の`--align`、`--valign`、`--wrap`、`--fill`、`--color`、`--border`と`--line`と`--border-color`で書ける。`format`が受けるのはその一部（揃えは`general`、`left`、`center`、`right`と`top`、`center`、`bottom`、線は`thin`と`medium`）なので、ほかの値は写せない。表に行を足すなら、下の「表の続きに行を足す」の`insert-rows`で写す
 
 ### 図を読む
 
@@ -146,7 +157,7 @@ xcel shot <book> [--sheet S] [--range A1:I30] [--scale 1-4] --out out.png
 - 写すのは格子だけ（塗り、罫線、文字、結合、格子の線、条件付き書式の結果）。行と列の見出し、選択の枠、コメントとメモの印、オートフィルターの ▼、帯は写さない。図（図形、画像、グラフ）は画面も描かないので写らない。図は`xcel drawing`で読む
 - `--range`を省くと、シートの描く範囲（A1 から、値か書式を持つセルと結合の最後まで。固定した行と列があればそこまで広げる）。範囲がそれより広くても、空のセルとして描く。隠した行と列は画面と同じく幅 0
 - `--scale`は PNG の倍率（既定 2）。PNG の大きさは、範囲の CSS ピクセルの幅と高さに、端の罫線が切れないための余白（上と左に 1、右と下に 2）を足して × scale。1 辺が 16384 ピクセルを超える範囲は、Chrome を起動する前に断る。`--range`を省いて断られたときは、文に描く範囲の番地（`A1:AZ5000`など）が入るので、その一部を`--range`に渡す
-- 成功すると`{"out", "sheet", "range", "width", "height", "scale"}`。失敗は終了コード 1 と標準エラーの`{"error"}`で、理由を分けて書く。撮影のページが読み込みか描画で失敗した（その理由）、Chrome が撮る前に終わった（終了コードと標準エラーの末尾）、30 秒待っても結果が届かない、のどれか
+- 成功すると`{"out", "sheet", "range", "width", "height", "scale"}`。失敗は終了コード 1 と標準エラーの`{"error"}`で、理由を分けて書く。撮影のページが読み込みか描画で失敗した（その理由）、Chrome が撮る前に終わった（終了コードと標準エラーの末尾）、30 秒待っても結果が届かない、のどれか。撮った後は Chrome の使い捨ての置き場（`~/.cache/xcel/shot-<PID>`）を消す。Chrome が止まった後も書き込みが続いて 2 秒試しても消せないときは、撮れていれば成功で返し、標準エラーに`{"warning"}`（消せなかった置き場のパスと理由）を 1 行出す。失敗のときは`{"error"}`の理由の後ろに同じ文を添える。残った置き場は Chrome が止まってから消してよい
 - 保存していない書き込みも写る（サーバーの今の値で描く）
 
 ## 比べる
@@ -189,6 +200,7 @@ xcel shot <book> [--sheet S] [--range A1:I30] [--scale 1-4] --out out.png
 - `text-clipped`: 折り返さない文字のセルが列に収まらず、はみ出す先（左と標準の揃えは右、右揃えは左、中央は両側）の空のセルを越える前に値のあるセルに当たって、途中で切れて見える。はみ出す先が空で文字が見えるセル（A1 の長い題）と数（`###`で見せる）は出さない
 - `wrap-bottom-aligned`: 2 行以上に描くセルのある行で、それより行の少ない、縦の揃えが下（既定）のセル。`count`はそのセルの数、`samples`は横に続いたセルの最初の 5 つの範囲
 - `number-in-text-column`: 列を空のセル（値も式も無いセル）で区切った連なりのうち、文字のセルが数のセルより多い連なりにある、横の揃えが標準（数が右に寄る）の数のセル。文字の列の中で右に寄った数が浮いて見える。`number-as-text`が拾う数に読める文字は、その直しで数になるので数に数え、真偽とエラーはどちらにも数えない。揃えを決めた数は出さない。隠した行と列のセルと、結合の中の左上以外のセルは、数えず区切りにもしない。表を縦に積んだシートで、文字の表の下の数の表は当たらない
+- `doubled-bottom-border`: 上の行と下の行が、表示の形式のほかは同じ書式で、上の行のセルの下の辺に、その 1 つ上の行（下の辺のほかは同じ書式）と違う線がある（表を閉じる線が 2 本ある）。`insert-rows`で表の最後の行の下に行を足すと、足した行に最後の行の書式が写り、閉じの線が元の最後の行にも残るので、こうなる。`at`は上の行（`12:12`）、`count`と`samples`は当たったセル。1 行目、見出しの下の最初のデータの行、全部の行に同じ下線がある表は当たらない。データの行が 1 行だけの表に足した行も、内側の線を決められないので当たらない。同じ書式で閉じの線の行がわざと 2 行続く帳票（小計と総計の行など）は当たるので、直す前に見て確かめる
 
 規則の一覧（`xcel rules --markdown`と同じ。食い違えば scripts/check.sh が落ちる）:
 
@@ -216,6 +228,7 @@ xcel shot <book> [--sheet S] [--range A1:I30] [--scale 1-4] --out out.png
 | `text-clipped` | cell | fix |  | ○ |  |
 | `wrap-bottom-aligned` | row | fix |  | ○ |  |
 | `number-in-text-column` | column | fix |  | ○ |  |
+| `doubled-bottom-border` | row | fix |  | ○ |  |
 
 
 <!-- rules:end -->
@@ -277,7 +290,7 @@ xcel shot <book> [--sheet S] [--range A1:I30] [--scale 1-4] --out out.png
 
 | コマンド | すること |
 |---|---|
-| `xcel set <book> [--sheet S] <A1> <入力>` | 1 つのセルに書き、再計算する。入力の読み方は下の表。返事は `{"version", "sheet", "written": [{"at", "before", "after", "style_before"?, "before_kind"?}], "skipped": [...], "cells": [{"at", "text"}], "circular": [{"sheet", "at"}]}`。`circular` はブック全体で今、循環参照になっている式（書いたセルと関係が無くても出す。無ければ `[]`）。`cells` は、書いたシートで書いたセルと再計算で変わったセルの表示の文字（別のシートで変わったセルは入らないので、要れば `read` で読む）。書けなかったセル（`skipped`）があれば終了コード 1 |
+| `xcel set <book> [--sheet S] <A1> <入力>` | 1 つのセルに書き、再計算する。入力の読み方は下の表。返事は `{"version", "sheet", "written": [{"at", "before", "after", "style_before"?, "before_kind"?}], "skipped": [...], "cells": [{"at", "text"}], "circular": [{"sheet", "at"}], "hints"?}`。`hints` は表の最後の行の下に書式の無い行を書いたときの知らせ（下の「表の続きに行を足す」）。`circular` はブック全体で今、循環参照になっている式（書いたセルと関係が無くても出す。無ければ `[]`）。`cells` は、書いたシートで書いたセルと再計算で変わったセルの表示の文字（別のシートで変わったセルは入らないので、要れば `read` で読む）。書けなかったセル（`skipped`）があれば終了コード 1 |
 | `xcel set <book> [--sheet S] --cells '<JSON>'` と `--cells -` | 複数のセルに 1 回で書く。JSON は番地と入力のオブジェクト（`{"A1": "=B1", "B2": "'12", "C3": ""}`。入力は 1 セルの `set` に打つ文字と同じで、数も `"12"` のように文字で書き、`""` で消す）。`-` なら同じ JSON を標準入力から読む（UTF-8 で渡す。先頭の BOM は落とす。読めなければ`--cells -: 標準入力を UTF-8 で読めない`で、サーバーにつなぐ前に断る）。空の文字は`{}`と同じく`--cells が空`で断る。1 回の呼び出しは 1 回の書き込みで、版は 1 つだけ上がり、画面のエージェントの変更の一覧でも 1 行になる。1 回に 65,536 セルまで。同じセルを 2 回書く JSON（`"a1"` と `"A1"` も同じセル）は断る。番地と入力の引数、`--key`、`--column`、`--header-rows` とは一緒に使えない。返事は 1 セルの `set` と同じ |
 | `xcel set <book> [--sheet S] --key 見出し=値 --column 見出し [--header-rows N\|N:M] <入力>` | キーの欄がその値の行の、`--column` の欄のセルに書く。見出しとキーの探し方は `xcel table --key` と同じ（見出しの全体か、一意な最下段の見出し。値は `table` が出す文字で比べる）。サーバーが書くときに番地を決めるので、読んだ後に人が行を足しても、書くときの行に当たる。当たる行が無いか 2 つ以上あるとき、欄が複数の列にまたがるときは断る。返事は番地で書いたときと同じで、書いた番地は `written[].at` にある |
 | `xcel format <book> [--sheet S] <範囲> [--num-fmt 書式] [--bold\|--no-bold] [--fill #RRGGBB\|none] [--color #RRGGBB\|none] [--underline\|--no-underline] [--align general\|left\|center\|right] [--valign top\|center\|bottom] [--wrap\|--no-wrap] [--border bottom\|top\|left\|right\|outside\|all\|none [--line thin\|medium] [--border-color #RRGGBB\|none]]` | 範囲（`B2:D4` か `B2`）の全部のセルの書式を変える。下の「書式を変える」を見る |
@@ -296,11 +309,11 @@ xcel shot <book> [--sheet S] [--range A1:I30] [--scale 1-4] --out out.png
 | `xcel filter <book> [--sheet S] '<JSON>'` と `--clear` | オートフィルターを置いて条件を当てるか、外す。下の「オートフィルター」を見る |
 | `xcel freeze <book> [--sheet S] <行の数> [<列の数>]` と `--clear` | 上から行の数、左から列の数を固定する（Excel のウィンドウ枠の固定）か、外す。下の「行と列の固定」を見る |
 | `xcel insert-rows <book> [--sheet S] <行> [<行の数>]` | `<行>`（1 から数える）の前に行を足す（行の数の既定は 1）。下の「行と列の挿入と削除」を見る |
-| `xcel delete-rows <book> [--sheet S] <行> [<行の数>]` | `<行>` から行を消す。下の「行と列の挿入と削除」を見る |
+| `xcel delete-rows <book> [--sheet S] [--drop-comments] <行> [<行の数>]` | `<行>` から行を消す。下の「行と列の挿入と削除」を見る |
 | `xcel insert-cols <book> [--sheet S] <列> [<列の数>]` | `<列>`（`C` のような列の文字）の前に列を足す（列の数の既定は 1）。下の「行と列の挿入と削除」を見る |
-| `xcel delete-cols <book> [--sheet S] <列> [<列の数>]` | `<列>` から列を消す。下の「行と列の挿入と削除」を見る |
+| `xcel delete-cols <book> [--sheet S] [--drop-comments] <列> [<列の数>]` | `<列>` から列を消す。下の「行と列の挿入と削除」を見る |
 | `xcel insert-cells <book> [--sheet S] <範囲> --shift down\|right` | 範囲にセルを足し、元のセルを下か右へずらす（Excel のセルの挿入）。下の「セルの挿入と削除」を見る |
-| `xcel delete-cells <book> [--sheet S] <範囲> --shift up\|left` | 範囲のセルを消し、下か右のセルを詰める（Excel のセルの削除）。下の「セルの挿入と削除」を見る |
+| `xcel delete-cells <book> [--sheet S] [--drop-comments] <範囲> --shift up\|left` | 範囲のセルを消し、下か右のセルを詰める（Excel のセルの削除）。下の「セルの挿入と削除」を見る |
 | `xcel move <book> [--sheet S] [--to-sheet T] <範囲> <先の左上>` | 範囲を動かす（Excel の切り取りと貼り付け）。下の「範囲を動かす」を見る |
 | `xcel sort <book> [--sheet S] <範囲> --key <列>[:desc][,…] [--header] [--case-sensitive]` | 範囲の行を列の鍵で並べ替える（Excel のデータの並べ替え）。下の「並べ替え」を見る |
 | `xcel changes <book> [--clear]` | 人がブラウザで変えたセルの一覧。下の「人が画面で変えたこと」を見る |
@@ -339,6 +352,19 @@ xcel shot <book> [--sheet S] [--range A1:I30] [--scale 1-4] --out out.png
 - `before_kind` は、`before` が式のときの式の種類（`"normal"` はファイルの普通の式、`"spill"` は結果が配列なら範囲へこぼす式）。画面の元に戻すは、本文の `"kind": before_kind` で、書く前と同じ種類の式に書き戻す。`kind` の無い式は、人が打った式と同じくこぼれる式で置く。`kind` は `formula` の無いセルには付けられない（400）
 - 改行（`\n`）のある文字を書くと、そのセルに折り返し（xlsx の`wrapText`）を当て、改行が格子に見えるようにする（Excel で Alt+Enter を打ったときと同じ）。styles.xml の無いブックは値だけを書く。外すのは`xcel format --no-wrap`。行の高さは変えない。改行の数だけ行を高くしたいときは、高さを推して数を打たず、`xcel row-height <book> <行> fit`で中身に合わせる。画面で人が打って確定した文字（改行を含むか、折り返すセルの文字）だけは、画面が行を中身に合わせて伸ばす
 - 本文の `"style_set": 書式の番号` は、今の書式に関わらずその書式を当てる。画面の貼り付けが、同じブックの元のセルの書式を写すのに使う。`num_fmt`、`style` とは一緒に書けない。書式だけを変えた書き込みは、人の変更の一覧に入らない
+
+### 表の続きに行を足す
+
+表の最後の行の下に`set`でそのまま書くと、足した行に上の行の書式（揃え、折り返し、罫線、塗り）が付かない。次の順で足す。
+
+1. `xcel insert-rows <book> [--sheet S] <最後の行+1>`で行を足す。足した行に、最後の行の高さと書式が写る（下の「行と列の挿入と削除」）
+2. `xcel set`で足した行に書く（`--cells`で 1 回に）
+3. `xcel check <book> --rule doubled-bottom-border`を打つ。最後の行の下に、内側の線と違う閉じの線があった表では、足した行にも写って線が 2 本になる。当たったら`xcel fix <book> --sheet S --rule doubled-bottom-border`で、元の最後の行の線を内側の線に戻す
+
+- 人が画面で書いた返事には`hints`を付けない
+- 書式を推して`format`で引き直さない。どの書式かは`read --with-format`で読める（上の「書式を読む」）
+- `set`の返事の`hints`に`{"range", "above", "text"}`が出たら、書いた行（`range`）は書式が無く、すぐ上の行（`above`）には罫線、塗り、折り返し、標準でない揃えのどれかがある。書き込みは通っていて、終了コードも変わらない。表の続きなら、書いた値を`""`で消してから上の順で足し直す。出すのは、1 行目でなく、書いた行の書いたセルが書く前にどれも空で、書く前にどれも書式が無いときだけ
+- 表の途中に行を足すときは`insert-rows <足す位置>`で、上の行の書式が写る。閉じの線は動かないので、3 は要らない
 
 ## 書式を変える
 
@@ -385,6 +411,7 @@ xcel shot <book> [--sheet S] [--range A1:I30] [--scale 1-4] --out out.png
   - `row-height-off`: 行の高さを`row-height … fit`と同じ高さにする（1 行なら既定の高さ）
   - `text-clipped`: 先に、文字が収まる幅までそのセルの列を広げる（`column-too-wide`の上限まで。今より狭くはしない）。上限まで広げても収まらないセルだけ折り返し、その行の高さを中身に合わせる。広げた列は`fixed`に列の幅（`at`は`E:E`）で出る。`column-too-wide`と同じく、幅を変えた列の折り返すセルの行は、`--range`の外でも高さを合わせる。折り返したセルは行が増えるので、直した後の`check`に`too-many-lines`が出ることがある。その文は短くするか、補足の列か外の資料へ移す
   - `wrap-bottom-aligned`: 当たったセルを上揃えにする
+  - `doubled-bottom-border`: 当たったセルの下の辺を、1 つ上の行の同じ列のセルの下の辺（表の内側の線）にする（無ければ消す）
   - `number-in-text-column`: 当たったセルを左揃えにする（値は変えない）。`number-as-text`と一緒に名指すと、数に直す文字のうち当たる連なりにあるものも左揃えにする
   - 行の高さと縦の揃えは、同じ`fix`で直す列の幅と折り返しを当てた後の行の数で決める。書式、列の幅、行の高さ、値の順に当てるので、`padding-spaces`や`number-as-text`と一緒に名指すと、行の高さは値を直す前の文字で数える。値の直しを先に当ててから、段 C の規則を名指す
 - 返事は`{"version", "sheet"?, "dry_run", "fixed", "skipped", "failed", "renamed"?}`。`fixed`は当てた直し（`--dry-run`なら当てる直し）で、並びはシートの順、番地の順。1 件は`{"rules", "sheet", "at", …}`で、`at`はセル（`C7`）か列（`E:E`）か行（`5:5`）。値の直しは`before`と`after`（`set`の`written`と同じ`{"value": …}`の形）、書式の直しは替えた所（`num_fmt`、`italic`、`underline`、`color`（`format`の`--color`と同じ綴り）、`border`: 辺ごとに`"thin"`か`"erase"`、`wrap`、`horizontal`、`vertical`）と、当てたときだけ`style_before`と`style_after`。列の幅の直しは`before`（`null`は既定の幅）と`after`、行の高さの直しは`before`と`after`が`{"height", "fit"}`（`row-height`の返事の`before`と同じ。`height`の`null`は既定の高さ）。列と行の大きさは、`before`を`col-width`と`row-height`に渡せば戻る。`sheet`は直した最初のシート
@@ -542,6 +569,10 @@ xcel shot <book> [--sheet S] [--range A1:I30] [--scale 1-4] --out out.png
 番地でセルを指すほかの書き手（人の画面、別のエージェント）がいるので、行か列を足すか消すと、ほかの書き手が読んだ番地がずれる。列も行と同じ決まりで動く。
 
 - Excel と同じくずらす。ブック中の式（ほかのシートからの参照も）、結合、条件付き書式と入力規則、定義された名前、固定、オートフィルター（列の編集では絞り込みの列も）、ハイパーリンク、人の変更の記録、コメントの範囲。消えたセルを指す単独の参照は `#REF!`、範囲は残った部分に縮む。範囲が全部消えたコメントは消す
+- 消す行か列（セルの削除では消すセル）に範囲が全部入る**解決していない**コメントがあると、何も変えずに断る（終了コード 1、HTTP は 409）。文には該当するコメントの id と番地（`c3 'S'!B5:C6`）が全部入り、HTTP の返事は`open_comments`（`[{"id", "sheet", "range"}]`）も持つ。先に`xcel comments`で読み、`xcel reply`で返事をするか`xcel resolve`で解決にしてから消す。人の頼みを読まずに`--drop-comments`（HTTP は本文に`"drop_comments": true`）を付けない。付けると断らずにコメントごと消し、返事の`comments_removed`に入れる
+  - 範囲の一部だけが消えるコメントは断らない（縮んで残り、返事も解決もできる）。解決済みのコメントは断らずに消す（シートの削除と同じ決まり）
+  - 断るのはエージェントの削除（`x-xcel-client`の無い要求。CLI はこれ）だけ。人が画面で消すときは今のまま消す（格子のコメントの印を見て消し、元に戻すでコメントも戻る）
+  - `--drop-comments`は`delete-rows`、`delete-cols`、`delete-cells`だけが受ける。挿入の口の本文に`drop_comments`を書くと 400
 - 列全体の参照（`A:C`）は列の編集で動き、行の編集では動かない。行全体の参照（`1:3`）はその逆
 - 足した行には、上の行（1 行目に足したときは下の行）の高さと書式を写す。足した列には、左の列（A 列に足したときは右の列）の幅と書式を写す。値と式は写さない
 - 返事は `{"version", "sheet", "edit": {"axis": "rows"|"cols", "kind": "insert"|"delete", "at": 0 から数えた行か列, "count"}, "changed": 値の変わったセルの数, "comments_removed": [消したコメントの id], "circular": [{"sheet", "at"}], "undo"}`。`circular` は `set` の返事と同じ

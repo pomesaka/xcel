@@ -351,3 +351,83 @@ test "POST /api/fix の unstyled-link: 部品と HYPERLINK の式のセルに下
   assert_eq(font_at("A3").underline, None)
   assert_eq(unstyled_links_left(s, e), Json::number(0.0))
 }
+
+///|
+/// 表のブック。S の A1:B4 は左の細い線、A4:B4（最後の行）だけ下に中の線（閉じの線）。
+fn closed_table_state() -> State {
+  let wb = @core.Workbook::new()
+  let st = wb.styles
+  let side = (s : @core.LineStyle) => {
+    Some(@core.BorderSide::{ style: s, color: None, })
+  }
+  let style = (b : @core.Border) => {
+    st.borders.push(b)
+    st.cell_formats.push(
+      @core.CellFormat::new(border_id=st.borders.length() - 1),
+    )
+    st.cell_formats.length() - 1
+  }
+  let left = { ..@core.Border::none(), left: side(Thin), }
+  let inner = style(left)
+  let last = style({ ..left, bottom: side(Medium), })
+  let d = @core.SheetDraft::new("S")
+  for r in 0..<4 {
+    for c in 0..<2 {
+      d
+      .set(
+        { row: r, col: c, },
+        @core.Cell::new(Text("x"), style=if r == 3 { last } else { inner }),
+      )
+      .unwrap()
+    }
+  }
+  wb.add_sheet(d) |> ignore
+  State::new(Built(wb), 46024.0)
+}
+
+///|
+test "表の最後の行の下に insert-rows で足すと閉じの線が 2 本になり、check が当て、fix で 1 本に戻す" {
+  let s = closed_table_state()
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  let left = () => {
+    let options : @view.CheckOptions = {
+      ..@view.CheckOptions::default(),
+      rules: [DoubledBottomBorder],
+    }
+    @view.suggestions(hyperlinks=_ => [], s.book, options).found.map(f => {
+      f.to_json().stringify()
+    })
+  }
+  assert_eq(left(), [])
+  let (status, _, _) = send_rows(
+    s, e, cs, "insert", "{\"sheet\":\"S\",\"at\":4,\"count\":1}",
+  )
+  assert_eq(status, 200)
+  assert_eq(left(), [
+    "{\"rule\":\"doubled-bottom-border\",\"sheet\":\"S\",\"at\":\"4:4\",\"count\":2,\"samples\":[\"A4:B4\"],\"fix\":\"fix\"}",
+  ])
+  let body = "{\"sheet\":\"S\",\"rules\":[\"doubled-bottom-border\"]}"
+  let (status, reply, changed) = fix_send(s, e, body)
+  assert_eq((status, changed), (200, true), msg=reply.stringify())
+  assert_eq(fixed_ats(reply), [
+    "doubled-bottom-border A4", "doubled-bottom-border B4",
+  ])
+  assert_eq(left(), [])
+  // 足した行（5 行目）に閉じの線が残り、元の最後の行の下の辺は消える
+  let sheet = s.book.sheet("S").unwrap()
+  let bottom = (a : String) => {
+    let style = sheet.get(@core.CellRef::parse(a).unwrap()).unwrap().style
+    let st = s.book.styles
+    st.borders[st.cell_formats[style].border_id].bottom.map(b => b.style)
+  }
+  assert_eq([bottom("A3"), bottom("A4"), bottom("A5")], [
+    None,
+    None,
+    Some(Medium),
+  ])
+  let version = e.version.now
+  let (status, again, changed) = fix_send(s, e, body)
+  assert_eq((status, changed, e.version.now), (200, false, version))
+  assert_eq(get(again, "fixed"), [])
+}

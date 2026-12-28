@@ -23,10 +23,10 @@ priv enum RemoteOp {
 priv enum SheetWrite {
   /// 書く先と、打ったままの文字。ブックの日付の基準が分かってから @view.parse_input で読む
   Set(SetTarget)
-  /// 行か列の挿入と削除。送る先の口は @view.line_route が編集から決める
-  Lines(@core.LineEdit)
-  /// セルの挿入か削除。shift が down か right なら挿入（@view.CellsBody）
-  Cells(range~ : @core.Range, shift~ : @core.CellShift)
+  /// 行か列の挿入と削除。送る先の口は @view.line_route が編集から決める。drop_comments は削除の --drop-comments
+  Lines(@core.LineEdit, drop_comments~ : Bool)
+  /// セルの挿入か削除。shift が down か right なら挿入（@view.CellsBody）。drop_comments は削除の --drop-comments
+  Cells(range~ : @core.Range, shift~ : @core.CellShift, drop_comments~ : Bool)
   /// 行の高さか列の幅。size が None なら既定に戻す
   Size(axis~ : @core.Axis, at~ : Int32, count~ : Int32, size~ : Double?)
   /// 行の高さか列の幅を中身に合わせる（サーバーが文字の幅を見積もる）
@@ -207,6 +207,15 @@ fn parse_set(rest : Array[String]) -> RemoteParse raise UsageError {
 }
 
 ///|
+/// 行と列とセルの挿入と削除のコマンドが受ける切り替え。--drop-comments は削除だけが受ける（挿入では何も消えない）。
+fn delete_switches(name : String) -> Array[String] {
+  match name {
+    "delete-rows" | "delete-cols" | "delete-cells" => ["drop-comments"]
+    _ => []
+  }
+}
+
+///|
 /// set のほかの、サーバーを通すコマンドの引数を解釈する。
 fn parse_command_op(
   name : String,
@@ -215,7 +224,11 @@ fn parse_command_op(
   let bad = () => UsageError(usage_of(name))
   match name {
     "insert-rows" | "delete-rows" | "insert-cols" | "delete-cols" => {
-      let (pos, flags) = parse_flags(rest, ["sheet"])
+      let (pos, flags) = parse_flags(
+        rest,
+        ["sheet"],
+        switches=delete_switches(name),
+      )
       let (path, at, count) = match pos {
         [path, at] => (path, at, "1")
         [path, at, count] => (path, at, count)
@@ -245,10 +258,20 @@ fn parse_command_op(
       } else {
         Delete(axis~, at~, count~, across=Whole)
       }
-      { path, op: OnSheet(sheet=flags.get("sheet"), write=Lines(edit)), }
+      {
+        path,
+        op: OnSheet(
+          sheet=flags.get("sheet"),
+          write=Lines(edit, drop_comments=flags.has("drop-comments")),
+        ),
+      }
     }
     "insert-cells" | "delete-cells" => {
-      let (pos, flags) = parse_flags(rest, ["sheet", "shift"])
+      let (pos, flags) = parse_flags(
+        rest,
+        ["sheet", "shift"],
+        switches=delete_switches(name),
+      )
       guard pos is [path, r] else { raise bad() }
       // 番地は Excel と同じく小文字でも受ける（サーバーの parse_cells_body と同じ）
       guard @core.Range::parse(r.to_upper()) is Some(range) else {
@@ -273,7 +296,10 @@ fn parse_command_op(
       }
       {
         path,
-        op: OnSheet(sheet=flags.get("sheet"), write=Cells(range~, shift~)),
+        op: OnSheet(
+          sheet=flags.get("sheet"),
+          write=Cells(range~, shift~, drop_comments=flags.has("drop-comments")),
+        ),
       }
     }
     "row-height" | "col-width" => {
@@ -987,17 +1013,24 @@ fn sheet_request(
   book : ServedBook,
 ) -> Result[(@view.Route, Json?), String] {
   match write {
-    Lines(edit) => {
+    Lines(edit, drop_comments~) => {
       let body : @view.RowsBody = {
         sheet: name,
         edit,
         base: None,
         deleted: None,
+        drop_comments,
       }
       Ok((@view.line_route(edit), Some(body.to_json())))
     }
-    Cells(range~, shift~) => {
-      let body : @view.CellsBody = { sheet: name, range, shift, base: None, }
+    Cells(range~, shift~, drop_comments~) => {
+      let body : @view.CellsBody = {
+        sheet: name,
+        range,
+        shift,
+        base: None,
+        drop_comments,
+      }
       Ok((ShiftCells(@view.LineOp::of_shift(shift)), Some(body.to_json())))
     }
     Set(Key(key~, value~, column~, header~, input~)) => {

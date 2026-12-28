@@ -49,8 +49,9 @@ test "ReadQuery の JSON は往復で同じ問いに戻る" {
   }
   let cases : Array[@view.ReadQuery] = [
     Sheets,
-    Read(sheet=None, range=None, with_empty_formulas=false),
-    Read(sheet=Some("S"), range=r, with_empty_formulas=true),
+    Read(sheet=None, range=None, with_empty_formulas=false, with_format=false),
+    Read(sheet=Some("S"), range=r, with_empty_formulas=true, with_format=false),
+    Read(sheet=None, range=None, with_empty_formulas=false, with_format=true),
     Table(sheet=None, header=None, range=None, key=None, xwb=false),
     Table(
       sheet=Some("S"),
@@ -117,6 +118,10 @@ test "parse_read_query は知らない command、型の違う欄、読めない�
     ("max_lines が整数でない", { "command": "check", "max_lines": 1.5 }),
     ("height_slack が負", { "command": "check", "height_slack": -1 }),
     ("真偽値でない", { "command": "read", "with_empty_formulas": "yes" }),
+    (
+      "with_format が真偽値でない",
+      { "command": "read", "with_format": "yes" },
+    ),
     ("rule が整数でない", { "command": "cf", "rule": 1.5 }),
     ("header_rows が逆", { "command": "table", "header_rows": [3, 1] }),
     ("find の条件が無い", { "command": "find" }),
@@ -147,6 +152,7 @@ test "source は object の答えに付き、sheets と table --as xwb には付
     sheet=None,
     range=None,
     with_empty_formulas=false,
+    with_format=false,
   )
   let table = (xwb : Bool) => {
     @view.ReadQuery::Table(sheet=None, header=None, range=None, key=None, xwb~)
@@ -174,7 +180,7 @@ test "read の computed は印のある値のセルにだけ付き、check は�
     ("S", @core.CellRef::parse("B1").unwrap()),
   ])
   let read = @view.answer(
-    Read(sheet=None, range=None, with_empty_formulas=false),
+    Read(sheet=None, range=None, with_empty_formulas=false, with_format=false),
     src,
   )
   guard read is Object(o) && o.get("cells") is Some(Array(cells)) else {
@@ -205,7 +211,12 @@ test "read の computed は印のある値のセルにだけ付き、check は�
 test "answer は無いシートを断る" {
   let src = plain_source(Server, small_book())
   let cases : Array[@view.ReadQuery] = [
-    Read(sheet=Some("Nope"), range=None, with_empty_formulas=false),
+    Read(
+      sheet=Some("Nope"),
+      range=None,
+      with_empty_formulas=false,
+      with_format=false,
+    ),
     Table(sheet=Some("Nope"), header=None, range=None, key=None, xwb=false),
     Validations(sheet=Some("Nope")),
   ]
@@ -225,6 +236,7 @@ test "read_failed は check が循環か指す先の無い構造化参照を見�
     sheet=None,
     range=None,
     with_empty_formulas=false,
+    with_format=false,
   )
   let cases : Array[(@view.ReadQuery, Json, Bool)] = [
     (
@@ -283,7 +295,7 @@ test "read の notes は、範囲の中のメモだけを並べ、範囲が無�
   .unwrap()
   let refs = (range : @core.Range?) => {
     let j = @view.answer(
-      Read(sheet=None, range~, with_empty_formulas=false),
+      Read(sheet=None, range~, with_empty_formulas=false, with_format=false),
       plain_source(File, wb),
     )
     guard j is Object({ "notes": Array(a), .. }) else { return [] }

@@ -275,6 +275,7 @@ fn send_second_step(
         range,
         shift,
         base: Some(app.version),
+        drop_comments: false,
       }
       post_line(app, @view.Route::ShiftCells(op), body.to_json(), what="セル")
     }
@@ -297,6 +298,7 @@ fn send_line_edit(
     edit: op.line_edit(axis)(at, count),
     base: Some(app.version),
     deleted: None,
+    drop_comments: false,
   }
   post_line(app, @view.line_route(body.edit), body.to_json())
 }

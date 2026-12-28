@@ -7,10 +7,11 @@
 本物の Chrome で画面と同じに描けるかは、.claude/skills/verify/SKILL.md の「xcel shot を確かめる」で手で見る。
 
 1. 撮れる: 終了コード 0、標準出力の 6 欄、--out のバイト列が偽の Chrome が送った PNG、Chrome の引数にトークンが無く
-   印の id がある、使い捨てのプロファイルが消えている
+   印の id がある、使い捨てのプロファイルが消えている。Chrome の本体が止まった後も Helper が profile に書くときは、
+   止まるまで待って消す。書き続けて消せないときも、撮れていれば成功で返し、消せなかった profile を標準エラーに出す
 2. 印の口: 印で書く口、SSE、/api/book、別のシートの形、印の作成、結果の口は 401。結果を返した後は撮るシートの形も 401。
    トークンで /api/shot/spec は 401
-3. 撮影のページが {error} を返す: すぐに 1 で終わり、その理由が文に入る
+3. 撮影のページが {error} を返す: すぐに 1 で終わり、その理由が文に入る。profile を消せないときは、理由の後ろに添える
 4. Chrome が撮る前に終わる: すぐに 1 で終わり、終了コードと標準エラーの末尾が文に入る。プロファイルが消えている
 5. 断り: サーバーが無い、XCEL_CHROME が無いパス、大きすぎる範囲（Chrome を起動しない）
 
@@ -62,6 +63,21 @@ def call(method, path, body=None):
 def save():
     with open(os.environ["FAKE_OUT"], "w") as f:
         json.dump(out, f)
+HELPER = """
+import os, sys, time
+d = os.path.join(sys.argv[1], "Default")
+os.makedirs(d, exist_ok=True)
+end = time.time() + float(sys.argv[2])
+i = 0
+while time.time() < end:
+    try:
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "f%d" % (i % 50)), "w") as f:
+            f.write("x")
+    except OSError:
+        pass
+    i += 1
+"""
 mode = os.environ["FAKE_MODE"]
 if mode == "exit":
     sys.stderr.write("前の行\n偽の Chrome が落ちた\n")
@@ -87,6 +103,14 @@ else:
     out["codes"]["done"] = call("POST", "/api/shot/done", {"png": os.environ["FAKE_PNG"]})[0]
 out["codes"]["sheet_after_done"] = call("GET", "/api/sheet?name=" + name)[0]
 out["codes"]["done_again"] = call("POST", "/api/shot/done", {"error": "2 回目"})[0]
+if "FAKE_LINGER" in os.environ:
+    # 本物の Chrome の Helper のように、本体が止められた後も profile/Default に書き続ける子。
+    # 別の session にして、本体への SIGTERM で一緒に止まらないようにする
+    import subprocess
+    profile = [a for a in sys.argv[1:] if a.startswith("--user-data-dir=")][0].split("=", 1)[1]
+    helper = subprocess.Popen([sys.executable, "-I", "-c", HELPER, profile, os.environ["FAKE_LINGER"]],
+                              start_new_session=True)
+    out["helper"] = helper.pid
 save()
 while True:
     time.sleep(1)
@@ -164,6 +188,33 @@ def run(work):
         check(r["argv"][-1].endswith("/shot#t=" + r["spec"]["id"]), "Chrome の URL に印の id が無い: %s" % r["argv"][-1])
         check(profiles() == [], "使い捨てのプロファイルが残った: %s" % profiles())
 
+        # 1b. Chrome の本体が止まった後も Helper が profile に書く。止まるまで待って消し、成功で返す
+        code, out, err, _ = shot(["--range", "A1:B2", "--scale", "1", "--out", out_png], extra={"FAKE_LINGER": "0.7"})
+        check(code == 0, "Helper が profile に書いた後に撮れない（%d）: %s" % (code, err))
+        with open(out_png, "rb") as f:
+            check(f.read() == PNG, "Helper が書いた後の --out のバイト列が送った PNG と違う")
+        check(err == "", "消せた profile について標準エラーに出した: %s" % err)
+        check(profiles() == [], "Helper が止まった後にプロファイルが残った: %s" % profiles())
+
+        # 1c. Helper が書き続けて消せない。撮れていれば成功で返し、消せなかった profile を標準エラーに出す
+        os.remove(out_png)
+        code, out, err, _ = shot(["--range", "A1:B2", "--scale", "1", "--out", out_png], extra={"FAKE_LINGER": "30"})
+        helper = fake_report().get("helper")
+        try:
+            check(code == 0, "profile を消せないだけで失敗した（%d）: %s" % (code, err))
+            check(sorted(json.loads(out)) == ["height", "out", "range", "scale", "sheet", "width"],
+                  "消せないときの標準出力: %s" % out)
+            with open(out_png, "rb") as f:
+                check(f.read() == PNG, "消せないときの --out のバイト列が送った PNG と違う")
+            left = profiles()
+            check(len(left) == 1 and left[0] in err, "消せなかった profile が標準エラーに無い: %s / %s" % (left, err))
+        finally:
+            if helper:
+                os.kill(helper, 15)
+                time.sleep(0.2)
+            for n in profiles():
+                shutil.rmtree(os.path.join(cache, n), ignore_errors=True)
+
         # 2. 印の口
         want = {"spec": 200, "sheet": 200, "cells": 200, "other_sheet": 401, "no_name_sheet": 401, "book": 401,
                 "set": 401, "events": 401, "start": 401, "result": 401, "done": 200, "sheet_after_done": 401,
@@ -183,6 +234,20 @@ def run(work):
         code, _, err, took = shot(["--out", out_png], mode="error")
         check(code == 1 and "偽のページの失敗" in err, "ページの失敗の理由が出ない（%d）: %s" % (code, err))
         check(took < TIMEOUT, "ページの失敗で %.1f 秒待った" % took)
+        # 消せない profile が重なっても、元の理由を前に残し、消せなかった profile を添える
+        code, _, err, _ = shot(["--out", out_png], mode="error", extra={"FAKE_LINGER": "30"})
+        helper = fake_report().get("helper")
+        try:
+            left = profiles()
+            check(code == 1 and "偽のページの失敗" in err and len(left) == 1 and left[0] in err,
+                  "ページの失敗に消せない profile が重なったときの文（%d）: %s / %s" % (code, err, left))
+            check(err.index("偽のページの失敗") < err.index(left[0]), "元の理由が前に無い: %s" % err)
+        finally:
+            if helper:
+                os.kill(helper, 15)
+                time.sleep(0.2)
+            for n in profiles():
+                shutil.rmtree(os.path.join(cache, n), ignore_errors=True)
 
         # 4. Chrome が撮る前に終わる
         code, _, err, took = shot(["--out", out_png], mode="exit")

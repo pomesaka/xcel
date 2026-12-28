@@ -25,13 +25,16 @@ async fn main {
       return
     }
     Shot(c) => {
-      let out = run_shot(c) catch {
+      let done = run_shot(c) catch {
         e => {
           eprintln(error_json(e))
           @env.exit(1)
         }
       }
-      println(out)
+      if done.warning is Some(w) {
+        eprintln(w)
+      }
+      println(done.out)
       return
     }
     // サーバーを通すコマンド。返事は 2xx でなくても標準出力に出し、終了コードで成否を返す

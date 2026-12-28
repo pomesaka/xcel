@@ -8,6 +8,7 @@ fn read_cells(
     sheet=Some(sheet),
     range=None,
     with_empty_formulas=false,
+    with_format=false,
   ).to_json()
   let (status, j) = read_reply(s, Edits::new(), body.stringify())
   let out : Map[String, (Json, Bool)] = Map([])

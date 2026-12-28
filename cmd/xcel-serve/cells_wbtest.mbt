@@ -147,3 +147,24 @@ test "セルの挿入の後は、前の版の base の書き込みを 409 で断
   )
   assert_eq(send(s, e, body).0, 200)
 }
+
+///|
+test "エージェントのセルの削除も、範囲が全部消える未解決のコメントがあれば断り、drop_comments で消す" {
+  let (s, cs) = undo_state()
+  let e = Edits::new()
+  let body = "{\"sheet\":\"Zeta\",\"range\":\"A5\",\"shift\":\"up\"}"
+  let (status, reply, _) = parts_of(
+    handle_cells(s, e, cs, Delete, body, writer=Agent),
+    e,
+  )
+  assert_eq(status, 409)
+  assert_eq(reply, open_comments_refused([cs.get("c1").unwrap()]).to_json())
+  assert_eq(e.version.now, 0)
+  let body = "{\"sheet\":\"Zeta\",\"range\":\"A5\",\"shift\":\"up\",\"drop_comments\":true}"
+  let (status, reply, _) = parts_of(
+    handle_cells(s, e, cs, Delete, body, writer=Agent),
+    e,
+  )
+  assert_eq(status, 200)
+  assert_eq(get(reply, "comments_removed"), ["c1"])
+}

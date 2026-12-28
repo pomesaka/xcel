@@ -119,7 +119,14 @@ test "列の編集は、/api/cols の口でセルと式を列でずらし、人�
     @core.LineEdit::Delete(axis=Cols, at~, count~, across=Whole)
   }
   let (status, reply, _) = parts_of(
-    handle_rows(s, e, cs, del, "{\"sheet\":\"Zeta\",\"at\":2}", writer=Agent),
+    handle_rows(
+      s,
+      e,
+      cs,
+      del,
+      "{\"sheet\":\"Zeta\",\"at\":2,\"drop_comments\":true}",
+      writer=Agent,
+    ),
     e,
   )
   assert_eq(status, 200)
@@ -213,7 +220,7 @@ test "人の変更の記録とコメントの番地をずらし、消えた行�
   assert_eq(send(s, e, other, writer=Human(client="web")).0, 200)
   // 4 行目を消す
   let (status, reply, _) = send_rows(
-    s, e, cs, "delete", "{\"sheet\":\"Zeta\",\"at\":3}",
+    s, e, cs, "delete", "{\"sheet\":\"Zeta\",\"at\":3,\"drop_comments\":true}",
   )
   assert_eq(status, 200)
   assert_eq(get(reply, "comments_removed"), ["c1"])
@@ -370,7 +377,7 @@ async test "保存した後に保存せずに行を消して開き直すと、�
     e,
     hub.comments,
     "delete",
-    "{\"sheet\":\"S\",\"at\":1}",
+    "{\"sheet\":\"S\",\"at\":1,\"drop_comments\":true}",
   )
   assert_eq(status, 200)
   assert_eq(get(reply, "comments_removed"), ["c2"])
@@ -479,7 +486,7 @@ test "行の削除の undo を挿入の口へ送ると、消えたセル、縮�
   let (s, cs) = undo_state()
   let e = Edits::new()
   let (status, reply, _) = send_rows(
-    s, e, cs, "delete", "{\"sheet\":\"Zeta\",\"at\":3,\"count\":2}",
+    s, e, cs, "delete", "{\"sheet\":\"Zeta\",\"at\":3,\"count\":2,\"drop_comments\":true}",
   )
   assert_eq(status, 200)
   assert_eq(get(reply, "undo"), {
@@ -522,7 +529,7 @@ test "削除の後に行の編集があれば 409 で、削除の後に変わっ
   let (s, cs) = undo_state()
   let e = Edits::new()
   let (_, reply, _) = send_rows(
-    s, e, cs, "delete", "{\"sheet\":\"Zeta\",\"at\":3,\"count\":2}",
+    s, e, cs, "delete", "{\"sheet\":\"Zeta\",\"at\":3,\"count\":2,\"drop_comments\":true}",
   )
   let body = "{\"sheet\":\"Alpha\",\"cells\":[{\"at\":\"A1\",\"value\":7}]}"
   assert_eq(send(s, e, body).0, 200)
@@ -549,7 +556,7 @@ test "deleted の削除と本文のシートか位置か数が合わなければ
   let (s, cs) = undo_state()
   let e = Edits::new()
   let (_, reply, _) = send_rows(
-    s, e, cs, "delete", "{\"sheet\":\"Zeta\",\"at\":3,\"count\":2}",
+    s, e, cs, "delete", "{\"sheet\":\"Zeta\",\"at\":3,\"count\":2,\"drop_comments\":true}",
   )
   let bodies = [
     "{\"sheet\":\"Alpha\",\"at\":3,\"count\":2,\"base\":1,\"deleted\":1}", "{\"sheet\":\"Zeta\",\"at\":2,\"count\":2,\"base\":1,\"deleted\":1}",
@@ -568,7 +575,7 @@ test "削除の後に結合を変えると、結合は戻さず skipped に shee
   let (s, cs) = undo_state()
   let e = Edits::new()
   let (_, reply, _) = send_rows(
-    s, e, cs, "delete", "{\"sheet\":\"Zeta\",\"at\":3,\"count\":2}",
+    s, e, cs, "delete", "{\"sheet\":\"Zeta\",\"at\":3,\"count\":2,\"drop_comments\":true}",
   )
   s.calc.merge("Zeta", @core.Range::parse("D1:E1").unwrap()).unwrap() |> ignore
   let (status, back, _) = send_undo(s, e, cs, reply)
@@ -720,4 +727,101 @@ test "行の編集で、計算できない式を計算し直したら、State.st
   )
   assert_eq(status, 200, msg=reply.stringify())
   assert_true(s.stale)
+}
+
+///|
+test "エージェントの行の削除は、範囲が全部消える未解決のコメントがあれば 409 で断り、何も変えない" {
+  let (s, cs) = undo_state()
+  let e = Edits::new()
+  // c2 は A4:A6 で、5 行目を消しても縮んで残る
+  let _ = cs.add(
+    sheet="Zeta",
+    range=@core.Range::parse("A4:A6").unwrap(),
+    text="u",
+    at="t2",
+  )
+  let (status, reply, flows) = send_rows(
+    s, e, cs, "delete", "{\"sheet\":\"Zeta\",\"at\":4}",
+  )
+  assert_eq(status, 409)
+  assert_false(flows)
+  assert_eq(reply, open_comments_refused([cs.get("c1").unwrap()]).to_json())
+  assert_eq(e.version.now, 0)
+  assert_eq(entry_at(s, "Zeta", "A5"), Value(Number(5.0)))
+  assert_eq(cs.get("c1").map(c => c.range.to_a1()), Some("A5"))
+  assert_eq(cs.get("c2").map(c => c.range.to_a1()), Some("A4:A6"))
+  assert_eq(e.agent.cells.length() + e.human.cells.length(), 0)
+  assert_eq(e.kept.length(), 0)
+}
+
+///|
+test "行の削除で範囲が全部消えるコメントの扱いは、書き手、drop_comments、解決済みかで決まる" {
+  // (名前, 書き手, 本文, c1 を解決にするか, 状態の番号, comments_removed, 残った c2 の範囲)
+  let cases : Array[
+    (String, Writer, String, Bool, Int32, Array[String], String),
+  ] = [
+    (
+      "drop_comments で消す",
+      Agent,
+      "{\"sheet\":\"Zeta\",\"at\":4,\"drop_comments\":true}",
+      false,
+      200,
+      ["c1"],
+      "A4:A5",
+    ),
+    (
+      "解決済みだけなら消す",
+      Agent,
+      "{\"sheet\":\"Zeta\",\"at\":4}",
+      true,
+      200,
+      ["c1"],
+      "A4:A5",
+    ),
+    (
+      "一部だけ消えるなら縮めて通す",
+      Agent,
+      "{\"sheet\":\"Zeta\",\"at\":5}",
+      false,
+      200,
+      [],
+      "A4:A5",
+    ),
+    (
+      "人の削除は今のまま消す",
+      Human(client="web"),
+      "{\"sheet\":\"Zeta\",\"at\":4}",
+      false,
+      200,
+      ["c1"],
+      "A4:A5",
+    ),
+  ]
+  for c in cases {
+    let (s, cs) = undo_state()
+    let e = Edits::new()
+    let _ = cs.add(
+      sheet="Zeta",
+      range=@core.Range::parse("A4:A6").unwrap(),
+      text="u",
+      at="t2",
+    )
+    if c.3 {
+      let _ = cs.set_resolved("c1", true)
+    }
+    let del = (at, count) => {
+      @core.LineEdit::Delete(axis=Rows, at~, count~, across=Whole)
+    }
+    let (status, reply, _) = parts_of(
+      handle_rows(s, e, cs, del, c.2, writer=c.1),
+      e,
+    )
+    assert_eq(status, c.4, msg=c.0)
+    assert_eq(
+      get(reply, "comments_removed"),
+      Json::array(c.5.map(Json::string)),
+      msg=c.0,
+    )
+    assert_eq(cs.get("c2").map(x => x.range.to_a1()), Some(c.6), msg=c.0)
+  }
 }

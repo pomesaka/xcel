@@ -801,6 +801,7 @@ test "line_step_of_reply: 挿入と削除は返事の undo を逆の口へ、隠
         edit: Delete(axis=Rows, at=2, count=3, across=Whole),
         base: Some(5),
         deleted: None,
+        drop_comments: false,
       }),
     ),
   ).unwrap()
@@ -827,6 +828,7 @@ test "line_step_of_reply: 挿入と削除は返事の undo を逆の口へ、隠
         edit: Insert(axis=Cols, at=1, count=2, across=Whole),
         base: Some(7),
         deleted: Some(7),
+        drop_comments: false,
       }),
     ),
   ).unwrap()
@@ -999,6 +1001,7 @@ test "next_line_step: 挿入と削除は最後の返事の undo を逆の本文�
           edit: Delete(axis=Rows, at=2, count=1, across=Whole),
           base: Some(6),
           deleted: None,
+          drop_comments: false,
         }),
       ),
       Some(
@@ -1031,6 +1034,7 @@ test "next_line_step: 挿入と削除は最後の返事の undo を逆の本文�
           edit: Insert(axis=Rows, at=2, count=1, across=Whole),
           base: Some(7),
           deleted: Some(7),
+          drop_comments: false,
         }),
       ),
       Some(
@@ -1123,6 +1127,7 @@ test "delete_blocked と restore_skipped_text: undo が null の削除だけ戻�
     edit: ins,
     base: Some(1),
     deleted: Some(1),
+    drop_comments: false,
   }
   assert_eq(
     delete_blocked(edited_reply(1, del, None, undo_blocked="表に掛かる")),
@@ -1593,6 +1598,7 @@ test "LineReply::read: 送った口で読む型を決め、行と列でない口
       edit: Delete(axis=Rows, at=0, count=1, across=Whole),
       base: Some(2),
       deleted: None,
+      drop_comments: false,
     }),
   )
   guard lines is Edited(l) else { fail("挿入の返事") }

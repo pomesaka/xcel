@@ -9,6 +9,7 @@ test "SetReply: サーバーが書いた /api/set の返事を、画面が同じ
     cells: [],
     circular: Json::null(),
     renamed: [],
+    hints: [],
   }
   // (行, 返事)
   let cases : Array[(String, @view.SetReply)] = [
@@ -29,6 +30,13 @@ test "SetReply: サーバーが書いた /api/set の返事を、画面が同じ
         ],
         skipped: [{ at: a1, now: Value(Number(1)), why: Changed, }],
         cells: [(a1, "2")],
+        hints: [
+          {
+            range: @core.Range::parse("A12:D12").unwrap(),
+            above: @core.Range::parse("A11:D11").unwrap(),
+            text: "t",
+          },
+        ],
         renamed: [
           {
             sheet: "S",
@@ -44,6 +52,9 @@ test "SetReply: サーバーが書いた /api/set の返事を、画面が同じ
   for c in cases {
     assert_eq(@view.SetReply::of_json(c.1.to_json()), Ok(c.1), msg=c.0)
   }
+  // hints が空なら欄を書かない（無ければ空と読む）
+  guard base.to_json() is Object(o) else { fail("not object") }
+  assert_eq(o.contains("hints"), false)
 }
 
 ///|
@@ -71,6 +82,10 @@ test "SetReply::of_json: 欄の読めない返事は、飛ばさずに失敗に�
         "circular": null,
         "cells": [{ "at": "?", "text": "" }],
       },
+    ),
+    (
+      "hints が並びでない",
+      { "version": 1, "sheet": "S", "circular": null, "hints": "x" },
     ),
     (
       "written が並びでない",
