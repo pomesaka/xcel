@@ -784,3 +784,27 @@ test "行の削除で範囲が全部消える未解決のコメントは、エ�
     assert_eq(get(reply, "comments_removed"), ["c1"], msg=c.0)
   }
 }
+
+///|
+async test "コメントごと行を消して保存し、開き直して足したコメントは、消えたコメントの id を使い回さない" {
+  let (path, s, hub) = comment_book()
+  let e = Edits::new()
+  let r = (a1 : String) => @core.Range::parse(a1).unwrap()
+  let _ = hub.comments.add(sheet="S", range=r("A1"), text="t", at="t1")
+  let _ = hub.comments.add(sheet="S", range=r("A2"), text="u", at="t2")
+  let (status, reply, _) = send_rows(
+    s,
+    e,
+    hub.comments,
+    "delete",
+    "{\"sheet\":\"S\",\"at\":1,\"drop_comments\":true}",
+  )
+  assert_eq(status, 200)
+  assert_eq(get(reply, "comments_removed"), ["c2"])
+  assert_eq(save_reply(s, e, hub).0, 200)
+  assert_eq(reopened_comments(path), [("c1", "A1", false)])
+  let again = CommentHub::open(Some(BookPlace::at(path)), 0)
+  let c = again.comments.add(sheet="S", range=r("B1"), text="v", at="t3")
+  assert_eq(c.id, "c3")
+  @fs.remove(path.rev_split_once("/").unwrap().0.to_owned(), recursive=true)
+}
