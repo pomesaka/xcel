@@ -13,6 +13,21 @@ fn clash_event(
 }
 
 ///|
+/// シート S の B3 の ab を xb に置き換えた replace の変更。
+fn replace_on_b3() -> @view.Change {
+  guard set_change("S", [("B3", Value(Text("ab")), Value(Text("xb")))])
+    is CellValues(set) else {
+    abort("set_change は CellValues を返す")
+  }
+  Replace({
+    set,
+    dry_run: false,
+    replaced: [{ at: sample_cell("B3"), before: "ab", after: "xb", count: 1, }],
+    kept: [],
+  })
+}
+
+///|
 test "clash_of_event: ほかの書き手が打っているセルを書いたときだけ衝突にし、札を見ていないことにする" {
   let b3 = @core.CellRef::parse("B3").unwrap()
   let empty : Json = { "value": Json::null() }
@@ -63,6 +78,12 @@ test "clash_of_event: ほかの書き手が打っているセルを書いたと�
       clash(Cli, Value(Empty), Value(Text("x"))),
       clash_event("S", "", [("B3", x, { "value": 2 })]),
       clash(Cli, Value(Empty), Value(Number(2.0))),
+    ),
+    (
+      "CLI の replace が打っているセルを書いた",
+      None,
+      sample_event(replace_on_b3(), ""),
+      clash(Cli, Value(Text("ab")), Value(Text("xb"))),
     ),
     (
       "値の直しも、打っているセルを書けば衝突",

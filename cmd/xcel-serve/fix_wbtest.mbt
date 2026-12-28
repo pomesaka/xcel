@@ -386,48 +386,80 @@ fn closed_table_state() -> State {
 }
 
 ///|
-test "表の最後の行の下に insert-rows で足すと閉じの線が 2 本になり、check が当て、fix で 1 本に戻す" {
-  let s = closed_table_state()
-  let e = Edits::new()
-  let cs = @comment.Comments::new()
-  let left = () => {
-    let options : @view.CheckOptions = {
-      ..@view.CheckOptions::default(),
-      rules: [DoubledBottomBorder],
+test "表の最後の行の下に insert-rows で足すと閉じの線が 2 本以上になり、check が当て、fix で 1 本に戻す" {
+  // (足す行の数, check の当たり, fix で直すセル, 下の辺を見るセル, その下の辺)
+  let cases : Array[
+    (
+      Int32,
+      Array[String],
+      Array[String],
+      Array[String],
+      Array[@core.LineStyle?],
+    ),
+  ] = [
+    (
+      1,
+      [
+        "{\"rule\":\"doubled-bottom-border\",\"sheet\":\"S\",\"at\":\"4:4\",\"count\":2,\"samples\":[\"A4:B4\"],\"fix\":\"fix\"}",
+      ],
+      ["doubled-bottom-border A4", "doubled-bottom-border B4"],
+      ["A3", "A4", "A5"],
+      [None, None, Some(Medium)],
+    ),
+    (
+      2,
+      [
+        "{\"rule\":\"doubled-bottom-border\",\"sheet\":\"S\",\"at\":\"4:4\",\"count\":2,\"samples\":[\"A4:B4\"],\"fix\":\"fix\"}",
+        "{\"rule\":\"doubled-bottom-border\",\"sheet\":\"S\",\"at\":\"5:5\",\"count\":2,\"samples\":[\"A5:B5\"],\"fix\":\"fix\"}",
+      ],
+      [
+        "doubled-bottom-border A4", "doubled-bottom-border B4", "doubled-bottom-border A5",
+        "doubled-bottom-border B5",
+      ],
+      ["A4", "A5", "A6"],
+      [None, None, Some(Medium)],
+    ),
+  ]
+  for c in cases {
+    let (count, found, fixed, at, bottoms) = c
+    let s = closed_table_state()
+    let e = Edits::new()
+    let cs = @comment.Comments::new()
+    let left = () => {
+      let options : @view.CheckOptions = {
+        ..@view.CheckOptions::default(),
+        rules: [DoubledBottomBorder],
+      }
+      @view.suggestions(hyperlinks=_ => [], s.book, options).found.map(f => {
+        f.to_json().stringify()
+      })
     }
-    @view.suggestions(hyperlinks=_ => [], s.book, options).found.map(f => {
-      f.to_json().stringify()
-    })
+    assert_eq(left(), [])
+    let (status, _, _) = send_rows(
+      s,
+      e,
+      cs,
+      "insert",
+      "{\"sheet\":\"S\",\"at\":4,\"count\":\{count}}",
+    )
+    assert_eq(status, 200)
+    assert_eq(left(), found, msg="count \{count}")
+    let body = "{\"sheet\":\"S\",\"rules\":[\"doubled-bottom-border\"]}"
+    let (status, reply, changed) = fix_send(s, e, body)
+    assert_eq((status, changed), (200, true), msg=reply.stringify())
+    assert_eq(fixed_ats(reply), fixed, msg="count \{count}")
+    assert_eq(left(), [], msg="count \{count}")
+    // 足した最後の行に閉じの線が残り、その上の下の辺は消える
+    let sheet = s.book.sheet("S").unwrap()
+    let bottom = (a : String) => {
+      let style = sheet.get(@core.CellRef::parse(a).unwrap()).unwrap().style
+      let st = s.book.styles
+      st.borders[st.cell_formats[style].border_id].bottom.map(b => b.style)
+    }
+    assert_eq(at.map(bottom), bottoms, msg="count \{count}")
+    let version = e.version.now
+    let (status, again, changed) = fix_send(s, e, body)
+    assert_eq((status, changed, e.version.now), (200, false, version))
+    assert_eq(get(again, "fixed"), [])
   }
-  assert_eq(left(), [])
-  let (status, _, _) = send_rows(
-    s, e, cs, "insert", "{\"sheet\":\"S\",\"at\":4,\"count\":1}",
-  )
-  assert_eq(status, 200)
-  assert_eq(left(), [
-    "{\"rule\":\"doubled-bottom-border\",\"sheet\":\"S\",\"at\":\"4:4\",\"count\":2,\"samples\":[\"A4:B4\"],\"fix\":\"fix\"}",
-  ])
-  let body = "{\"sheet\":\"S\",\"rules\":[\"doubled-bottom-border\"]}"
-  let (status, reply, changed) = fix_send(s, e, body)
-  assert_eq((status, changed), (200, true), msg=reply.stringify())
-  assert_eq(fixed_ats(reply), [
-    "doubled-bottom-border A4", "doubled-bottom-border B4",
-  ])
-  assert_eq(left(), [])
-  // 足した行（5 行目）に閉じの線が残り、元の最後の行の下の辺は消える
-  let sheet = s.book.sheet("S").unwrap()
-  let bottom = (a : String) => {
-    let style = sheet.get(@core.CellRef::parse(a).unwrap()).unwrap().style
-    let st = s.book.styles
-    st.borders[st.cell_formats[style].border_id].bottom.map(b => b.style)
-  }
-  assert_eq([bottom("A3"), bottom("A4"), bottom("A5")], [
-    None,
-    None,
-    Some(Medium),
-  ])
-  let version = e.version.now
-  let (status, again, changed) = fix_send(s, e, body)
-  assert_eq((status, changed, e.version.now), (200, false, version))
-  assert_eq(get(again, "fixed"), [])
 }

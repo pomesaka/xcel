@@ -1149,3 +1149,33 @@ test "POST /api/set: 罫線のある行の下に書式の無い行を書くと�
   )
   assert_eq(get(reply, "hints"), Json::null())
 }
+
+///|
+test "POST /api/set: 人（画面）の書き込みの返事には、エージェントなら付く hints を書かない" {
+  // (書き手, hints を書くか)
+  let cases : Array[(Writer, Bool)] = [(Agent, true), (c1, false)]
+  for c in cases {
+    let wb = @core.Workbook::new()
+    let st = wb.styles
+    st.borders.push({
+      ..@core.Border::none(),
+      bottom: Some({ style: Thin, color: None, }),
+    })
+    st.cell_formats.push(
+      @core.CellFormat::new(border_id=st.borders.length() - 1),
+    )
+    let d = @core.SheetDraft::new("S")
+    d.set({ row: 10, col: 0, }, @core.Cell::new(Text("x"), style=1)).unwrap()
+    wb.add_sheet(d) |> ignore
+    let s = State::new(Built(wb), 46024.0)
+    let e = Edits::new()
+    let (status, reply, _) = send(
+      s,
+      e,
+      "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A12\",\"value\":\"a\"}]}",
+      writer=c.0,
+    )
+    assert_eq(status, 200)
+    assert_eq(get(reply, "hints") is Array([_, ..]), c.1, msg=reply.stringify())
+  }
+}

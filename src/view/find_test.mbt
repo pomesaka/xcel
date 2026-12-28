@@ -124,6 +124,11 @@ test "FindQuery::replace_text: 先頭の ' も文字として、合う所を左�
     ("ABC", true, "abc", "x", None),
     ("Ａ", true, "A", "x", None),
     ("z", true, "abc", "x", None),
+    // 大文字と小文字を区別しなければ、どちらにも合い、合わなかった所の大小は元のまま
+    ("an", false, "BAnanA", "_", Some(("B__A", 2))),
+    ("ABC", false, "xabcY", "", Some(("xY", 1))),
+    // 区別しなくても、全角と半角は別の文字
+    ("Ａ", false, "a", "x", None),
   ]
   for c in cases {
     let q = find_q(c.0, match_case=c.1)

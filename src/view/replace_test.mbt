@@ -206,3 +206,44 @@ test "parse_replace_body: 受ける形と断る形" {
     assert_eq(@view.parse_replace_body(@json.parse(c.0)), Err(c.1), msg=c.0)
   }
 }
+
+///|
+test "ReplaceReply: kept と set の skipped を why で分けて読み戻し、matched は置き換えた、kept、skipped の全部を数える" {
+  let set : @view.SetReply = {
+    version: 3,
+    sheet: "S",
+    written: [
+      {
+        at: cref("A3"),
+        before: Value(Text("foo")),
+        after: Value(Text("x")),
+        style_before: None,
+        style_after: None,
+        before_kind: None,
+      },
+    ],
+    skipped: [{ at: cref("A2"), now: Value(Text("foo2")), why: Changed, }],
+    cells: [(cref("A3"), "x")],
+    circular: Json::null(),
+    renamed: [],
+    hints: [],
+  }
+  let reply : @view.ReplaceReply = {
+    set,
+    dry_run: false,
+    replaced: [{ at: cref("A3"), before: "foo", after: "x", count: 1, }],
+    kept: [{ at: cref("B1"), why: Formula, now: Formula("A1&\"foo\""), }],
+  }
+  let j = reply.to_json()
+  guard j is Object(o) else { fail("オブジェクトでない") }
+  assert_eq(o.get("matched"), Some(Json::number(3.0)))
+  // skipped には kept、set の skipped の順に並ぶ
+  guard o.get("skipped") is Some(Array(skipped)) else {
+    fail("skipped が無い")
+  }
+  assert_eq(
+    skipped.map(k => if k is Object(o) { o.get("why") } else { None }),
+    [Some(Json::string("formula")), Some(Json::string("changed"))],
+  )
+  assert_eq(@view.ReplaceReply::of_json(j), Ok(reply))
+}

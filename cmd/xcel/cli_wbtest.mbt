@@ -736,8 +736,11 @@ test "read --with-format: ファイルから読んでも、書式だけのセル
     execute(local_args(["read", "b", "--with-format"]), _ => @testbook.sample()).stdout,
   )
   guard field(j, "cells") is Some(Array(cells)) else { fail(j.stringify()) }
-  let formatted = cells.filter(c => c is Object(o) && o.contains("format"))
-  assert_true(formatted.length() > 0, msg=j.stringify())
+  // 見本のブックの H2 は値が無く書式（s="4"）だけのセル
+  let h2 = cells.filter(c => field(c, "ref") == Some("H2"))
+  assert_eq(h2.length(), 1, msg=j.stringify())
+  guard h2[0] is Object(o) else { fail("H2 がオブジェクトでない") }
+  assert_true(o.contains("format"), msg=h2[0].stringify())
   let plain = @json.parse(
     execute(local_args(["read", "b"]), _ => @testbook.sample()).stdout,
   )
@@ -745,6 +748,8 @@ test "read --with-format: ファイルから読んでも、書式だけのセル
   assert_true(
     plain_cells.iter().all(c => !(c is Object(o) && o.contains("format"))),
   )
+  // --with-format が無ければ、書式だけのセルは出さない
+  assert_true(plain_cells.iter().all(c => field(c, "ref") != Some("H2")))
 }
 
 ///|
