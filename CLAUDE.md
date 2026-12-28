@@ -12,12 +12,12 @@ moon test --target native            # テスト（js は --target js）
 moon test -p pomesaka/xcel/src/core  # 1パッケージだけ
 moon run cmd/xcel -- <引数>           # CLI を動かす
 ./scripts/check.sh                   # マージの前に通す。整形、.mbti の更新、native と js の警告（1 つでも落ちる）とテスト
-python3 -I scripts/shot-e2e.py       # xcel shot を偽の Chrome で端から端まで確かめる。land.sh が src/view、cmd/xcel、cmd/xcel-serve、cmd/local、web の変更で回す
+python3 -I scripts/shot-e2e.py       # xcel shot を偽の Chrome で端から端まで確かめる。land.sh が src と cmd のソースか web か scripts/shot-e2e.py の変更で回す。始めに release でビルドする
 scripts/install.sh                   # main の xcel と xcel-serve を ~/.local/bin に置く。land.sh が毎回呼ぶ。ほかのプロジェクトは dotclaude の xcel スキルで使う
 scripts/serve-bench.sh <book.xlsx>   # サーバーを実際のブックで測る（開く時間、常駐、塊を返す時間）。release でビルドしてから
 scripts/edit-bench.sh <book.xlsx> …   # 編集（set、undo、行、移動、保存）の時間と RSS を測る
-scripts/save-validate.sh [--book <book.xlsx>]  # 編集して保存したファイルを ECMA-376 の XSD と部品の整合で確かめる。land.sh が src/xlsx、src/core、src/url、cmd/xcel、cmd/xcel-serve の変更で回す
-python3 -I scripts/channel-e2e.py     # コメントのチャネルを偽の Claude Code で端から端まで確かめる。land.sh が src/url、cmd/xcel、cmd/xcel-serve の変更で回す
+scripts/save-validate.sh [--book <book.xlsx>]  # 編集して保存したファイルを ECMA-376 の XSD と部品の整合で確かめる。land.sh が src と cmd のソースか、このスクリプトの変更で回す
+python3 -I scripts/channel-e2e.py     # コメントのチャネルを偽の Claude Code で端から端まで確かめる。land.sh が src と cmd のソースか、このスクリプトの変更で回す。始めに release でビルドする
 ```
 
 mise を有効にしていないシェルでは、`mise exec -- moon …`の形で打つ。MoonBitの書き方は、雛形が置く`AGENTS.md`の決め（`///|`で区切るブロック、`_test.mbt`と`_wbtest.mbt`、`moon info`で`.mbti`を更新）に従う。
