@@ -410,7 +410,7 @@ fn move_undo_state(setup~ : (@core.Workbook) -> Unit = _ => ()) -> State {
   })
   |> ignore
   setup(wb)
-  let s = State::new("t.xlsx", Built(wb), 46024.0)
+  let s = State::new(Built(wb), 46024.0)
   s.calc.recalc_all() |> ignore
   s
 }
@@ -1030,7 +1030,7 @@ test "保存で書き戻せない移動は、ファイルのブックではモ�
     ),
   )
   let book = @xlsx.Book::open(bytes) catch { err => abort("\{err}") }
-  let s = State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024)
+  let s = State::new(File(place=BookPlace::at("/w/b.xlsx"), book~), 46024)
   let e = Edits::new()
   let name = s.book.sheet_at(0).unwrap().name()
   let (status, reply, changed) = send_move(s, e, @comment.Comments::new(), {

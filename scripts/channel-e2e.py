@@ -27,8 +27,10 @@ xcel-serve で作り物のブックを開き、xcel channel を子プロセス�
 8. サーバーを SIGTERM で止めると、~/.cache/xcel/servers の記録を消して終わる
 9. XCEL_PORT を持たない CLI は、記録のブックでサーバーを見つける（4 と 5 もこれで打ち、5 はシンボリックリンクの下の
    パスで渡す）。前の版の PID だけの記録は、/api/book でブックを聞いて見つける。kill -9 で残った記録と、PID の使い回しで残った記録は、無いものとして扱う（読むはファイル、書くは断る）。
-   同じブックを 2 つのサーバーが開いていれば、読むコマンドも断る
-10. xcel channels は XCEL_PORT に依らず記録の全部のサーバーに聞き、受けるだけで答えないサーバーには error を付けて、
+   同じブックを開いたサーバーがあれば、2 台目の xcel-serve は起動せずに 1 で終わる
+10. xcel rename-book で名前を変えると、xlsx とコメントのファイルが動き、SSE に event: renamed が流れ、/api/book と
+   チャネルの知らせの book が新しいパスになり、新しいパスで CLI がつながる
+11. xcel channels は XCEL_PORT に依らず記録の全部のサーバーに聞き、受けるだけで答えないサーバーには error を付けて、
    ほかのサーバーの答えを返す
 
 Claude Code の実際の手順のうち、公式の文書（https://code.claude.com/docs/en/channels-reference.md と mcp.md、
@@ -217,6 +219,19 @@ def wait_until(cond, what):
     raise Failed(what)
 
 
+def next_event(events, name, what):
+    """SSE の event: name の data を返す。ほかの event は読み捨てる。"""
+    end = time.time() + TIMEOUT
+    while time.time() < end:
+        try:
+            event, data = events.get(timeout=max(0.01, end - time.time()))
+        except queue.Empty:
+            break
+        if event == name:
+            return data
+    raise Failed("SSE に %s の event: %s が流れない" % (what, name))
+
+
 def next_comment_event(events, cond, what):
     end = time.time() + TIMEOUT
     while time.time() < end:
@@ -363,6 +378,24 @@ def run(work):
         check(content.get("kind") == "resolved" and content.get("range") == "C3",
               "解決の知らせの content が違う: %s" % content)
 
+        # 10. ブックの名前を変える（後の手順は新しい名前で続ける）
+        renamed = os.path.join(os.path.dirname(book), "renamed.xlsx")
+        code, out = cli(["rename-book", book, "renamed.xlsx"], ch_env)
+        check(code == 0, "xcel rename-book が失敗: %s" % out)
+        check(json.loads(out).get("path") == renamed, "rename-book の path が違う: %s" % out)
+        data = next_event(events, "renamed", "名前の変更")
+        check(json.loads(data) == {"path": renamed, "file": "renamed.xlsx"}, "event: renamed の data が違う: %s" % data)
+        b = srv.call("GET", "/api/book")
+        check((b["file"], b["path"]) == ("renamed.xlsx", renamed), "/api/book が新しい名前でない: %s" % b)
+        check(not os.path.exists(book) and not os.path.exists(book + ".xcel.json"), "元の名前のファイルが残る")
+        check(os.path.exists(renamed + ".xcel.json"), "コメントのファイルが一緒に動かない")
+        book = renamed
+        srv.call("POST", "/api/comments", {"sheet": sheet, "range": "E5", "text": "名前を変えた後"})
+        n = ch.next("名前を変えた後の知らせ")
+        check(n["params"]["meta"].get("book") == renamed, "名前を変えた後の知らせの book が古い: %s" % n["params"]["meta"])
+        code, out = cli(["read", renamed, "--range", "A1"], ch_env)
+        check(code == 0 and json.loads(out).get("source") == "server", "新しい名前でサーバーを見つけない: %s" % out)
+
         # 別のブックを指す xcel reply は、0 でない終了コードで断る
         code, out = cli(["reply", os.path.join(root, "other.xlsx"), comment_id, "x"])
         check(code != 0, "別のブックへの xcel reply が断られない: %s" % out)
@@ -462,25 +495,35 @@ def stale_records(home, book, ch_env, cli, procs):
     os.rename(record, os.path.join(servers, str(demo_port)))
     check(read_source() == "file", "PID を使い回した記録のサーバーを読みにいく")
     set_refused("PID を使い回した記録")
+    # PID を使い回した記録が残っていても、そのブックの xcel-serve は起動できる（サーバーに聞いて、開いていないと分かる）
+    reopened = start_serve([book], dict(ch_env, XCEL_PORT=str(free_port())))
+    procs.append(reopened)
+    check(read_source() == "server", "PID を使い回した記録が残っているときに起動したサーバーを見つけない")
+    reopened.terminate()
+    reopened.wait(timeout=TIMEOUT)
     demo.terminate()
     demo.wait(timeout=TIMEOUT)
 
-    # 同じブックを 2 つのサーバーが開いていれば、読むコマンドも断る
-    twins = []
-    for _ in range(2):
-        p = start_serve([book], dict(ch_env, XCEL_PORT=str(free_port())))
-        procs.append(p)
-        twins.append(p)
-    code, out = cli(["read", book, "--range", "A1"], ch_env)
-    check(code == 1 and "error" in json.loads(out), "同じブックを 2 つが開いているのに xcel read が断らない: %s" % out)
-    for p in twins:
-        p.terminate()
-        p.wait(timeout=TIMEOUT)
+    # 同じブックを開いたサーバーがあれば、2 台目は起動せずに 1 で終わり、記録を書かない。シンボリックリンクの下のパスでも同じ
+    first_port = free_port()
+    first = start_serve([book], dict(ch_env, XCEL_PORT=str(first_port)))
+    procs.append(first)
+    link = os.path.join(os.path.dirname(os.path.dirname(book)), "link2")
+    os.symlink(os.path.dirname(book), link)
+    second_port = free_port()
+    second = subprocess.run([SERVE, os.path.join(link, os.path.basename(book))], env=dict(ch_env, XCEL_PORT=str(second_port)),
+                            capture_output=True, text=True, timeout=TIMEOUT)
+    check(second.returncode == 1, "同じブックの 2 台目が 1 で終わらない: %s" % second.returncode)
+    check(str(first_port) in second.stderr, "2 台目の断りに 1 台目のポートが無い: %s" % second.stderr)
+    check(not os.path.exists(os.path.join(servers, str(second_port))), "起動を断った 2 台目の記録が残る")
+    check(read_source() == "server", "2 台目を断った後に 1 台目を読めない")
+    first.terminate()
+    first.wait(timeout=TIMEOUT)
 
 
 
 def channels_all(home, book, ch_env, cli, procs):
-    """10. xcel channels は、XCEL_PORT に依らず記録の全部のサーバーに聞き、答えないサーバーには error を付けて返す。"""
+    """11. xcel channels は、XCEL_PORT に依らず記録の全部のサーバーに聞き、答えないサーバーには error を付けて返す。"""
     servers = os.path.join(home, ".cache", "xcel", "servers")
     other = os.path.join(os.path.dirname(book), "other2.xlsx")
     shutil.copy(book, other)
@@ -532,7 +575,7 @@ def main():
         return 1
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    print("ok: initialize、initialized の後の届け先、送る→知らせ、道具の無い宣言、xcel reply と xcel resolve→SSE の comment、返事待ちの解決→知らせ、つないだときの送り直し、終わり、読めない SSE の件の後も届く、後から起動したサーバーにつなぐ、SIGTERM で記録を消す、XCEL_PORT の無い CLI が記録のブックでつなぎ残った記録を取り違えない、xcel channels が全部のサーバーに聞き答えないサーバーに error を付ける")
+    print("ok: initialize、initialized の後の届け先、送る→知らせ、道具の無い宣言、xcel reply と xcel resolve→SSE の comment、返事待ちの解決→知らせ、つないだときの送り直し、終わり、読めない SSE の件の後も届く、後から起動したサーバーにつなぐ、SIGTERM で記録を消す、XCEL_PORT の無い CLI が記録のブックでつなぎ残った記録を取り違えない、同じブックの 2 台目を断る、rename-book、xcel channels が全部のサーバーに聞き答えないサーバーに error を付ける")
     return 0
 
 

@@ -2,7 +2,7 @@
 /// テスト用のブック。シートの並びは Zeta、Alpha（名前の順と逆）。
 /// Zeta: A1=1、B1==A1+1、C1:C2 は配列数式 =A1:A2。Alpha: A1==Zeta!A1*10。
 fn write_state() -> State {
-  State::new("t.xlsx", Built(write_book()), 46024.0)
+  State::new(Built(write_book()), 46024.0)
 }
 
 ///|
@@ -1039,7 +1039,7 @@ test "POST /api/set: メモのあるセルに書いても、中身を消して�
   .setup_writer()
   .set(wb.sheet("Zeta").unwrap(), at, @core.Cell::new(Empty, note=memo))
   |> ignore
-  let s = State::new("t.xlsx", Built(wb), 46024.0)
+  let s = State::new(Built(wb), 46024.0)
   let e = Edits::new()
   for
     body in [
@@ -1074,7 +1074,7 @@ test "set: 表の見出しに、列の名前にそろえると今と同じにな
     auto_filter: None,
   })
   .unwrap()
-  let s = State::new("t.xlsx", Built(wb), 46024.0)
+  let s = State::new(Built(wb), 46024.0)
   let e = Edits::new()
   // (本文の cells, 書くか)
   let cases : Array[(String, Bool)] = [
@@ -1111,4 +1111,41 @@ fn post_sort(
   writer~ : Writer = Agent,
 ) -> (Int32, Json, Bool) {
   parts_of(handle_sort(s, e, cs, body, writer~), e)
+}
+
+///|
+test "POST /api/set: 罫線のある行の下に書式の無い行を書くと、書き込みは通り、hints で知らせる" {
+  let wb = @core.Workbook::new()
+  let st = wb.styles
+  st.borders.push({
+    ..@core.Border::none(),
+    bottom: Some({ style: Thin, color: None, }),
+  })
+  st.cell_formats.push(@core.CellFormat::new(border_id=st.borders.length() - 1))
+  let boxed = st.cell_formats.length() - 1
+  let d = @core.SheetDraft::new("S")
+  d.set({ row: 10, col: 0, }, @core.Cell::new(Text("x"), style=boxed)).unwrap()
+  d.set({ row: 10, col: 1, }, @core.Cell::new(Text("y"), style=boxed)).unwrap()
+  wb.add_sheet(d) |> ignore
+  let s = State::new(Built(wb), 46024.0)
+  let e = Edits::new()
+  let (status, reply, changed) = send(
+    s, e, "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A12\",\"value\":\"a\"},{\"at\":\"B12\",\"value\":\"30%\"}]}",
+  )
+  assert_eq((status, changed, e.version.now), (200, true, 1))
+  guard get(reply, "written") is Array(written) else {
+    fail("written が無い")
+  }
+  assert_eq(written.length(), 2)
+  guard get(reply, "hints") is Array(hints) else {
+    fail("hints が無い: " + reply.stringify())
+  }
+  assert_eq(hints.map(h => (get(h, "range"), get(h, "above"))), [
+    (Json::string("A12:B12"), Json::string("A11:B11")),
+  ])
+  // 書式のある行の下でなければ、欄を書かない
+  let (_, reply, _) = send(
+    s, e, "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A20\",\"value\":\"a\"}]}",
+  )
+  assert_eq(get(reply, "hints"), Json::null())
 }

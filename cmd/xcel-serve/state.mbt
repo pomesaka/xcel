@@ -2,8 +2,6 @@
 /// サーバーが持つブックと、SSE でつないでいる画面。
 /// 非同期の実行は 1 本のスレッドで順に進むので、書き換えと配信の間に、ほかの要求は割り込まない。
 priv struct State {
-  /// 画面の上の帯に出すファイル名。
-  file : String
   opened : Opened
   book : @core.Workbook
   /// ブックの再計算。番地のずれる編集とシートの編集も、Calc::apply で当てる（apply_edit）
@@ -56,8 +54,8 @@ fn State::memo(self : State, version : Int32) -> Memo {
 priv enum Opened {
   /// 手で組み立てたブック。ファイルが無いので保存できない
   Built(@core.Workbook)
-  /// path は開いたファイルの絶対パス。保存はここへ上書きする
-  File(path~ : String, book~ : @xlsx.Book)
+  /// place は開いたファイルの置き場（名前の変更で path が替わる）。保存は今の path へ上書きする
+  File(place~ : BookPlace, book~ : @xlsx.Book)
 }
 
 ///|
@@ -83,11 +81,26 @@ fn Opened::dir(self : Opened) -> String? {
 }
 
 ///|
-/// 開いたファイルの絶対パス。手で組み立てたブックは None。
+/// 開いたファイルの今の絶対パス。手で組み立てたブックは None。
 fn Opened::path(self : Opened) -> String? {
+  self.place().map(p => p.path)
+}
+
+///|
+/// 開いたファイルの置き場。手で組み立てたブックは None。
+fn Opened::place(self : Opened) -> BookPlace? {
   match self {
     Built(_) => None
-    File(path~, ..) => Some(path)
+    File(place~, ..) => Some(place)
+  }
+}
+
+///|
+/// 画面の上の帯とタブの題に出すファイル名。手で組み立てたブックは demo.xlsx。
+fn State::file(self : State) -> String {
+  match self.opened.place() {
+    Some(p) => p.file()
+    None => "demo.xlsx"
   }
 }
 
@@ -121,12 +134,11 @@ fn State::note_stale(self : State, report : @calc.Report) -> Unit {
 /// ブックを再計算してから持つ。now は NOW() が返す今の日付と時刻（1900 年基準のシリアル値）で、
 /// TODAY() はその整数部。
 /// FIXME: now は起動したときに決める。動かし続けると NOW() は起動した時刻のまま、日をまたぐと TODAY() が前の日のまま。
-fn State::new(file : String, opened : Opened, now : Double) -> State {
+fn State::new(opened : Opened, now : Double) -> State {
   let book = opened.workbook()
   let calc = @calc.Calc::new(book, today=now.floor().to_int(), now~)
   let report = calc.recalc_missing()
   {
-    file,
     opened,
     book,
     calc,

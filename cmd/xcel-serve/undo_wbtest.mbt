@@ -26,7 +26,7 @@ fn shift_state() -> State {
   |> ignore
   wb.add_sheet(z) |> ignore
   wb.add_sheet(a) |> ignore
-  let s = State::new("t.xlsx", Built(wb), 46024.0)
+  let s = State::new(Built(wb), 46024.0)
   s.calc.recalc_all() |> ignore
   s
 }

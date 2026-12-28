@@ -9,7 +9,13 @@
 #derive(Eq, Debug)
 pub(all) enum ReadQuery {
   Sheets
-  Read(sheet~ : String?, range~ : @core.Range?, with_empty_formulas~ : Bool)
+  /// with_format が真なら、各セルに書式（format_json）を足し、書式だけのセルも出す
+  Read(
+    sheet~ : String?,
+    range~ : @core.Range?,
+    with_empty_formulas~ : Bool,
+    with_format~ : Bool,
+  )
   /// xwb が真なら、xwb のボードに貼る表の要素（`--as xwb`）
   Table(
     sheet~ : String?,
@@ -92,8 +98,8 @@ pub fn answer(query : ReadQuery, src : ReadSource) -> Json raise ReadError {
     Sheets => return sheets_json(src)
     Table(sheet~, header~, range~, key~, xwb=true) =>
       return xwb_table_json(src.book, sheet, header, range, key)
-    Read(sheet~, range~, with_empty_formulas~) =>
-      read_json(src, sheet, range, with_empty_formulas)
+    Read(sheet~, range~, with_empty_formulas~, with_format~) =>
+      read_json(src, sheet, range, with_empty_formulas, with_format)
     Table(sheet~, header~, range~, key~, xwb=false) =>
       table_json(src.book, sheet, header, range, key)
     Cf(sheet~, range~, header_row~, rule~) =>
@@ -161,10 +167,11 @@ pub fn ReadQuery::to_json(self : ReadQuery) -> Json {
   let put_range = (r : @core.Range?) => put("range", r.map(r => r.to_a1()))
   let command = match self {
     Sheets => "sheets"
-    Read(sheet~, range~, with_empty_formulas~) => {
+    Read(sheet~, range~, with_empty_formulas~, with_format~) => {
       put("sheet", sheet)
       put_range(range)
       o["with_empty_formulas"] = Json::boolean(with_empty_formulas)
+      o["with_format"] = Json::boolean(with_format)
       "read"
     }
     Table(sheet~, header~, range~, key~, xwb~) => {
@@ -261,6 +268,7 @@ pub fn parse_read_query(j : Json) -> Result[ReadQuery, String] {
           sheet~,
           range~,
           with_empty_formulas=flag("with_empty_formulas").or_fail(),
+          with_format=flag("with_format").or_fail(),
         )
       Some("table") => {
         let header : HeaderRows? = match o.get("header_rows") {
@@ -433,6 +441,7 @@ fn read_json(
   sheet_name : String?,
   range : @core.Range?,
   with_empty_formulas : Bool,
+  with_format : Bool,
 ) -> Json raise ReadError {
   let wb = src.book
   let index = pick_sheet(wb, sheet_name)
@@ -459,13 +468,15 @@ fn read_json(
       continue
     }
     let obj : Map[String, Json] = { "ref": Json::string(at.to_a1()) }
+    // format_json の見ない項目（フォントの大きさ、名前）だけが違う書式は、書式だけのセルとして出さない
+    let format = if with_format { format_json(wb, cell.style) } else { None }
     match cell_view(wb, sheet, at) {
       Some(v) => {
         v.put_fields(obj)
         obj["type"] = Json::string(value_type(v.value))
       }
-      // 値が無く、式もずらせなかった共有の式のセル。下で shared_from を付ける
-      None if shared is Some(_) => {
+      // 値が無く、式もずらせなかった共有の式のセル（下で shared_from を付ける）と、--with-format の書式だけのセル
+      None if shared is Some(_) || format is Some(_) => {
         obj["value"] = Json::null()
         obj["type"] = Json::string("empty")
         obj["text"] = Json::string("")
@@ -481,6 +492,9 @@ fn read_json(
     }
     if link_at(links, at) is Some(l) {
       obj["link"] = Json::string(l)
+    }
+    if format is Some(f) {
+      obj["format"] = f
     }
     cells.push(Json::object(obj))
   }

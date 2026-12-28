@@ -431,3 +431,43 @@ test "number-in-text-column: 当たった数だけを左揃えにし、range の
     ],
   )
 }
+
+///|
+test "doubled-bottom-border: 上の閉じの線を、1 つ上の行の下の辺にする（無ければ消す）" {
+  let side = (s : @core.LineStyle, color : @core.Color?) => {
+    Some(@core.BorderSide::{ style: s, color, })
+  }
+  let red = Some(@core.Color::Rgb(0xFFFF0000))
+  let wb = @core.Workbook::new()
+  let st = wb.styles
+  let style = (b : @core.Border) => {
+    st.borders.push(b)
+    st.cell_formats.push(
+      @core.CellFormat::new(border_id=st.borders.length() - 1),
+    )
+    st.cell_formats.length() - 1
+  }
+  let left = { ..@core.Border::none(), left: side(Thin, None), }
+  let d = style(left)
+  let t = style({ ..left, bottom: side(Thin, red), })
+  let l = style({ ..left, bottom: side(Medium, None), })
+  let draft = @core.SheetDraft::new("S")
+  // A 列は内側に線が無く、B 列は内側が赤い細い線。どちらも 3 行目と 4 行目が閉じの線
+  for r, s in [d, d, l, l] {
+    draft.set({ row: r, col: 0, }, @core.Cell::new(Text("x"), style=s)).unwrap()
+  }
+  for r, s in [t, t, l, l] {
+    draft.set({ row: r, col: 1, }, @core.Cell::new(Text("x"), style=s)).unwrap()
+  }
+  wb.add_sheet(draft) |> ignore
+  let plan = fix_of(wb, [DoubledBottomBorder])
+  assert_eq(plan.skipped.length(), 0)
+  assert_eq(fixed_brief(plan), [
+    "doubled-bottom-border A3 {\"border\":{\"bottom\":\"erase\"}}", "doubled-bottom-border B3 {\"border\":{\"bottom\":\"thin\"}}",
+  ])
+  // 返事は線の太さだけを書くが、直しは内側の線の色も写す
+  guard plan.edits[1].1 is Format(border=Some(b), ..) else {
+    fail("not format")
+  }
+  assert_eq(b.bottom, Some(Draw({ style: Thin, color: red, })))
+}

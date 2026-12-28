@@ -200,6 +200,21 @@ pub fn HAlign::parse(s : StringView) -> HAlign? {
 }
 
 ///|
+/// `horizontal` の属性の値（HAlign::parse の逆）。
+pub fn HAlign::to_attr(self : HAlign) -> String {
+  match self {
+    General => "general"
+    Left => "left"
+    Center => "center"
+    Right => "right"
+    Fill => "fill"
+    Justify => "justify"
+    CenterContinuous => "centerContinuous"
+    Distributed => "distributed"
+  }
+}
+
+///|
 /// 縦の揃え。xlsx の ST_VerticalAlignment。
 #derive(Eq, Debug)
 pub(all) enum VAlign {

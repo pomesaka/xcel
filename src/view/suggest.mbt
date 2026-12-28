@@ -55,6 +55,13 @@ pub(all) enum Suggestion {
     count~ : Int32,
     samples~ : Array[@core.Range],
   )
+  /// 行 row と次の行の両方に、表を閉じる下の線がある。count はセルの数、samples は行 row の横に続いたセルの最初の 5 つの範囲
+  DoubledBottomBorder(
+    sheet~ : String,
+    row~ : Int32,
+    count~ : Int32,
+    samples~ : Array[@core.Range],
+  )
 }
 
 ///|
@@ -101,6 +108,7 @@ pub fn Suggestion::rule(self : Suggestion) -> CheckRule {
     RowHeightOff(..) => RowHeightOff
     TextClipped(..) => TextClipped
     WrapBottomAligned(..) => WrapBottomAligned
+    DoubledBottomBorder(..) => DoubledBottomBorder
   }
 }
 
@@ -112,7 +120,9 @@ fn Suggestion::position(self : Suggestion) -> (Int32, Int32) {
     | OmitsAdjacent(at~, ..)
     | TooManyLines(at~, ..)
     | TextClipped(at~, ..) => (at.row, at.col)
-    RowHeightOff(row~, ..) | WrapBottomAligned(row~, ..) => (row, -1)
+    RowHeightOff(row~, ..)
+    | WrapBottomAligned(row~, ..)
+    | DoubledBottomBorder(row~, ..) => (row, -1)
     ColumnTooWide(col~, ..) => (-1, col)
     NumberAsText(h)
     | PaddingSpaces(h)
@@ -202,7 +212,8 @@ pub fn Suggestion::to_json(self : Suggestion) -> Json {
       o["sheet"] = Json::string(sheet)
       o["at"] = Json::string(at.to_a1())
     }
-    WrapBottomAligned(sheet~, row~, count~, samples~) => {
+    WrapBottomAligned(sheet~, row~, count~, samples~)
+    | DoubledBottomBorder(sheet~, row~, count~, samples~) => {
       o["sheet"] = Json::string(sheet)
       o["at"] = Json::string(FixAt::Row(row).to_a1())
       o["count"] = Json::number(count.to_double())

@@ -59,6 +59,10 @@ test "parse_remote: set、changes、save の引数" {
     (["changes", "b.xlsx", "--clear"], "b.xlsx POST /api/changes/clear -"),
     (["save", "b.xlsx"], "b.xlsx POST /api/save -"),
     (
+      ["rename-book", "b.xlsx", "c.xlsx"],
+      "b.xlsx POST /api/book/rename {\"name\":\"c.xlsx\"}",
+    ),
+    (
       ["set", "b.xlsx", "c3", "1"],
       "b.xlsx POST /api/set {\"sheet\":\"First\",\"cells\":[{\"at\":\"C3\",\"value\":1}]}",
     ),
@@ -348,6 +352,8 @@ test "parse_remote: 引数の誤りを断る" {
     ["set", "b", "ZZZ", "1"],
     ["changes", "b", "c"],
     ["save", "b", "--clear"],
+    ["rename-book", "b"],
+    ["rename-book", "b", "c.xlsx", "d.xlsx"],
     // --key と --column は両方そろえ、番地と一緒に書かない
     ["set", "b", "--key", "ID=1", "x"],
     ["set", "b", "--column", "担当", "x"],
@@ -603,6 +609,7 @@ test "read_exit: 断った返事は標準エラーに出して 1、循環を見�
     sheet=None,
     range=None,
     with_empty_formulas=false,
+    with_format=false,
   )
   let found : Json = { "circular": [{ "sheet": "S", "at": "A1" }] }
   // (名前, 問い, 状態, 返事, 終了コードと標準エラーに出すか)

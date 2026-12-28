@@ -8,6 +8,8 @@ priv enum RemoteOp {
   SheetEdit(op~ : @view.SheetOp, body~ : @view.SheetBody)
   Changes(clear~ : Bool)
   Save
+  /// 開いているブックの名前を、同じフォルダの name に変える（xlsx とコメントのファイルを一緒に動かすのはサーバー）
+  RenameBook(name~ : String)
   Comments
   /// changed は Claude が返事の前に変えた範囲（`D6:D8` か `シート!D6:D8`）。読むのはサーバー
   Reply(id~ : String, text~ : String, changed~ : Array[String])
@@ -668,6 +670,11 @@ fn parse_command_op(
       guard pos is [path] else { raise bad() }
       { path, op: Save, }
     }
+    "rename-book" => {
+      let (pos, _) = parse_flags(rest, [])
+      guard pos is [path, name] else { raise bad() }
+      { path, op: RenameBook(name~), }
+    }
     "comments" => {
       let (pos, _) = parse_flags(rest, [])
       guard pos is [path] else { raise bad() }
@@ -897,49 +904,12 @@ async fn server_port(want : String, token : String) -> Result[Int32, NoServer] {
     Ok(Some(p)) => return Ok(p)
     Ok(None) => ()
   }
-  let (running, unreadable) = ask_books(@local.running_servers(), token)
-  match lookup_port(want, @local.lookup_server(running, want)) {
-    Err(Absent(_)) if unreadable is [port, ..] =>
+  let asked = @local.ask_servers(@local.running_servers(), token)
+  match lookup_port(want, @local.lookup_server(asked.servers, want)) {
+    Err(Absent(_)) if asked.unreadable is [port, ..] =>
       Err(unreadable_book("ポート \{port}"))
     r => r
   }
-}
-
-///|
-/// 記録に book の無いサーバー（前の版か --demo）に GET /api/book で開いたブックを聞いて埋める。
-/// 返すのは（埋めた記録, 返事を読めなかったポート）。つながらないサーバーは book を None のまま残す。
-/// WHY 聞く: scripts/install.sh は動いているサーバーを止めないので、入れ直した後もしばらく、book を書かない前の版の
-/// サーバーが動く。記録だけで決めると、読むコマンドはそのサーバーの開いたブックを、保存していない値の抜けたファイルで読む。
-async fn ask_books(
-  running : Array[@local.RunningServer],
-  token : String,
-) -> (Array[@local.RunningServer], Array[Int32]) {
-  let unreadable : Array[Int32] = []
-  let filled : Array[@local.RunningServer] = []
-  for s in running {
-    guard s.book is None else {
-      filled.push(s)
-      continue
-    }
-    let conn = ServerConn::at(s.port, token)
-    let book = try {
-      let (_, body) = @http.get(
-        conn.base + @view.Route::Book.path(),
-        headers=conn.headers,
-      )
-      match @view.BookReply::of_json(body.json()) {
-        Ok(reply) => reply.path
-        Err(_) => {
-          unreadable.push(s.port)
-          None
-        }
-      }
-    } catch {
-      _ => None
-    }
-    filled.push({ ..s, book, })
-  }
-  (filled, unreadable)
 }
 
 ///|
@@ -996,6 +966,7 @@ fn remote_request(
     Changes(clear=false) => Ok((Changes, None))
     Changes(clear=true) => Ok((ChangesClear, None))
     Save => Ok((Save, None))
+    RenameBook(name~) => Ok((BookRename, Some({ "name": Json::string(name) })))
     Comments => Ok((Comments, None))
     Reply(id~, text~, changed~) => {
       let body : Map[String, Json] = {

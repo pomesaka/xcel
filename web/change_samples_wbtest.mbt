@@ -38,6 +38,7 @@ fn set_change(
     cells: [],
     circular: Json::null(),
     renamed: [],
+    hints: [],
   })
 }
 

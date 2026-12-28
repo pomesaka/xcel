@@ -649,6 +649,7 @@ pub(all) enum HAlign {
   Distributed
 }
 pub fn HAlign::parse(StringView) -> Self?
+pub fn HAlign::to_attr(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum LayoutPart {

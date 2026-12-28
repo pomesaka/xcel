@@ -323,6 +323,27 @@ fn sheet_fixes(
       }
     }
   }
+  if rules.contains(DoubledBottomBorder) {
+    for d in doubled_bottom_cells(book, sheet) {
+      guard inside(d.at) else { continue }
+      let p = at_cell(d.at, DoubledBottomBorder)
+      let base = p.border.unwrap_or({
+        left: None,
+        right: None,
+        top: None,
+        bottom: None,
+      })
+      p.border = Some({
+        ..base,
+        bottom: Some(
+          match d.inner {
+            Some(side) => @core.SidePatch::Draw(side)
+            None => Erase
+          },
+        ),
+      })
+    }
+  }
   let layout = layout_fixes(book, sheet, rules, range, limits, estimate_px)
   for c in layout.cells {
     let (at, rule, patch) = c

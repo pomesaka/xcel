@@ -272,7 +272,7 @@ test "POST /api/format の後に保存でき、開き直すと同じ書式に読
     ),
   )
   let book = @xlsx.Book::open(bytes) catch { e => abort("\{e}") }
-  let s = State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024.0)
+  let s = State::new(File(place=BookPlace::at("/w/b.xlsx"), book~), 46024.0)
   let e = Edits::new()
   let (status, _, _) = parts_of(
     handle_format(
@@ -324,7 +324,7 @@ fn border_state() -> State {
     ),
   )
   let book = @xlsx.Book::open(bytes) catch { e => abort("\{e}") }
-  State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024.0)
+  State::new(File(place=BookPlace::at("/w/b.xlsx"), book~), 46024.0)
 }
 
 ///|
@@ -471,8 +471,7 @@ test "POST /api/format の border_color: 引く辺に色を付け、保存した
   assert_eq(border_of(reopened.workbook, "B2"), boxed)
   // 開き直して、離れたセル E5 に同じ色の 4 辺を引いても、読んだ罫線を使い、<borders> は増えない
   let again = State::new(
-    "b.xlsx",
-    File(path="/w/b.xlsx", book=reopened),
+    File(place=BookPlace::at("/w/b.xlsx"), book=reopened),
     46024.0,
   )
   let before = again.book.styles.borders.length()
@@ -499,7 +498,7 @@ fn styled_state(styles : String, rows : String) -> State {
     ),
   )
   let book = @xlsx.Book::open(bytes) catch { e => abort("\{e}") }
-  State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024.0)
+  State::new(File(place=BookPlace::at("/w/b.xlsx"), book~), 46024.0)
 }
 
 ///|

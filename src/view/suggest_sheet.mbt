@@ -77,6 +77,94 @@ fn sheet_suggestions(
     sheet_hits(name, runs(low_contrast_cells(book, sheet))) is Some(h) {
     out.push(LowContrast(h))
   }
+  if on(DoubledBottomBorder) {
+    let hits = doubled_bottom_cells(book, sheet).map(d => d.at)
+    let mut i = 0
+    while i < hits.length() {
+      let row = hits[i].row
+      let mut j = i
+      while j < hits.length() && hits[j].row == row {
+        j += 1
+      }
+      let in_row = hits[i:j].to_owned()
+      out.push(
+        DoubledBottomBorder(
+          sheet=name,
+          row~,
+          count=in_row.length(),
+          samples=runs(in_row).iter().take(5).collect(),
+        ),
+      )
+      i = j
+    }
+  }
+  out
+}
+
+///|
+/// doubled-bottom-border の当たるセル。inner は直した後の下の辺（1 つ上の行の同じ列の下の辺。無ければ None で、消す）。
+priv struct DoubledBottom {
+  at : @core.CellRef
+  inner : @core.BorderSide?
+}
+
+///|
+/// doubled-bottom-border の当たるセルを、行、列の順に。セル (r, c) は、次の全部がそろうと当たる。1 行目は当たらない。
+/// - (r, c) の下の辺に線がある
+/// - (r + 1, c) が (r, c) と、表示の形式のほかは同じ見た目（insert-rows は上の行の書式を写すので、写した行はこうなる。
+///   写した後に set が打った形の表示の形式（`1,234`、日付）を足すと書式の番号は変わるので、番号では比べない）
+/// - (r - 1, c) が (r, c) と、下の辺のほかは同じ見た目で、下の辺だけが違う。(r - 1, c) の下の辺が表の内側の線で、
+///   (r, c) の下の辺が閉じの線とみなせる
+/// 見出しの行の下の最初のデータの行は、見出しと見た目が違うので当たらない。全部の行に同じ下線がある表も当たらない。
+/// データの行が 1 行だけの表に足した 2 行は、内側の線を決められないので当たらない（FIXME: 拾い方を決める）。
+/// WHY insert-rows で線を移さない: 行の挿入は Excel の挿入の写しで、人の画面も同じ口を使う。どの線を閉じの線と見るかを
+/// 挿入に入れると、見出しの下の線も動かしうる。挿入は Excel のままにし、後から check と fix で直す。
+fn doubled_bottom_cells(
+  book : @core.Workbook,
+  sheet : @core.Sheet,
+) -> Array[DoubledBottom] {
+  let st = book.styles
+  let style_at = (at : @core.CellRef) => {
+    match sheet.get(at) {
+      Some(c) => c.style
+      None => 0
+    }
+  }
+  let out : Array[DoubledBottom] = []
+  for pair in sheet.cells() {
+    let (at, cell) = pair
+    guard at.row >= 1 && at.row + 1 < @core.MAX_ROWS && cell.style != 0 else {
+      continue
+    }
+    let look = look_of(st, cell.style)
+    guard look.border.bottom is Some(_) else { continue }
+    let below = look_of(st, style_at({ ..at, row: at.row + 1, }))
+    guard { ..below, num_fmt_id: 0, } == { ..look, num_fmt_id: 0, } else {
+      continue
+    }
+    let above = look_of(st, style_at({ ..at, row: at.row - 1, }))
+    guard above.border.bottom != look.border.bottom else { continue }
+    let without_bottom = (l : Look) => {
+      ..l,
+      border: { ..l.border, bottom: None, },
+      num_fmt_id: 0,
+    }
+    guard without_bottom(above) == without_bottom(look) else { continue }
+    out.push({ at, inner: above.border.bottom, })
+    // insert-rows で 2 行以上を足すと、同じ見た目の行が 3 行以上続く。続きの最後の行のほかを全部当て、1 回の fix で
+    // 閉じの線を 1 本にする（続きの 2 行目からは上の行の下の辺が同じなので、上の条件では当たらない）
+    let mut k = at.row + 1
+    while k + 1 < @core.MAX_ROWS {
+      let next = look_of(st, style_at({ ..at, row: k + 1, }))
+      guard { ..next, num_fmt_id: 0, } == { ..look, num_fmt_id: 0, } else {
+        break
+      }
+      out.push({ at: { ..at, row: k, }, inner: above.border.bottom, })
+      k += 1
+    }
+  }
+  // 続きの行を足したので、行、列の順に並べ直す
+  out.sort_by_key(d => d.at)
   out
 }
 

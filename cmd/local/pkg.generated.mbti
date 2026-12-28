@@ -13,6 +13,8 @@ pub fn absolute(String) -> String
 
 pub fn absolute_path(String, String) -> String
 
+pub async fn ask_servers(Array[RunningServer], String) -> AskedServers
+
 pub fn locale() -> @core.Locale
 
 pub fn lookup_server(Array[RunningServer], String) -> ServerLookup
@@ -56,6 +58,12 @@ pub fn token_path() -> String?
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct AskedServers {
+  servers : Array[RunningServer]
+  unreadable : Array[Int32]
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) struct ProcessImage {
   path : String

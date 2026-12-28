@@ -257,6 +257,8 @@ priv struct SetResult {
   /// 書いて値の変わったセル（書いたセルと再計算で変わった下流）と、その表示の文字。行、列の順
   cells : Array[(@core.CellRef, String)]
   renamed : Array[@view.TableRename]
+  /// 上の行の書式が付いていない新しい行の知らせ（@view.set_hints）
+  hints : Array[@view.SetHint]
   /// この書き込みで上げた版。1 つも書かなかったか、版を先に上げた編集の中で書いた（apply_set の within）なら None
   bumped : @version.Bumped?
 }
@@ -276,6 +278,7 @@ fn SetResult::reply(
     cells: self.cells,
     circular,
     renamed: self.renamed,
+    hints: self.hints,
   }
 }
 
@@ -461,7 +464,12 @@ fn apply_set(
     }
     (at, text)
   })
-  Ok({ sheet: name, written, skipped, cells, renamed, bumped, })
+  // 知らせはエージェントに向けた文なので、人の書き込みの返事（と event: change）には載せない
+  let hints = match writer {
+    Agent => @view.set_hints(state.book, sheet, written)
+    Human(..) => []
+  }
+  Ok({ sheet: name, written, skipped, cells, renamed, hints, bumped, })
 }
 
 ///|
@@ -641,7 +649,7 @@ fn range_input_json(
 /// CLI は path を見て、渡されたブックを開いているサーバーかを確かめる。
 fn book_reply(state : State, edits : Edits) -> @view.BookReply {
   {
-    file: state.file,
+    file: state.file(),
     path: state.opened.path(),
     sheets: state.book
     .sheets()
@@ -668,9 +676,9 @@ fn book_reply(state : State, edits : Edits) -> @view.BookReply {
 }
 
 ///|
-/// POST /api/save で書くもの（書く先の絶対パス, バイト列）。
+/// POST /api/save で書くもの（書く先の置き場, バイト列）。書く先のパスは、書くときに lock を取ってから読む。
 /// --demo と、Book::save が書けない変更（シートの名前など）は 409 で断る。
-fn save_bytes(state : State) -> Result[(String, Bytes), Refused] {
+fn save_bytes(state : State) -> Result[(BookPlace, Bytes), Refused] {
   match state.opened {
     Built(_) =>
       Err(
@@ -678,11 +686,11 @@ fn save_bytes(state : State) -> Result[(String, Bytes), Refused] {
           409, "--demo のブックはファイルが無いので保存できない",
         ),
       )
-    File(path~, book~) => {
+    File(place~, book~) => {
       let bytes = book.save(full_calc_on_load=state.stale) catch {
         e => return Err(refused(409, "保存できない: \{e}"))
       }
-      Ok((path, bytes))
+      Ok((place, bytes))
     }
   }
 }
@@ -695,7 +703,7 @@ async fn save_reply(
   edits : Edits,
   hub : CommentHub,
 ) -> (Int32, Json) {
-  let (path, bytes) = match save_bytes(state) {
+  let (place, bytes) = match save_bytes(state) {
     Ok(p) => p
     Err(r) => return (r.status, error_json(r.message))
   }
@@ -704,7 +712,13 @@ async fn save_reply(
   let saving_sheets = state.book.sheet_edits().length()
   // 書くバイト列に入れた版。書くのを待つ間に別の書き込みが通っても、それはファイルに入っていないので、ここで控える
   let saving_version = edits.version.saving()
-  match write_atomic(path, bytes) {
+  // 名前の変更（BookPlace::rename）と順に行う。path は lock を取ってから読む（待つ間に名前が替わることがある）
+  let (path, result) = {
+    place.lock.acquire()
+    defer place.lock.release()
+    (place.path, write_atomic(place.path, bytes))
+  }
+  match result {
     Ok(_) => {
       state.saved_through(saving, saving_sheets, hub.comments)
       edits.version.saved_at(saving_version)

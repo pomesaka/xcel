@@ -132,8 +132,8 @@ let commands : Array[CommandSpec] = [
   },
   {
     name: "read",
-    usage: "xcel read <book> [--sheet S] [--range A1:Z99] [--with-empty-formulas]",
-    summary: "セルの値、表示の文字、式、結合、隠れた行と列、オートフィルター",
+    usage: "xcel read <book> [--sheet S] [--range A1:Z99] [--with-empty-formulas] [--with-format]",
+    summary: "セルの値、表示の文字、式、結合、隠れた行と列、オートフィルター。--with-format でセルの書式（揃え、折り返し、罫線、塗り、文字の色）も",
     kind: OnFiles,
   },
   {
@@ -395,6 +395,12 @@ let commands : Array[CommandSpec] = [
     kind: ThroughServer,
   },
   {
+    name: "rename-book",
+    usage: "xcel rename-book <book> <新しいファイル名>",
+    summary: "動いている xcel-serve が開いているブックの名前を、同じフォルダの中で変える。xlsx とコメントのファイルを一緒に動かし、保存していない変更は持ったまま。文書の中の参照は直さない",
+    kind: ThroughServer,
+  },
+  {
     name: "comments",
     usage: "xcel comments <book>",
     summary: "人がセルや範囲に付けたコメントの一覧（動いている xcel-serve を通す）",
@@ -578,7 +584,7 @@ fn parse_local(name : String, rest : Array[String]) -> Command raise UsageError 
     }
     "read" => {
       let (pos, flags) = parse_flags(rest, ["sheet", "range"], switches=[
-        "with-empty-formulas",
+        "with-empty-formulas", "with-format",
       ])
       guard pos is [path] else { raise bad() }
       Query(
@@ -587,6 +593,7 @@ fn parse_local(name : String, rest : Array[String]) -> Command raise UsageError 
           sheet=flags.get("sheet"),
           range=parse_range(flags.get("range")),
           with_empty_formulas=flags.has("with-empty-formulas"),
+          with_format=flags.has("with-format"),
         ),
         today=None,
       )
