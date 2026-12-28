@@ -1542,3 +1542,173 @@ test "open_lost_by: 削除で範囲が全部消える未解決のコメントだ
   let _ = cs.delete_lines("S", rows(4, 1))
   assert_eq(cs.open_lost_by("S", rows(4, 1)).map(x => x.id), [])
 }
+
+///|
+/// thread が人の文 1 つのコメントの JSON。
+fn one_comment(id : String, sheet~ : String = "S", range~ : String) -> Json {
+  {
+    "id": Json::string(id),
+    "sheet": Json::string(sheet),
+    "range": Json::string(range),
+    "thread": [{ "by": "human", "at": "t", "text": "x" }],
+  }
+}
+
+///|
+test "parse: 次に振る id は next_number と残っているコメントの最大の次の大きいほう" {
+  // (next_number, ファイルの id, 次に add した id)
+  let cases : Array[(Json?, Array[String], String)] = [
+    // 前の版のファイル（next_number が無い）は、残っているコメントの最大の次
+    (None, ["c2", "c10"], "c11"),
+    (None, [], "c1"),
+    (None, ["x"], "c1"),
+    // ファイルの値が勝つ（消えたコメントの番号を使い回さない）
+    (Some(5), ["c2"], "c5"),
+    (Some(11), ["c10"], "c11"),
+    // 残っているコメントと重なる値（手で書き換えたなど）は、最大の次に上げる
+    (Some(10), ["c10"], "c11"),
+    (Some(2), ["c10"], "c11"),
+    (Some(1), [], "c1"),
+  ]
+  for i, c in cases {
+    let (next, ids, want) = c
+    let o : Map[String, Json] = {
+      "version": 1,
+      "comments": Json::array(
+        ids.mapi((k, id) => one_comment(id, range="A\{k + 1}")),
+      ),
+    }
+    if next is Some(n) {
+      o["next_number"] = n
+    }
+    let cs = @comment.Comments::parse(Json::object(o).stringify())
+    let got = cs.add(sheet="S", range=range("Z9"), text="y", at="t").id
+    assert_eq(got, want, msg="case \{i}")
+  }
+}
+
+///|
+test "parse: next_number が 1 以上の整数でないファイルは断る" {
+  let cases : Array[Json] = [0, -1, 1.5, 2147483647, "3", Json::null()]
+  for i, n in cases {
+    let text = ({ "version": 1, "next_number": n, "comments": [] } : Json).stringify()
+    let got = try {
+      let _ = @comment.Comments::parse(text)
+      "accepted"
+    } catch {
+      @comment.CommentError(_) => "rejected"
+    }
+    assert_eq(got, "rejected", msg="case \{i}")
+  }
+}
+
+///|
+/// ファイルに書いて読み直した組（サーバーを起動し直したのと同じ）。
+fn reopened(cs : @comment.Comments) -> @comment.Comments raise {
+  @comment.Comments::parse(cs.to_file_json([][:]).stringify())
+}
+
+///|
+test "add: 消えたコメントの id は、保存して読み直しても使い回さない" {
+  let rows : @core.LineEdit = Delete(axis=Rows, at=1, count=1, across=Whole)
+  // (消し方, 読み直すか, 次に add した id)。初めの組は S!A1 の c1 と S!B2 の c2 で、最大の c2 を消す
+  let cases : Array[(String, (@comment.Comments) -> Unit raise, Bool, String)] = [
+    (
+      "行の削除の後に保存",
+      cs => cs.apply(Lines("S", rows)) |> ignore,
+      false,
+      "c3",
+    ),
+    (
+      "行の削除の後に保存して読み直す",
+      cs => cs.apply(Lines("S", rows)) |> ignore,
+      true,
+      "c3",
+    ),
+    (
+      "解決してシートを削除",
+      cs => {
+        let _ = cs.set_resolved("c1", true)
+        let _ = cs.set_resolved("c2", true)
+        cs.apply(Sheet(Delete(name="S"))) |> ignore
+      },
+      false,
+      "c3",
+    ),
+    (
+      "全部消えてから読み直す",
+      cs => {
+        let _ = cs.set_resolved("c1", true)
+        let _ = cs.set_resolved("c2", true)
+        cs.apply(Sheet(Delete(name="S"))) |> ignore
+      },
+      true,
+      "c3",
+    ),
+  ]
+  for c in cases {
+    let (name, remove, reopen, want) = c
+    let cs = @comment.Comments::new()
+    let _ = cs.add(sheet="S", range=range("A1"), text="x", at="t")
+    cs.saved([][:])
+    // c2 は保存の後に足したもの（ディスクの置き場を持たず、消えると gone に残らない）
+    let _ = cs.add(sheet="S", range=range("B2"), text="y", at="t")
+    remove(cs)
+    assert_eq(cs.get("c2"), None, msg=name)
+    cs.saved([][:])
+    let cs = if reopen { reopened(cs) } else { cs }
+    let got = cs.add(sheet="T", range=range("Z9"), text="z", at="t").id
+    assert_eq(got, want, msg=name)
+  }
+}
+
+///|
+test "to_file_json: 次に振る id の番号を next_number に書く" {
+  let cs = @comment.Comments::new()
+  assert_eq(cs.to_file_json([][:]), {
+    "version": 1,
+    "next_number": 1,
+    "comments": [],
+  })
+  let _ = cs.add(sheet="S", range=range("A1"), text="x", at="t")
+  guard cs.to_file_json([][:]) is Object(o) else { fail("object でない") }
+  assert_eq(o.get("next_number"), Some(Json::number(2)))
+}
+
+///|
+test "undo_delete: 同じ id で戻し、次に振る id は下げない" {
+  let del : @core.LineEdit = Delete(axis=Rows, at=1, count=1, across=Whole)
+  let ins : @core.LineEdit = Insert(axis=Rows, at=1, count=1, across=Whole)
+  // (削除と戻しの間に add するか, 戻す前に保存するか, 戻した id, 戻した後に add した id)
+  let cases : Array[(Bool, Bool, Array[String], String)] = [
+    (false, false, ["c2"], "c3"),
+    (true, false, ["c2"], "c4"),
+    (false, true, ["c2"], "c3"),
+  ]
+  for i, c in cases {
+    let (add_between, save, want_restored, want) = c
+    let cs = @comment.Comments::new()
+    let _ = cs.add(sheet="S", range=range("A1"), text="x", at="t")
+    let _ = cs.add(sheet="S", range=range("B2"), text="y", at="t")
+    let (removed, d) = cs.delete_lines("S", del)
+    assert_eq(removed, ["c2"], msg="case \{i}")
+    if add_between {
+      let _ = cs.add(sheet="S", range=range("D1"), text="z", at="t")
+    }
+    if save {
+      cs.saved([][:])
+    }
+    assert_eq(
+      cs.undo_delete(d, ins, saved_since=save),
+      want_restored,
+      msg="case \{i}",
+    )
+    assert_eq(
+      cs.get("c2").map(c => c.range.to_a1()),
+      Some("B2"),
+      msg="case \{i}",
+    )
+    let got = cs.add(sheet="S", range=range("Z9"), text="w", at="t").id
+    assert_eq(got, want, msg="case \{i}")
+  }
+}

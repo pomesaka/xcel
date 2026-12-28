@@ -139,6 +139,11 @@ pub struct Comments {
   /// 保存するまではファイルの元の位置に書く。画面と API には出さない。1 回の削除で消えたものを 1 つの組にし、
   /// 削除の順に並べる（組の中の位置は、その削除の前の並びで数える）
   priv gone_changed : Array[Array[(ChangedAt, ChangedRange)]]
+  /// 次に振る id の番号。守る決まりは「id の番号は、消したものも含めて二度と使わない」。
+  /// WHY 残っているコメントから数えない: 消えたコメントの id をチャネルの知らせで覚えたエージェントが、
+  /// 同じ id で新しいコメントへ返事を書いてしまう。初めの値は Comments::parse が決め、その後に上げるのは
+  /// Comments::add だけで、下げない
+  priv mut next : Int32
 }
 
 ///|
@@ -629,7 +634,7 @@ pub fn Comments::sort_rows(
 
 ///|
 pub fn Comments::new() -> Comments {
-  { items: [], gone: [], gone_changed: [], }
+  { items: [], gone: [], gone_changed: [], next: 1, }
 }
 
 ///|
@@ -723,20 +728,16 @@ fn Comments::find(self : Comments, id : String) -> Comment raise CommentError {
 }
 
 ///|
-/// 次の id。`c` と数で、今ある最大の数の次。数え直さないので、後で消す口を足しても、消した id を使い回さない。
-fn Comments::next_id(self : Comments) -> String {
-  let mut max = 0
-  for c in self.items.iter().concat(self.gone.iter()) {
-    if c.id.strip_prefix("c") is Some(rest) &&
-      rest.length() > 0 &&
-      rest.iter().all(ch => ch >= '0' && ch <= '9') {
-      let n = @string.parse_int(rest) catch { _ => 0 }
-      if n > max {
-        max = n
-      }
-    }
+/// id（`c` と数）の番号。形の違う id（手で書いた名前など）は None。
+fn id_number(id : String) -> Int32? {
+  guard id.strip_prefix("c") is Some(rest) &&
+    rest.length() > 0 &&
+    rest.iter().all(ch => ch >= '0' && ch <= '9') else {
+    return None
   }
-  "c" + (max + 1).to_string()
+  Some(@string.parse_int(rest)) catch {
+    _ => None
+  }
 }
 
 ///|
@@ -757,7 +758,7 @@ pub fn Comments::add(
 ) -> Comment raise CommentError {
   guard sheet != "" else { raise CommentError("シートの名前が空") }
   let c = {
-    id: self.next_id(),
+    id: "c" + self.next.to_string(),
     sheet,
     range,
     thread: [Human(at~, text=require_text(text))],
@@ -767,6 +768,7 @@ pub fn Comments::add(
     place: Added,
   }
   self.items.push(c)
+  self.next += 1
   c
 }
 
@@ -947,29 +949,31 @@ pub fn Comments::to_file_json(
     .map(c => file(c, false))
     .concat(self.gone.iter().map(c => file(c, true)))
     .collect()
-  items.sort_by_key(j => id_number(j))
-  { "version": Json::number(1), "comments": Json::array(items) }
+  // 並べる順の鍵は id の番号
+  items.sort_by_key(j => {
+    guard j is Object(o) &&
+      o.get("id") is Some(String(id)) &&
+      id_number(id) is Some(n) else {
+      return 0
+    }
+    n
+  })
+  self.file_json(items)
 }
 
 ///|
-/// ファイルに並べる順の鍵（id の数）。
-fn id_number(j : Json) -> Int32 {
-  guard j is Object(o) &&
-    o.get("id") is Some(String(id)) &&
-    id.strip_prefix("c") is Some(rest) else {
-    return 0
-  }
-  @string.parse_int(rest) catch {
-    _ => 0
-  }
-}
-
-///|
-/// ファイルの形。`{"version": 1, "comments": [...]}`。
+/// ファイルの形。`{"version": 1, "next_number": 次に振る id の番号, "comments": [...]}`。
 pub fn Comments::to_json(self : Comments) -> Json {
+  self.file_json(self.items.map(c => c.to_json()))
+}
+
+///|
+/// ファイルの外側の形。next_number は前の版のファイルに無く、無ければ Comments::parse が残っているコメントから決める。
+fn Comments::file_json(self : Comments, comments : Array[Json]) -> Json {
   {
     "version": Json::number(1),
-    "comments": Json::array(self.items.map(c => c.to_json())),
+    "next_number": Json::number(self.next.to_double()),
+    "comments": Json::array(comments),
   }
 }
 
@@ -997,6 +1001,29 @@ pub fn Comments::parse(text : StringView) -> Comments raise CommentError {
       raise CommentError("コメントの id が重なっている: " + c.id)
     }
     out.items.push(c)
+  }
+  // 残っているコメントの次より小さい next_number（手で書き換えたなど）は、今あるコメントと重ねないよう上げる。
+  // next_number の無い前の版のファイルも、残っているコメントの次から始める
+  let after_items = out.items.fold(init=1, (m, c) => {
+    match id_number(c.id) {
+      Some(n) if n >= m => n + 1
+      _ => m
+    }
+  })
+  out.next = match o.get("next_number") {
+    None => after_items
+    Some(Number(n, ..)) if n >= 1.0 && n == n.floor() && n < 2147483647.0 => {
+      let n = n.to_int()
+      if n > after_items {
+        n
+      } else {
+        after_items
+      }
+    }
+    Some(_) =>
+      raise CommentError(
+        "コメントのファイルの next_number が 1 以上の整数でない",
+      )
   }
   out
 }
