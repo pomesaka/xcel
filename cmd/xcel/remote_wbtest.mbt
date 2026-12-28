@@ -898,3 +898,51 @@ test "lookup_port: 2 つが開いていれば読むコマンドも断り（Refus
   }
   assert_true(lookup_port(want, Found(a)) is Ok(4850))
 }
+
+///|
+test "env_port: XCEL_PORT が読めなければ、ファイルへ逃げる Absent でなく、読むコマンドも断る Refused" {
+  assert_true(
+    env_port(Err("XCEL_PORT は…")) is Err(Refused("XCEL_PORT は…")),
+  )
+}
+
+///|
+test "asked_port: 見つからず読めない返事のサーバーがあれば断り、見つかるか読めない返事が無ければ lookup_port のまま" {
+  let want = "/w/a.xlsx"
+  let a : @local.RunningServer = { port: 4850, pid: 1, book: Some(want), }
+  let b : @local.RunningServer = {
+    port: 4851,
+    pid: 2,
+    book: Some("/w/b.xlsx"),
+  }
+  // (説明, 聞いた結果, 期待。Ok はポート、Err は NoServer の種類)
+  let cases : Array[(String, @local.AskedServers, Result[Int32, String])] = [
+    ("見つかる", { servers: [b, a], unreadable: [], }, Ok(4850)),
+    // 見つかれば、ほかに読めない返事のサーバーがあってもつなぐ
+    (
+      "見つかり、読めない返事もある",
+      { servers: [a, b], unreadable: [4851], },
+      Ok(4850),
+    ),
+    ("見つからない", { servers: [b], unreadable: [], }, Err("Absent")),
+    (
+      "見つからず、読めない返事がある",
+      { servers: [b], unreadable: [4851], },
+      Err("Refused"),
+    ),
+    (
+      "2 つが開いている",
+      { servers: [a, { ..a, port: 4852, }], unreadable: [], },
+      Err("Refused"),
+    ),
+  ]
+  for c in cases {
+    let got = asked_port(want, c.1).map_err(no => {
+      match no {
+        Absent(_) => "Absent"
+        Refused(_) => "Refused"
+      }
+    })
+    assert_eq(got, c.2, msg=c.0)
+  }
+}

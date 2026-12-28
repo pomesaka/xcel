@@ -38,7 +38,7 @@ Claude Code の実際の手順のうち、公式の文書（https://code.claude.
 MCP の仕様と MCP TypeScript SDK 1.x の Client の振る舞いに合わせた推定。実物の Claude Code での確かめ方は
 docs/agent-guide.md の「実際の Claude Code で確かめる」にある。
 
-前提: moon build --target native --release を済ませてある。HOME を一時のフォルダにするので、手元のトークンに触らない。
+始めに moon build --target native --release を打つ（moon が PATH に要る。済んでいれば数秒で戻る）。HOME を一時のフォルダにするので、手元のトークンに触らない。
 環境変数: XCEL_E2E_PROTOCOL（initialize で求める版。既定 2026-07-28）。
 失敗すれば、どの段で何が違ったかを出して終了コード 1。
 """
@@ -76,10 +76,19 @@ def check(cond, what):
         raise Failed(what)
 
 
+_given_ports = set()
+
+
 def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+    """空いているポート。この実行で前に返したポートは返さない（閉じたポートを OS がすぐ使い回し、
+    続けて呼んだ 2 つが同じになることがある）。"""
+    while True:
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        if port not in _given_ports:
+            _given_ports.add(port)
+            return port
 
 
 class Server:
@@ -562,11 +571,20 @@ def channels_all(home, book, ch_env, cli, procs):
             p.wait(timeout=TIMEOUT)
 
 
+def build():
+    """CLI とサーバーを release でビルドする。済んでいれば数秒で戻る。手で打ったときに、前のビルドのバイナリで
+    通らないようにする。バイナリの時刻では比べない（テストのファイルだけを変えると、moon はバイナリを作り直さない）。"""
+    p = subprocess.run(["moon", "build", "--target", "native", "--release"], cwd=ROOT,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    if p.returncode != 0:
+        print("moon build --target native --release が失敗した:\n%s" % p.stderr, file=sys.stderr)
+        return False
+    return True
+
+
 def main():
-    for exe in (SERVE, CLI):
-        if not os.path.exists(exe):
-            print("無い: %s。moon build --target native --release を先に打つ" % exe, file=sys.stderr)
-            return 1
+    if not build():
+        return 1
     work = tempfile.mkdtemp()
     try:
         run(work)

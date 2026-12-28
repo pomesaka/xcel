@@ -109,26 +109,29 @@ if ! ./scripts/check.sh; then
   stop check "検査が通らなかったので main は動かしていない"
 fi
 # 入口から動かす検査。release のビルドが要り数秒ずつかかるので、check.sh でなくここで、関わる変更のときだけ回す。
+# どの検査も、始めに自分で release のビルドを打つ（手で打っても前のビルドで通らないように）。
 changed() { [ -n "$(jj diff --name-only --from main --to @ -- "$@")" ]; }
-if changed src/xlsx src/core src/url cmd/xcel-serve cmd/xcel; then
-  moon build --target native --release >/dev/null
-fi
-# xlsx の書き出しかサーバーを変えたときは、編集の種類ごとに保存したファイルを ECMA-376 の XSD と部品の整合で確かめる
-if changed src/xlsx src/core cmd/xcel-serve; then
+# CLI とサーバーのバイナリが作られる元（ソースのファイルだけ）を変えたか。src の下はどれも CLI かサーバーが読むので、
+# パッケージを並べずに src ごと見る（並べると、チャネルが頼る cmd/local と src/view を足し忘れ、e2e が走らなかった）。
+native_changed() {
+  changed 'glob:"{src,cmd/xcel,cmd/xcel-serve,cmd/local}/**/*.{mbt,c}"' \
+    'glob:"{src,cmd/xcel,cmd/xcel-serve,cmd/local}/**/moon.pkg"' moon.mod "$@"
+}
+# CLI かサーバーのバイナリが変わりうるときは、編集の種類ごとに保存したファイルを ECMA-376 の XSD と部品の整合で確かめる
+if native_changed scripts/save-validate.sh; then
   if ! scripts/save-validate.sh >"${TMPDIR:-/tmp}/land-save-validate.log" 2>&1; then
     grep -v '"errors":\[\],' "${TMPDIR:-/tmp}/land-save-validate.log" >&2 || true
     stop save-validate "保存したファイルの検査（scripts/save-validate.sh）が通らなかったので main は動かしていない"
   fi
 fi
-# CLI かサーバーか、両方が URL を逃がすのに使う src/url を変えたときは、コメントのチャネルを偽の Claude Code で端から端まで確かめる
-if changed src/url cmd/xcel cmd/xcel-serve; then
+# CLI かサーバーのバイナリが変わりうるときは、コメントのチャネルとサーバーの見つけ方を偽の Claude Code で端から端まで確かめる
+if native_changed scripts/channel-e2e.py; then
   if ! python3 -I scripts/channel-e2e.py >&2; then
     stop channel "チャネルの確かめ（scripts/channel-e2e.py）が通らなかったので main は動かしていない"
   fi
 fi
-# xcel shot の口、CLI、撮影のページの流れを変えたときは、本物の xcel-serve と CLI を偽の Chrome でつないで確かめる
-if changed src/view cmd/xcel cmd/xcel-serve cmd/local web; then
-  moon build --target native --release >/dev/null
+# CLI かサーバーのバイナリか、撮影のページ（web）が変わりうるときは、xcel shot を本物の xcel-serve と CLI と偽の Chrome で確かめる
+if native_changed web scripts/shot-e2e.py; then
   if ! python3 -I scripts/shot-e2e.py >&2; then
     stop shot "xcel shot の確かめ（scripts/shot-e2e.py）が通らなかったので main は動かしていない"
   fi

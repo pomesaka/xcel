@@ -1,5 +1,5 @@
 ///|
-test "already_open: 動いているサーバーの記録に同じブックがあれば、そのポートを入れて断る" {
+test "already_open: 同じブックを開いたサーバーが無ければ起動し、あれば開いているポートを入れて断る" {
   let book = "/w/a.xlsx"
   let a1 : @local.RunningServer = { port: 4848, pid: 1, book: Some(book), }
   let a2 : @local.RunningServer = { port: 4850, pid: 2, book: Some(book), }
@@ -8,16 +8,13 @@ test "already_open: 動いているサーバーの記録に同じブックがあ
     pid: 3,
     book: Some("/w/b.xlsx"),
   }
-  let old : @local.RunningServer = { port: 4851, pid: 4, book: None, }
+  // どのサーバーが合うかの組み合わせは lookup_server の表（cmd/local）が見る。ここは断りの文の形だけ
   // (説明, 記録, 期待)
   let cases : Array[(String, Array[@local.RunningServer], String?)] = [
-    ("記録が無い", [], None),
     ("別のブックだけ", [b], None),
-    // 前の版と --demo の記録はブックを持たないので照らせない
-    ("ブックの無い記録だけ", [old], None),
     (
       "1 つが開いている",
-      [b, a1, old],
+      [b, a1],
       Some(
         "/w/a.xlsx は、動いている xcel-serve（ポート 4848）が開いている。そのサーバーを使うか、止めてから起動する",
       ),
@@ -52,6 +49,7 @@ test "rename_target: 同じフォルダの .xlsx の名前だけを受け、新�
     ("..", Err(())),
     (".xlsx", Err(())),
     ("", Err(())),
+    ("c\u0000.xlsx", Err(())),
     ("b.xlsx", Err(())),
     // macOS の既定のファイルシステムでは同じファイル
     ("B.xlsx", Err(())),
@@ -278,4 +276,52 @@ async test "BookPlace::rename: 動かしている間に始めた保存とコメ�
   assert_eq(saved, [200])
   // 元の名前のファイルを作り直していない
   assert_eq(names_in(dir), ["c.xlsx", "c.xlsx.xcel.json"])
+}
+
+///|
+test "rename_answer: 記録を書き直せなければ 200 に warning、途中の失敗は 500 で、戻せなかったものを moved に出す" {
+  // 動かせたときの path、file、event は rename_reply のテストが見る
+  let moved = [("/w/b.xlsx", "/w/c.xlsx")]
+  let to = "/w/c.xlsx"
+  // (説明, 結果, 期待の（状態の番号, 返事, event）)
+  let cases : Array[
+    (String, Result[RenameDone, RenameFailure], (Int32, String, String?)),
+  ] = [
+    (
+      "記録を書き直せない",
+      Ok({ moved, record_error: Some("記録の誤り"), }),
+      (
+        200,
+        "{\"path\":\"/w/c.xlsx\",\"file\":\"c.xlsx\",\"moved\":[{\"from\":\"/w/b.xlsx\",\"to\":\"/w/c.xlsx\"}],\"warning\":\"記録の誤り。CLI は XCEL_PORT を付けないとこのサーバーを見つけられない。サーバーを起動し直すと直る\"}",
+        Some("{\"path\":\"/w/c.xlsx\",\"file\":\"c.xlsx\"}"),
+      ),
+    ),
+    (
+      "断った",
+      Err(Refused(refused(409, "先がある"))),
+      (409, "{\"error\":\"先がある\"}", None),
+    ),
+    (
+      "戻した",
+      Err(RolledBack("戻した")),
+      (500, "{\"error\":\"戻した\"}", None),
+    ),
+    (
+      "戻せない",
+      Err(Stranded(reason="戻せない", moved~)),
+      (
+        500,
+        "{\"error\":\"戻せない\",\"moved\":[{\"from\":\"/w/b.xlsx\",\"to\":\"/w/c.xlsx\"}]}",
+        None,
+      ),
+    ),
+  ]
+  for c in cases {
+    let (status, reply, event) = rename_answer(c.1, BookPlace::at(to))
+    assert_eq(
+      (status, reply.stringify(), event.map(j => j.stringify())),
+      c.2,
+      msg=c.0,
+    )
+  }
 }
