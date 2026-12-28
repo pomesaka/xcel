@@ -440,6 +440,7 @@ test "thread_model: Claude の返事の変えた範囲を、押すと移る片�
       "2026-12-06",
       ["S", "Two Sheet"],
       None,
+      draft="",
     )
     is Object({ "messages": Array(ms), .. }) else {
     fail("messages が無い")
@@ -554,7 +555,13 @@ test "thread_model: Claude の文にだけ、番地を押せる片（parts）を
   })
   let msgs = match
     field(
-      thread_model(c, "2026-12-06", ["S", "T"], @core.Range::parse("A1:H50")),
+      thread_model(
+        c,
+        "2026-12-06",
+        ["S", "T"],
+        @core.Range::parse("A1:H50"),
+        draft="",
+      ),
       "messages",
     ) {
     Some(Array(a)) => a
@@ -585,4 +592,79 @@ test "thread_at: 開いているやりとりと同じシートと範囲なら id
       msg=c.0 + "!" + c.1,
     )
   }
+}
+
+///|
+test "open_sent: 送れたやりとりを広い幅では開き、狭い幅では今のまま" {
+  // (狭い幅か, 送る前のビュー, 開いたか, 送った後のビュー)
+  let cases : Array[(Bool, PanelView, Bool, PanelView)] = [
+    (false, List, true, Thread("c9")),
+    (false, Thread("c1"), true, Thread("c9")),
+    (true, List, false, List),
+    (true, Thread("c1"), false, Thread("c1")),
+  ]
+  for i, x in cases {
+    let p = CommentPanel::new()
+    p.view = x.1
+    p.send_error = Some((Reply, "x"))
+    assert_eq(p.open_sent("c9", "", narrow=x.0), x.2, msg="case \{i}")
+    assert_eq(p.view, x.3, msg="case \{i}")
+    // 開いたら、前のやりとりの送れなかった理由を新しいやりとりに出さない
+    assert_eq(p.send_error is None, x.2, msg="case \{i}")
+  }
+}
+
+///|
+/// p のビューのやりとりの、続けて書く欄に戻す書きかけ。
+fn reply_draft_of(p : CommentPanel) -> String {
+  match p.model(around_at(0, 0), open=true) {
+    Object({ "thread": Object({ "draft": String(d), .. }), .. }) => d
+    _ => "（thread が無い）"
+  }
+}
+
+///|
+test "続けて書く欄の書きかけ: やりとりごとに残して戻し、空白だけと送れた後は残さない" {
+  let p = CommentPanel::new()
+  p.load = Loaded
+  for x in [("a", "A1"), ("b", "B2"), ("c", "C3")] {
+    p.book.put(
+      @comment.Comment::from_json(
+        comment_json(x.0, x.1, ["human"], false, false),
+      ),
+    )
+  }
+  p.show(Thread("a"), "")
+  assert_eq(reply_draft_of(p), "", msg="初めて開いた")
+  // a で打ったまま b へ。欄に残っている文（typed）を a に残す
+  p.show(Thread("b"), "a への返事")
+  assert_eq(reply_draft_of(p), "", msg="b には a の文を出さない")
+  p.show(Thread("a"), "b への返事")
+  assert_eq(reply_draft_of(p), "a への返事", msg="a に戻すと戻る")
+  // 同じやりとりを開き直しても、欄の文で書きかけを上書きしない（欄はそのまま）
+  p.show(Thread("a"), "打ち足した")
+  assert_eq(reply_draft_of(p), "a への返事", msg="同じやりとり")
+  // 一覧を挟んでも戻る
+  p.show(List, "a の続き")
+  p.show(Thread("a"), "")
+  assert_eq(reply_draft_of(p), "a の続き", msg="一覧から戻る")
+  // 空白だけにして離れたら消す
+  p.show(Thread("c"), "  ")
+  p.show(Thread("a"), "")
+  assert_eq(reply_draft_of(p), "", msg="空白だけは残さない")
+  // 送れたらそのやりとりの書きかけだけを消す
+  p.show(Thread("b"), "a を送る")
+  p.reply_sent("a")
+  p.show(Thread("a"), "b の書きかけ")
+  assert_eq(reply_draft_of(p), "", msg="送れた a は空")
+  p.show(Thread("b"), "")
+  assert_eq(reply_draft_of(p), "b の書きかけ", msg="b は残る")
+  // 送った後のやりとりへ移るときも、前のやりとりの書きかけを残す
+  assert_eq(p.open_sent("c", "b の次", narrow=false), true)
+  p.show(Thread("b"), "")
+  assert_eq(
+    reply_draft_of(p),
+    "b の次",
+    msg="送って替わった前のやりとり",
+  )
 }
