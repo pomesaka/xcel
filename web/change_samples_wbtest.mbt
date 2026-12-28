@@ -210,6 +210,20 @@ fn sample_change(kind : @view.ChangeKind) -> @view.Change {
       })
     Sheets => sheets_change(Add(name="S"))
     Fix => fix_change(Some("S"), [("S", "B2", true)])
+    Replace => {
+      guard set_change("S", [("B2", Value(Text("ab")), Value(Text("xb")))])
+        is CellValues(set) else {
+        abort("set_change は CellValues を返す")
+      }
+      Replace({
+        set,
+        dry_run: false,
+        replaced: [
+          { at: sample_cell("B2"), before: "ab", after: "xb", count: 1, },
+        ],
+        kept: [],
+      })
+    }
   }
 }
 

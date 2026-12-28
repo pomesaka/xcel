@@ -24,6 +24,23 @@ test "parse_remote: set、changes、save の引数" {
     ),
     (["changes", "b.xlsx"], "b.xlsx GET /api/changes -"),
     (
+      ["replace", "b.xlsx", "A1:C3", "foo", "bar"],
+      "b.xlsx POST /api/replace {\"sheet\":\"First\",\"range\":\"A1:C3\",\"find\":\"foo\",\"replacement\":\"bar\",\"dry_run\":false}",
+    ),
+    (
+      ["replace", "b.xlsx", "--sheet", "S", "a1:c3", "foo", "", "--dry-run"],
+      "b.xlsx POST /api/replace {\"sheet\":\"S\",\"range\":\"A1:C3\",\"find\":\"foo\",\"replacement\":\"\",\"dry_run\":true}",
+    ),
+    // set と違い、置き換える語の = と ' をそのまま送る（文字の中の語として書く）
+    (
+      ["replace", "b.xlsx", "B2", "x", "=1"],
+      "b.xlsx POST /api/replace {\"sheet\":\"First\",\"range\":\"B2\",\"find\":\"x\",\"replacement\":\"=1\",\"dry_run\":false}",
+    ),
+    (
+      ["replace", "b.xlsx", "B2", "x", "'12"],
+      "b.xlsx POST /api/replace {\"sheet\":\"First\",\"range\":\"B2\",\"find\":\"x\",\"replacement\":\"'12\",\"dry_run\":false}",
+    ),
+    (
       ["set-validation", "b.xlsx", "--index", "0", "{\"type\":\"any\"}"],
       "b.xlsx POST /api/validations {\"sheet\":\"First\",\"rule\":{\"type\":\"any\"},\"index\":0}",
     ),
@@ -289,6 +306,13 @@ test "parse_remote: set、changes、save の引数" {
 test "parse_remote: 引数の誤りを断る" {
   let bad : Array[Array[String]] = [
     ["format", "b", "A1", "--border", "box"],
+    // replace は範囲、探す語、置き換える語の 3 つが要り、空の探す語と同じ語を断る
+    ["replace", "b", "A1", "x"],
+    ["replace", "b", "A1", "x", "y", "z"],
+    ["replace", "b", "x", "a", "b"],
+    ["replace", "b", "A1", "", "b"],
+    ["replace", "b", "A1", "a", "a"],
+    ["replace", "b", "A1", "a", "b", "--nope"],
     // fix は --rule が要り、直せない規則と知らない規則、--sheet の無い --range、--profile を断る
     ["fix", "b"],
     ["fix", "b", "--rule", "omits-adjacent"],
@@ -497,7 +521,20 @@ test "check_server: 渡したブックを開いているサーバーだけを通
 }
 
 ///|
-test "exit_code: 2xx でないか、書けなかったセルがあれば 1。fix は skipped でなく failed があれば 1" {
+/// replace の返事の JSON。replaced と skipped は項目の JSON の文字。
+fn replace_reply(
+  dry_run : Bool,
+  replaced : Array[String],
+  skipped : Array[String],
+) -> String {
+  "{\"version\":1,\"sheet\":\"S\",\"written\":[],\"cells\":[],\"circular\":[],\"dry_run\":\{dry_run},\"matched\":0,\"replacements\":0,\"replaced\":[\{replaced.join(",")}],\"skipped\":[\{skipped.join(",")}]}"
+}
+
+///|
+test "exit_code: 2xx でないか、書けなかったセルがあれば 1。fix は skipped でなく failed があれば 1、replace は置き換えが無いか書けなかったセルがあれば 1" {
+  let one = "{\"at\":\"A1\",\"before\":\"a\",\"after\":\"b\",\"count\":1}"
+  let kept = "{\"at\":\"B1\",\"why\":\"formula\",\"now\":{\"formula\":\"A1\"}}"
+  let merged = "{\"at\":\"B6\",\"why\":\"merged\",\"now\":{\"value\":\"a\"},\"merge\":\"A6:B6\"}"
   let cases : Array[(@view.Route, Int32, String, Int32)] = [
     (Set, 200, "{\"skipped\":[]}", 0),
     (Set, 200, "{\"skipped\":[{\"at\":\"A1\"}]}", 1),
@@ -508,6 +545,16 @@ test "exit_code: 2xx でないか、書けなかったセルがあれば 1。fix
     (Fix, 200, "{\"fixed\":[],\"skipped\":[{\"at\":\"A1\"}],\"failed\":[]}", 0),
     (Fix, 200, "{\"fixed\":[],\"skipped\":[],\"failed\":[{\"at\":\"A1\"}]}", 1),
     (Fix, 409, "{\"error\":\"x\"}", 1),
+    // replace は、置き換えたセルが無いか、set が書けなかったセルがあれば 1。置き換えないと決めたセル（式など）だけなら 0。
+    // dry_run の返事も同じ
+    (Replace, 200, replace_reply(false, [one], []), 0),
+    (Replace, 200, replace_reply(true, [one], []), 0),
+    (Replace, 200, replace_reply(false, [], []), 1),
+    (Replace, 200, replace_reply(false, [], [kept]), 1),
+    (Replace, 200, replace_reply(false, [one], [kept]), 0),
+    (Replace, 200, replace_reply(false, [one], [merged]), 1),
+    (Replace, 200, "{\"replaced\":[]}", 1),
+    (Replace, 400, "{\"error\":\"x\"}", 1),
   ]
   for c in cases {
     assert_eq(exit_code(c.0, c.1, @json.parse(c.2)), c.3, msg=c.2)

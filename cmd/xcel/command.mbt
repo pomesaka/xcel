@@ -216,6 +216,12 @@ let commands : Array[CommandSpec] = [
     kind: ThroughServer,
   },
   {
+    name: "replace",
+    usage: "xcel replace <book> [--sheet S] <範囲> <探す語> <置き換える語> [--dry-run]",
+    summary: "動いている xcel-serve を通して、範囲の文字の値のセルの中の語を置き換える（そのままの一致で、大文字と小文字、全角と半角を区別する。式と数のセルは置き換えず skipped に入れる）。1 回の書き込みで版は 1 つ。--dry-run は置き換える中身だけを返す",
+    kind: ThroughServer,
+  },
+  {
     name: "row-height",
     usage: "xcel row-height <book> [--sheet S] <行>[:<行>] <高さ|default|fit>",
     summary: "動いている xcel-serve を通して、行の高さ（ポイント、409 まで）を変える。default でシートの既定の高さに戻し、fit で中身に合わせる",

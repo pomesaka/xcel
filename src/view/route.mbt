@@ -63,6 +63,8 @@ pub(all) enum Route {
   Format
   /// xcel fix の直し（値と書式を 1 つの版で）
   Fix
+  /// xcel replace の置き換え（範囲の文字の値のセルの、語の置き換え）
+  Replace
   Move
   Sort
   AutoFilter
@@ -109,6 +111,7 @@ pub let routes : ReadOnlyArray[Route] = [
   Set,
   Format,
   Fix,
+  Replace,
   Move,
   Sort,
   AutoFilter,
@@ -170,6 +173,7 @@ pub fn Route::path(self : Route) -> String {
     Set => "/api/set"
     Format => "/api/format"
     Fix => "/api/fix"
+    Replace => "/api/replace"
     Move => "/api/move"
     Sort => "/api/sort"
     AutoFilter => "/api/autofilter"
@@ -232,6 +236,7 @@ pub fn Route::verb(self : Route) -> Method {
     | Set
     | Format
     | Fix
+    | Replace
     | Move
     | Sort
     | AutoFilter
@@ -313,6 +318,8 @@ pub(all) enum ChangeKind {
   Sort
   /// xcel fix の直し（POST /api/fix）。値と書式が 1 つの版で変わる
   Fix
+  /// xcel replace の置き換え（POST /api/replace）。値だけが変わる
+  Replace
 }
 
 ///|
@@ -329,7 +336,8 @@ pub fn ChangeKind::shifts_addresses(self : ChangeKind) -> Bool {
     | Hidden
     | AutoFilter
     | Freeze
-    | Fix => false
+    | Fix
+    | Replace => false
   }
 }
 
@@ -350,6 +358,7 @@ pub fn ChangeKind::event_name(self : ChangeKind) -> String {
     Freeze => "freeze"
     Sort => "sort"
     Fix => "fix"
+    Replace => "replace"
   }
 }
 
@@ -384,6 +393,7 @@ pub let sse_events : ReadOnlyArray[SseEvent] = [
   Changed(Freeze),
   Changed(Sort),
   Changed(Fix),
+  Changed(Replace),
   CommentChanged,
   Saved,
   AgentSeen,

@@ -109,6 +109,29 @@ test "FindQuery::replace: 合う所を左から全部置き換え、先頭の ' 
 }
 
 ///|
+test "FindQuery::replace_text: 先頭の ' も文字として、合う所を左から全部置き換え、数を返す" {
+  // (探す文字, case, 文字, 置き換える文字, 結果)
+  let cases : Array[(String, Bool, String, String, (String, Int32)?)] = [
+    ("a", true, "banana", "X", Some(("bXnXnX", 3))),
+    ("aa", true, "aaa", "b", Some(("ba", 1))),
+    ("a", true, "a", "aa", Some(("aa", 1))),
+    ("a", true, "aa", "aa", Some(("aaaa", 2))),
+    ("an", true, "bAnana", "_", Some(("bAn_a", 1))),
+    ("a*", true, "xa*b", "", Some(("xb", 1))),
+    ("?", true, "a", "x", None),
+    ("𠮷", true, "x𠮷y", "z", Some(("xzy", 1))),
+    ("'", true, "'abc", "", Some(("abc", 1))),
+    ("ABC", true, "abc", "x", None),
+    ("Ａ", true, "A", "x", None),
+    ("z", true, "abc", "x", None),
+  ]
+  for c in cases {
+    let q = find_q(c.0, match_case=c.1)
+    assert_eq(q.replace_text(c.2, c.3), c.4, msg="\{c.0} in \{c.2}")
+  }
+}
+
+///|
 /// A1=1234.5（#,##0.00）、B1==A1*2（2469）、A3=文字 00123、E1==SEQUENCE(3)、E2:E3 はこぼれた 2 と 3。
 fn find_book() -> (@core.Workbook, @core.Sheet) {
   let wb = @core.Workbook::new()

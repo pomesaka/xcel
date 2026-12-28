@@ -16,6 +16,7 @@ pub(all) enum Change {
   Freeze(FreezeReply)
   Sort(SortReply)
   Fix(FixReply)
+  Replace(ReplaceReply)
 }
 
 ///|
@@ -34,6 +35,7 @@ pub fn Change::kind(self : Change) -> ChangeKind {
     Freeze(_) => Freeze
     Sort(_) => Sort
     Fix(_) => Fix
+    Replace(_) => Replace
   }
 }
 
@@ -54,6 +56,7 @@ pub fn Change::to_json(self : Change) -> Json {
     Freeze(r) => r.to_json()
     Sort(r) => r.to_json()
     Fix(r) => r.to_json()
+    Replace(r) => r.to_json()
   }
 }
 
@@ -75,11 +78,21 @@ pub fn Change::of_json(kind : ChangeKind, j : Json) -> Result[Change, String] {
     Freeze => FreezeReply::of_json(j).map(r => Change::Freeze(r))
     Sort => SortReply::of_json(j).map(r => Change::Sort(r))
     Fix => FixReply::of_json(j).map(r => Change::Fix(r))
+    Replace => ReplaceReply::of_json(j).map(r => Change::Replace(r))
   }
   match read {
     Ok(c) if c.shifts_addresses() && c.layout() is None =>
       Err("same_rows が無い")
     _ => read
+  }
+}
+
+///|
+/// 値の書き込みの返事。set と、set と同じ道で書く置き換え（Replace の set）は、画面が同じに受ける。ほかの種類は None。
+pub fn Change::cell_values(self : Change) -> SetReply? {
+  match self {
+    CellValues(r) | Replace({ set: r, .. }) => Some(r)
+    _ => None
   }
 }
 
@@ -100,6 +113,7 @@ pub fn Change::version(self : Change) -> Int32 {
     Freeze(r) => r.version
     Sort(r) => r.version
     Fix(r) => r.version
+    Replace(r) => r.set.version
   }
 }
 
