@@ -53,34 +53,33 @@ async fn main {
   }
   let token = load_token()
   let t0 = @env.now()
-  let (file, opened) = match source {
+  let opened = match source {
     Demo =>
-      (
-        "demo.xlsx",
-        Opened::Built(
-          demo_book(
-            env_int("XCEL_DEMO_ROWS", 1200),
-            env_int("XCEL_DEMO_COLS", 700),
-          ),
+      Opened::Built(
+        demo_book(
+          env_int("XCEL_DEMO_ROWS", 1200),
+          env_int("XCEL_DEMO_COLS", 700),
         ),
       )
     Path(path) => {
+      // 大きなブックは開くのに時間がかかるので、読む前に断る（記録を書く前にもう一度照らす）
+      refuse_if_open(@local.resolve(path), token)
       let bytes = @fs.read_binary(path) catch {
         e => die("ブックのファイルを読めない: \{e}")
       }
       let book = @xlsx.Book::open(bytes) catch {
         e => die("xlsx として読めない: \{e}")
       }
-      (base_name(path), Opened::File(path=@local.resolve(path), book~))
+      Opened::File(place=BookPlace::at(@local.resolve(path)), book~)
     }
   }
   // 表示の形式の地域は、CLI がファイルを読むときと同じ手元の環境で決める
   opened.workbook().styles.set_locale(@local.locale())
   let t1 = @env.now()
-  let state = State::new(file, opened, now)
+  let state = State::new(opened, now)
   let edits = Edits::new()
   let shots = ShotTickets::new()
-  let comments = CommentHub::open(opened.path(), local_utc_offset())
+  let comments = CommentHub::open(opened.place(), local_utc_offset())
   let t2 = @env.now()
   let hosts = ["127.0.0.1:\{port}", "localhost:\{port}"]
   let server = @http.Server(
@@ -91,8 +90,18 @@ async fn main {
   // 取り消しで defer が走って消える（moonbitlang/async の set_global_cancellation_signals の既定。1.0.0-rc1、
   // scripts/channel-e2e.py が SIGTERM で確かめる）。SIGKILL で残った記録は、チャネルが PID で見分けて読まない。
   // その PID がほかのプロセスに使い回されると、次にこのポートで起動するまで、チャネルはつながらないログを出し続ける
+  // 名前の変更（BookPlace::rename）は、この記録の book も書き直す
+  // 開いている間に、ほかのサーバーが同じブックを開いて記録を書いていれば断る（2 つを同時に起動したとき）
+  if opened.path() is Some(p) {
+    refuse_if_open(p, token)
+  }
   let record = match @local.servers_dir() {
-    Some(dir) => Some(@local.register_server(dir, port, opened.path()))
+    Some(dir) => {
+      if opened.place() is Some(place) {
+        place.record = Some((dir, port))
+      }
+      Some(@local.register_server(dir, port, opened.path()))
+    }
     None => None
   }
   defer (if record is Some(p) { @fs.remove(p, allow_missing=true) })
@@ -292,6 +301,14 @@ async fn main {
             saved_version: edits.version.saved,
           }
           state.broadcast(@view.SseEvent::Saved.frame(saved.to_json()))
+        }
+        send_json(conn, status, j.stringify())
+      }
+      BookRename => {
+        guard read_text(conn) is Some(body) else { return }
+        let (status, j, event) = rename_reply(state, body)
+        if event is Some(data) {
+          state.broadcast(@view.SseEvent::Renamed.frame(data))
         }
         send_json(conn, status, j.stringify())
       }
@@ -573,6 +590,37 @@ fn parse_args(args : Array[String]) -> Result[Source, String] {
       Err("開く .xlsx のパスを渡す（試作のブックは --demo）")
     _ => Err("引数が多い。ブックのパスを 1 つだけ渡す")
   }
+}
+
+///|
+/// 動いているほかのサーバーが book（resolve の形）を開いていれば、起動を断って終わる。開いているかは CLI と同じく
+/// サーバーに聞いて決める（@local.ask_servers）。まだ記録を書いていないので、このサーバーは数えない。
+async fn refuse_if_open(book : String, token : String) -> Unit {
+  let asked = @local.ask_servers(@local.running_servers(), token)
+  if already_open(asked.servers, book) is Some(m) {
+    die(m)
+  }
+}
+
+///|
+/// 動いているサーバー running（@local.ask_servers が答えを聞いたもの）のどれかが book（resolve の形）を開いていれば、起動を断る文。
+/// WHY 断る: 2 つのサーバーが同じブックを開くと、片方の保存がもう片方の変更を消し、CLI はどちらに書くかを決められない
+/// （cmd/xcel の lookup_port は読むコマンドも断る）。2 つを同時に起動すると、記録を書く前の照らし直しの間に
+/// どちらも通ることがまだある。
+fn already_open(
+  running : Array[@local.RunningServer],
+  book : String,
+) -> String? {
+  let ports = match @local.lookup_server(running, book) {
+    Missing(_) => return None
+    Found(s) => [s.port]
+    Duplicated(list) => list.map(s => s.port)
+  }
+  let at = ports.map(p => p.to_string()).join("、")
+  Some(
+    "\{book} は、動いている xcel-serve（ポート \{at}）が開いている。" +
+    "そのサーバーを使うか、止めてから起動する",
+  )
 }
 
 ///|

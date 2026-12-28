@@ -222,3 +222,87 @@ pub fn SavedEvent::of_json(j : Json) -> Result[SavedEvent, String] {
   }
   Ok({ version, saved_version, })
 }
+
+///|
+/// POST /api/book/rename の返事。path は新しい xlsx の絶対パス、file はそのファイル名、moved は動かしたファイル
+/// （元, 先。xlsx が先頭）。warning は、動かしたがサーバーの記録を書き直せなかったときの知らせ。
+#derive(Eq, Debug)
+pub(all) struct RenameReply {
+  path : String
+  file : String
+  moved : Array[(String, String)]
+  warning : String?
+}
+
+///|
+pub fn RenameReply::to_json(self : RenameReply) -> Json {
+  let o : Map[String, Json] = {
+    "path": Json::string(self.path),
+    "file": Json::string(self.file),
+    "moved": Json::array(
+      self.moved.map(m => { "from": Json::string(m.0), "to": Json::string(m.1) }),
+    ),
+  }
+  if self.warning is Some(w) {
+    o["warning"] = Json::string(w)
+  }
+  Json::object(o)
+}
+
+///|
+pub fn RenameReply::of_json(j : Json) -> Result[RenameReply, String] {
+  guard j is Object(o) else {
+    return Err("返事がオブジェクトでない")
+  }
+  let { path, file, } = match RenamedEvent::of_json(j) {
+    Ok(e) => e
+    Err(m) => return Err(m)
+  }
+  guard o.get("moved") is Some(Array(list)) else {
+    return Err("moved が配列でない")
+  }
+  let moved : Array[(String, String)] = []
+  for m in list {
+    guard m is Object(mo) &&
+      reply_text(mo, "from") is Ok(from) &&
+      reply_text(mo, "to") is Ok(to) else {
+      return Err("moved の 1 件が {from, to} でない")
+    }
+    moved.push((from, to))
+  }
+  let warning = match o.get("warning") {
+    None => None
+    Some(String(w)) => Some(w)
+    Some(_) => return Err("warning が文字でない")
+  }
+  Ok({ path, file, moved, warning, })
+}
+
+///|
+/// event: renamed の data。開いているブックの新しい絶対パスとファイル名。名前の変更は版を上げない。
+#derive(Eq, Debug)
+pub(all) struct RenamedEvent {
+  path : String
+  file : String
+}
+
+///|
+pub fn RenamedEvent::to_json(self : RenamedEvent) -> Json {
+  { "path": Json::string(self.path), "file": Json::string(self.file) }
+}
+
+///|
+pub fn RenamedEvent::of_json(j : Json) -> Result[RenamedEvent, String] {
+  guard j is Object(o) else {
+    return Err("data がオブジェクトでない")
+  }
+  let path = match reply_text(o, "path") {
+    Ok(v) => v
+    Err(m) => return Err(m)
+  }
+  let file = match reply_text(o, "file") {
+    Ok(v) => v
+    Err(m) => return Err(m)
+  }
+  Ok({ path, file, })
+}

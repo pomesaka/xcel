@@ -294,7 +294,7 @@ fn link_state() -> State {
     ),
   )
   let book = @xlsx.Book::open(bytes) catch { e => abort("\{e}") }
-  State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024.0)
+  State::new(File(place=BookPlace::at("/w/b.xlsx"), book~), 46024.0)
 }
 
 ///|
@@ -382,7 +382,7 @@ fn closed_table_state() -> State {
     }
   }
   wb.add_sheet(d) |> ignore
-  State::new("t.xlsx", Built(wb), 46024.0)
+  State::new(Built(wb), 46024.0)
 }
 
 ///|

@@ -69,3 +69,48 @@ test "SaveReply と SavedEvent: 同じ値に読み、版の食い違う保存の
   assert_eq(@view.SavedEvent::of_json(saved.to_json()), Ok(saved))
   assert_true(@view.SavedEvent::of_json({ "version": 5 }) is Err(_))
 }
+
+///|
+test "RenameReply と RenamedEvent: 同じ値に読み、欠けた欄は失敗にする" {
+  let reply : @view.RenameReply = {
+    path: "/w/c.xlsx",
+    file: "c.xlsx",
+    moved: [
+      ("/w/b.xlsx", "/w/c.xlsx"),
+      ("/w/b.xlsx.xcel.json", "/w/c.xlsx.xcel.json"),
+    ],
+    warning: None,
+  }
+  assert_eq(@view.RenameReply::of_json(reply.to_json()), Ok(reply))
+  let warned = { ..reply, warning: Some("記録を書き直せない"), }
+  assert_eq(@view.RenameReply::of_json(warned.to_json()), Ok(warned))
+  let event : @view.RenamedEvent = { path: "/w/c.xlsx", file: "c.xlsx", }
+  assert_eq(@view.RenamedEvent::of_json(event.to_json()), Ok(event))
+  let bad : Array[(String, Json)] = [
+    ("path が無い", { "file": "c.xlsx", "moved": [] }),
+    ("file が無い", { "path": "/w/c.xlsx", "moved": [] }),
+    // 返事は moved を持つ（event の data は返事として読まない）
+    ("moved が無い", { "path": "/w/c.xlsx", "file": "c.xlsx" }),
+    (
+      "moved が配列でない",
+      { "path": "/w/c.xlsx", "file": "c.xlsx", "moved": "x" },
+    ),
+    (
+      "moved の to が無い",
+      {
+        "path": "/w/c.xlsx",
+        "file": "c.xlsx",
+        "moved": [{ "from": "/w/b.xlsx" }],
+      },
+    ),
+    (
+      "warning が文字でない",
+      { "path": "/w/c.xlsx", "file": "c.xlsx", "moved": [], "warning": 1 },
+    ),
+    ("オブジェクトでない", Json::string("x")),
+  ]
+  for c in bad {
+    assert_true(@view.RenameReply::of_json(c.1) is Err(_), msg=c.0)
+  }
+  assert_true(@view.RenamedEvent::of_json({ "path": "/w/c.xlsx" }) is Err(_))
+}

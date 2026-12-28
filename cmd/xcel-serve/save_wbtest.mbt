@@ -9,7 +9,7 @@ fn file_state(rows : String) -> (State, Bytes) {
     ),
   )
   let book = @xlsx.Book::open(bytes) catch { e => abort("\{e}") }
-  (State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024.0), bytes)
+  (State::new(File(place=BookPlace::at("/w/b.xlsx"), book~), 46024.0), bytes)
 }
 
 ///|
@@ -92,8 +92,8 @@ test "save: full_calc_on_load は、計算できない式の値が古いまま�
 ///|
 test "save: 何も書いていなければ、開いたときと同じバイト列を書く" {
   let (s, original) = file_state(calc_rows("Z9+1"))
-  let (path, bytes) = save_bytes(s).unwrap()
-  assert_eq(path, "/w/b.xlsx")
+  let (place, bytes) = save_bytes(s).unwrap()
+  assert_eq(place.path, "/w/b.xlsx")
   assert_eq(bytes, original)
 }
 

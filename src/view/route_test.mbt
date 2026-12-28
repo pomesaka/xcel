@@ -39,6 +39,7 @@ fn spelled(r : @view.Route) -> String {
     ChangesClear => "Post /api/changes/clear"
     AgentChangesClear => "Post /api/agent-changes/clear"
     Save => "Post /api/save"
+    BookRename => "Post /api/book/rename"
     Set => "Post /api/set"
     Format => "Post /api/format"
     Fix => "Post /api/fix"
@@ -83,7 +84,7 @@ fn spelled(r : @view.Route) -> String {
 
 ///|
 /// spelled の腕の数。
-let spelled_arms = 56
+let spelled_arms = 57
 
 ///|
 test "Route::path と verb は、これまでの口の綴りを変えず、routes はどの口も持つ" {
@@ -107,6 +108,7 @@ test "Route::parse: 知らない path と、メソッドだけが違う口は No
     (Post, "/api/book"),
     (Post, "/api/cols/move"),
     (Get, "/api/book/"),
+    (Get, "/api/book/rename"),
     (Get, "/"),
   ]
   for c in cases {
@@ -155,12 +157,13 @@ fn sse_spelled(e : @view.SseEvent) -> String {
     CommentChanged => "comment"
     Saved => "saved"
     AgentSeen => "agent-seen"
+    Renamed => "renamed"
   }
 }
 
 ///|
 /// sse_spelled の腕の数。
-let sse_event_arms = 17
+let sse_event_arms = 18
 
 ///|
 test "SseEvent: 画面が聞く event はどの種類も持ち、名前を変えず、名前から読み戻せる" {

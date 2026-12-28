@@ -145,3 +145,12 @@ fn save_failure_text(status : Int32, j : Json) -> String {
       "xcel-serve が読めない返事を返した。xcel-serve の端末に出た誤りを確かめる"
   }
 }
+
+///|
+/// event: renamed で届いた新しい名前を持ち、帯のファイル名とタブの題を直す。保存していない印はそのまま（名前の変更は保存しない）。
+fn take_renamed(app : App, r : @view.RenamedEvent) -> Unit {
+  app.book.file = r.file
+  app.book.path = r.path
+  set_file_name(r.file)
+  render_save(app)
+}

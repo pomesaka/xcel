@@ -80,7 +80,7 @@ test "find_reply: 合うセルは @view.cell_write_limit 件までで、超え�
     z.set({ row: i, col: 0, }, @core.Cell::new(Text("x"))) |> ignore
   }
   wb.add_sheet(z) |> ignore
-  let s = State::new("t.xlsx", Built(wb), 46024.0)
+  let s = State::new(Built(wb), 46024.0)
   let (_, j) = find_of(s, [("q", "x")])
   assert_eq(found_ats(j).length(), @view.cell_write_limit)
   assert_true(j is Object(o) && o.get("truncated") is Some(True))

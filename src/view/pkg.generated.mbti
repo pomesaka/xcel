@@ -1320,6 +1320,24 @@ pub(all) enum RemovedSpan {
 pub fn RemovedSpan::top_left(Self) -> @core.CellRef
 
 #derive(Eq, @debug.Debug)
+pub(all) struct RenameReply {
+  path : String
+  file : String
+  moved : Array[(String, String)]
+  warning : String?
+}
+pub fn RenameReply::of_json(@json.Json) -> Result[Self, String]
+pub fn RenameReply::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RenamedEvent {
+  path : String
+  file : String
+}
+pub fn RenamedEvent::of_json(@json.Json) -> Result[Self, String]
+pub fn RenamedEvent::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
 pub(all) struct ReplaceBody {
   sheet : String
   range : @core.Range
@@ -1412,6 +1430,7 @@ pub(all) enum Route {
   ChangesClear
   AgentChangesClear
   Save
+  BookRename
   Set
   Format
   Fix
@@ -1778,6 +1797,7 @@ pub(all) enum SseEvent {
   CommentChanged
   Saved
   AgentSeen
+  Renamed
 }
 pub fn SseEvent::frame(Self, @json.Json) -> String
 pub fn SseEvent::name(Self) -> String

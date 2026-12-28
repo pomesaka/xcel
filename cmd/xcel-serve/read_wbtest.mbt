@@ -164,7 +164,7 @@ test "POST /api/read: drawing は、行の挿入とシートの名前の変更�
   let book = @xlsx.Book::open(@testbook.build(parts)) catch {
     err => abort("\{err}")
   }
-  let s = State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024)
+  let s = State::new(File(place=BookPlace::at("/w/b.xlsx"), book~), 46024)
   let e = Edits::new()
   let cs = @comment.Comments::new()
   let ask = (sheet : String) => {

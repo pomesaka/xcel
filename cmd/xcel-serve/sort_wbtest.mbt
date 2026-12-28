@@ -27,7 +27,7 @@ fn sort_state() -> State {
   |> ignore
   wb.add_sheet(d) |> ignore
   wb.add_sheet(t) |> ignore
-  let s = State::new("t.xlsx", Built(wb), 46024.0)
+  let s = State::new(Built(wb), 46024.0)
   s.calc.recalc_all() |> ignore
   s
 }
@@ -431,7 +431,7 @@ test "保存で書き戻せない並べ替えは、ファイルのブックで�
     ),
   )
   let book = @xlsx.Book::open(bytes) catch { err => abort("\{err}") }
-  let s = State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024)
+  let s = State::new(File(place=BookPlace::at("/w/b.xlsx"), book~), 46024)
   let e = Edits::new()
   let name = s.book.sheet_at(0).unwrap().name()
   let (status, _, changed) = send_sort(s, e, @comment.Comments::new(), {
