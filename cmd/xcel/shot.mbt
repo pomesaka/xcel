@@ -356,22 +356,23 @@ fn left_profile_message(profile : String, reason : String) -> String {
 }
 
 ///|
-/// profile を消すのに失敗してから elapsed ミリ秒たったとき、もう一度試すか。
-fn retry_remove(elapsed : Int32) -> Bool {
-  elapsed < profile_remove_ms
-}
-
-///|
-/// profile を消す。Helper が書き終えるまで間を置いて試し直し、消せなければ理由の文を返す（投げない）。
-async fn remove_profile(profile : String) -> String? {
+/// profile を消す。Helper が書き終えるまで間を置いて試し直し、最初の失敗から profile_remove_ms を過ぎても消せなければ
+/// 理由の文を返す（投げない）。remove は消す関数、wait は待つ関数（テストが差し替える）。
+async fn remove_profile(
+  profile : String,
+  remove~ : async (String) -> Unit = p => {
+    @fs.remove(p, recursive=true, allow_missing=true)
+  },
+  wait~ : async (Int32) -> Unit noraise = @async.sleep,
+) -> String? {
   let mut elapsed = 0
   while true {
-    @fs.remove(profile, recursive=true, allow_missing=true) catch {
+    remove(profile) catch {
       e => {
-        if !retry_remove(elapsed) {
+        if elapsed >= profile_remove_ms {
           return Some(left_profile_message(profile, "\{e}"))
         }
-        @async.sleep(profile_remove_poll_ms)
+        wait(profile_remove_poll_ms)
         elapsed += profile_remove_poll_ms
         continue
       }

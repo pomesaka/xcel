@@ -829,7 +829,8 @@ test "json_error_at: 標準ライブラリの JSON の誤りの文から、位�
 }
 
 ///|
-test "parse_remote: format の色の誤りを日本語で断る（--border-color は --line と同じく本文の欄の名前で返す）" {
+test "parse_remote: format の --color と --fill の誤りを日本語で断る" {
+  // --border-color は本文の欄の名前で断る。文は src/view の format_test が照らし、ここは引数の誤りの表が断ることだけを見る
   // (引数, 断りの文)
   let cases : Array[(Array[String], String)] = [
     (
@@ -839,14 +840,6 @@ test "parse_remote: format の色の誤りを日本語で断る（--border-color
     (
       ["format", "b", "A1", "--fill", "#FFF"],
       "--fill は #RRGGBB か none: #FFF",
-    ),
-    (
-      ["format", "b", "A1", "--border", "all", "--border-color", "gray"],
-      "border_color は #RRGGBB か none: gray",
-    ),
-    (
-      ["format", "b", "A1", "--border-color", "#D9D9D9"],
-      "border_color は border と一緒に書く",
     ),
   ]
   for c in cases {
