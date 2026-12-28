@@ -581,6 +581,15 @@ bun .claude/skills/verify/drawing/marker_flow.ts server "$HOME/.claude/tmp/xcel-
 - test.xlsx は `INFORMATION!T4` の読めない式（`#GETTING_DATA`）のため、行と列の編集と `move` を断る。編集は ref2-56737.xlsx で確かめる。何も変えない保存も、読めない式のため `xl/workbook.xml` の `calcPr` に `fullCalcOnLoad="1"` が付いて元と `cmp` で違う（ref-56737.xlsx は同じバイト列になる）
 - 保存の後は、`unzip -Z1 <元> | rg '^xl/externalLinks/'` の部品ごとに `unzip -p` で元と `cmp` する。`[Content_Types].xml` は `unzip -p <ブック> '\[Content_Types\].xml'` と括弧を逃がす（そのままでは `filename not matched`）
 
+## 罫線の色、リンクの印、replace、削除とコメント、表の続き、サーバーの見つけ方、rename-book、channels、shot
+
+流れは `.claude/skills/verify/flows/` にある。ブックは `python3 -I .claude/skills/verify/flows/make_tbl_book.py <work> <名前>`（S に表 A1:C4 と閉じの線、E10:E12 に HYPERLINK、H1:H4 に replace の語と式、Two に値。styles.xml あり）。`<木>` は release でビルドした木。どれも `PASS`/`FAIL` の行と、最後に `ALL PASS` か `<n> FAILED` を出す。
+
+- CLI と HTTP: `sh .claude/skills/verify/flows/cli_recent.sh <木> <work> <ポート>`（`<ポート>` から 2 つを使い、サーバーを自分で起動して止める）。`XCEL_PORT` を付けずに打ち、ブックのパスからサーバーを見つけるかも同時に見る
+- 画面: ブックを作って `xcel-serve` を起動してから `node .claude/skills/verify/flows/screen_border_link_rename.js <木> <ポート> <work> <ブック名> <画像の置き場>`（版は `XCEL_VERIFY_REV`）。`#grid` の画素で、`--border-color #D9D9D9` の線（目盛り線の色と違う）、赤の外枠、リンクのセルの左下の青い三角を数え、続けて `rename-book` の後の `#file` と `document.title` を見る。名前を変えるので、流すたびにブックを作り直す。`#D9D9D9` の線は目盛り線に近い色で、screenshot を目で見ても見分けにくい。判定は画素の数で行う
+- channels: `python3 -I .claude/skills/verify/flows/channels_all_servers.py <木> <work> <ポート1> <ポート2>`。`HOME=<work>/home` で 2 台とチャネル 1 つを起こすので、ほかのセッションのサーバーには聞かない。空の HOME で 2 台を同時に起動すると、両方がトークンを作り、片方が 401 になる（流れは 1 台ずつ起動する）
+- 本物の `~/.cache/xcel/servers` で `xcel channels` を打つと、ほかのセッションの `xcel-serve` にも聞く（読むだけ）。サーバーの見つからない `xcel set` の誤りの文には、ほかのセッションが開いているブックの絶対パスが全部入る
+
 ## 片付け
 
 ```sh
