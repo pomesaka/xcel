@@ -45,6 +45,7 @@ test "rules_json と rules_markdown: 登録の順に、名前、単位、直す�
     "leading-decimal-point", "missing-thousands-separator", "unit-in-cell", "italic-or-underline",
     "unstyled-link", "heavy-borders", "low-contrast", "column-too-wide", "too-many-lines",
     "row-height-off", "text-clipped", "wrap-bottom-aligned", "number-in-text-column",
+    "doubled-bottom-border",
   ]
   assert_eq(names(@view.rules_json(None)), [..formulas, ..both, ..report_only])
   assert_eq(names(@view.rules_json(Some(Default))), formulas)
@@ -94,7 +95,7 @@ test "rules_json と rules_markdown: 登録の順に、名前、単位、直す�
     md.contains("| `low-contrast` | sheet | propose |  | ○ |  |\n"),
     msg=md,
   )
-  assert_eq(md.split("\n").count(), 21 + 3)
+  assert_eq(md.split("\n").count(), 22 + 3)
 }
 
 ///|

@@ -51,6 +51,8 @@ pub(all) enum CheckRule {
   WrapBottomAligned
   /// 文字の多い連なりに、標準の揃え（右に寄る）の数がある
   NumberInTextColumn
+  /// 同じ書式の 2 行の両方に、表を閉じる下の線がある（insert-rows で最後の行の書式を写した後など）
+  DoubledBottomBorder
 }
 
 ///|
@@ -206,6 +208,13 @@ pub fn CheckRule::spec(self : CheckRule) -> RuleSpec {
         fix: Fixes,
         profiles: report,
       }
+    DoubledBottomBorder =>
+      {
+        name: "doubled-bottom-border",
+        unit: Row,
+        fix: Fixes,
+        profiles: report,
+      }
   }
 }
 
@@ -234,6 +243,7 @@ pub fn CheckRule::all() -> Array[CheckRule] {
     TextClipped,
     WrapBottomAligned,
     NumberInTextColumn,
+    DoubledBottomBorder,
   ]
 }
 

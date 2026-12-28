@@ -66,6 +66,7 @@ test "restored_lists: 書いたセルと書かなかったセルに sheet を足
     skipped: [{ at: at("B2"), now: Value(Number(4.0)), why: Changed, }],
     cells: [],
     renamed: [],
+    hints: [],
     bumped: None,
   }
   let restored = restored_lists([
