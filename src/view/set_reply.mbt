@@ -37,7 +37,7 @@ pub fn TableRename::of_json(j : Json) -> Result[TableRename, String] {
 
 ///|
 /// POST /api/set の返事（event: change の値の書き込みの data も同じ形）。サーバーは to_json で書き、画面は of_json で読む。
-/// `{"version", "sheet", "written", "skipped", "cells": [{"at", "text"}], "circular", "renamed"?}`
+/// `{"version", "sheet", "written", "skipped", "cells": [{"at", "text"}], "circular", "renamed"?, "hints"?}`
 #derive(Eq, Debug)
 pub(all) struct SetReply {
   version : Int32
@@ -49,6 +49,8 @@ pub(all) struct SetReply {
   /// circular_json の形
   circular : Json
   renamed : Array[TableRename]
+  /// 書き込みを変えない知らせ（set_hints）。空なら JSON に書かない
+  hints : Array[SetHint]
 }
 
 ///|
@@ -68,6 +70,9 @@ pub fn SetReply::to_json(self : SetReply) -> Json {
   }
   if !self.renamed.is_empty() {
     o["renamed"] = Json::array(self.renamed.map(r => r.to_json()))
+  }
+  if !self.hints.is_empty() {
+    o["hints"] = Json::array(self.hints.map(h => h.to_json()))
   }
   Json::object(o)
 }
@@ -112,5 +117,18 @@ pub fn SetReply::of_json(j : Json) -> Result[SetReply, String] {
     Ok(l) => l
     Err(m) => return Err(m)
   }
-  Ok({ version: v.to_int(), sheet, written, skipped, cells, circular, renamed, })
+  let hints = match list_of(o, "hints", SetHint::of_json) {
+    Ok(l) => l
+    Err(m) => return Err(m)
+  }
+  Ok({
+    version: v.to_int(),
+    sheet,
+    written,
+    skipped,
+    cells,
+    circular,
+    renamed,
+    hints,
+  })
 }

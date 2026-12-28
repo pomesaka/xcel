@@ -1,6 +1,7 @@
 ///|
 /// 書式の番号の見た目。画面の格子（grid.mbt）、打つ先のセルの書式（cell_format.mbt）、xcel check の規則が、同じ引き方で
 /// 読む。表に無い番号（壊れたブックの s 属性）は既定の見た目にする。
+#derive(Eq)
 priv struct Look {
   font : @core.Font
   fill : @core.Fill

@@ -955,3 +955,98 @@ test "number-in-text-column: 空のセルで区切った連なりで文字が数
   ])
   assert_eq(only(wb, NumberInTextColumn), ["S A:A 3 [A6:A7,A9]", "S C:C 1 [C3]"])
 }
+
+///|
+/// doubled-bottom-border のテストの行の書式。D は左の細い線だけ（下の辺なし）、T は左と下の細い線、L は左の細い線と
+/// 下の中の線（閉じの線）、M は L に表示の形式を足したもの、H は L の右にも線のある見出し。
+fn bottom_styles(wb : @core.Workbook) -> Map[String, Int32] {
+  let side = (s : @core.LineStyle) => {
+    Some(@core.BorderSide::{ style: s, color: None, })
+  }
+  let left = { ..@core.Border::none(), left: side(Thin), }
+  let l = bordered(wb, { ..left, bottom: side(Medium), })
+  {
+    "D": bordered(wb, left),
+    "T": bordered(wb, { ..left, bottom: side(Thin), }),
+    "L": l,
+    "M": wb.styles.with_format(l, num_fmt("0.00")).unwrap().value,
+    "H": bordered(wb, { ..left, right: side(Thin), bottom: side(Medium), }),
+  }
+}
+
+///|
+/// 1 行目から rows の順に、A 列（cols が 2 なら A と B）へ書式の名前の行を書いたブック。
+fn bottom_book(rows : Array[String], cols~ : Int32 = 1) -> @core.Workbook {
+  let wb = one_sheet([])
+  let st = bottom_styles(wb)
+  for r, kinds in rows {
+    for c in 0..<cols {
+      let k = kinds.get_char(c.min(kinds.length() - 1)).unwrap().to_string()
+      let at = @core.CellRef::{ row: r, col: c, }.to_a1()
+      put(wb, at, Text("x"), st.get(k).unwrap())
+    }
+  }
+  wb
+}
+
+///|
+test "doubled-bottom-border: 同じ書式の 2 行の上の行に、内側と違う閉じの線がある" {
+  let cases : Array[(String, Array[String], Array[String])] = [
+    (
+      "内側に線の無い表の閉じの線が 2 本",
+      ["D", "D", "L", "L"],
+      ["S 3:3 1 [A3]"],
+    ),
+    ("内側が細い線", ["T", "T", "L", "L"], ["S 3:3 1 [A3]"]),
+    (
+      "足した行に表示の形式が付いても当たる",
+      ["D", "L", "M"],
+      ["S 2:2 1 [A2]"],
+    ),
+    (
+      "3 行続くと、最後の行のほかを全部当てる",
+      ["D", "L", "L", "L"],
+      ["S 2:2 1 [A2]", "S 3:3 1 [A3]"],
+    ),
+    ("1 行目は当たらない", ["L", "L"], []),
+    ("下の行の書式が違う", ["D", "L", "D"], []),
+    ("全部の行に同じ下線", ["T", "T", "T"], []),
+    ("下の辺の無い行は当たらない", ["D", "D", "D"], []),
+    (
+      "見出しの下の最初のデータ行は当たらない",
+      ["H", "T", "T", "L"],
+      [],
+    ),
+    ("閉じの線が 1 本なら当たらない", ["D", "D", "L"], []),
+  ]
+  for c in cases {
+    let (name, rows, want) = c
+    assert_eq(only(bottom_book(rows), DoubledBottomBorder), want, msg=name)
+  }
+  // 1 行の中で当たる列は横に続いた範囲にまとめ、行の単位で 1 件
+  assert_eq(
+    only(bottom_book(["DD", "LL", "LL"], cols=2), DoubledBottomBorder),
+    ["S 2:2 2 [A2:B2]"],
+  )
+  // A は当たり B は当たらない（B は下の行の書式が違う）
+  assert_eq(
+    only(bottom_book(["DD", "LL", "LD"], cols=2), DoubledBottomBorder),
+    ["S 2:2 1 [A2]"],
+  )
+  let wb = bottom_book(["D", "L", "L"])
+  let found = @view.suggestions(hyperlinks=_ => [], wb, {
+      ..@view.CheckOptions::default(),
+      rules: [DoubledBottomBorder],
+      no_rules: [InconsistentFormula, OmitsAdjacent],
+    }).found
+  assert_eq(found.map(s => s.to_json()), [
+    {
+      "rule": "doubled-bottom-border",
+      "sheet": "S",
+      "at": "2:2",
+      "count": 1,
+      "samples": ["A2"],
+      "fix": "fix",
+    },
+  ])
+}

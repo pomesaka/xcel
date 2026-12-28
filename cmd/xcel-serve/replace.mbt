@@ -44,6 +44,7 @@ fn handle_replace(
     cells: [],
     circular: state.circular_json(),
     renamed: [],
+    hints: [],
   }
   if req.dry_run || plan.edits.is_empty() {
     let reply : @view.ReplaceReply = {

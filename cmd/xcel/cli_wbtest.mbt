@@ -259,6 +259,8 @@ test "引数の誤りと読めないブックは UsageError か XlsxError" {
     ["table", "b", "--with-empty-formulas"],
     ["read", "b", "--with-empty-formulas=1"],
     ["read", "b", "--with-empty-formulas", "--with-empty-formulas"],
+    ["read", "b", "--with-format=1"],
+    ["read", "b", "--with-format", "--with-format"],
     ["read", "b", "--sheet", "--range", "A1"],
     ["diff", "a"],
     ["diff", "a", "b", "c"],
@@ -726,6 +728,23 @@ test "read: 式の結果が空の文字列のセルは --with-empty-formulas で
     Some("A1"),
     Some("B1"),
   ])
+}
+
+///|
+test "read --with-format: ファイルから読んでも、書式だけのセルを書式と一緒に出す" {
+  let j = @json.parse(
+    execute(local_args(["read", "b", "--with-format"]), _ => @testbook.sample()).stdout,
+  )
+  guard field(j, "cells") is Some(Array(cells)) else { fail(j.stringify()) }
+  let formatted = cells.filter(c => c is Object(o) && o.contains("format"))
+  assert_true(formatted.length() > 0, msg=j.stringify())
+  let plain = @json.parse(
+    execute(local_args(["read", "b"]), _ => @testbook.sample()).stdout,
+  )
+  guard field(plain, "cells") is Some(Array(plain_cells)) else { fail("") }
+  assert_true(
+    plain_cells.iter().all(c => !(c is Object(o) && o.contains("format"))),
+  )
 }
 
 ///|

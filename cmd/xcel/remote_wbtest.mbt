@@ -603,6 +603,7 @@ test "read_exit: 断った返事は標準エラーに出して 1、循環を見�
     sheet=None,
     range=None,
     with_empty_formulas=false,
+    with_format=false,
   )
   let found : Json = { "circular": [{ "sheet": "S", "at": "A1" }] }
   // (名前, 問い, 状態, 返事, 終了コードと標準エラーに出すか)

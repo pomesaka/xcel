@@ -141,6 +141,8 @@ pub fn font_color_name(@core.FontColorPatch) -> String?
 
 pub let font_px : Double
 
+pub fn format_json(@core.Workbook, Int32) -> @json.Json?
+
 pub fn formula_refs(String) -> Array[FormulaRef]
 
 pub fn formula_text(@core.Formula) -> String
@@ -314,6 +316,8 @@ pub fn rule_key(RuleOp) -> String
 pub fn rules_json(Profile?) -> @json.Json
 
 pub fn rules_markdown() -> String
+
+pub fn set_hints(@core.Workbook, @core.Sheet, Array[Written]) -> Array[SetHint]
 
 pub fn sets_row_height(Int32) -> Bool
 
@@ -677,6 +681,7 @@ pub(all) enum CheckRule {
   TextClipped
   WrapBottomAligned
   NumberInTextColumn
+  DoubledBottomBorder
 }
 pub fn CheckRule::all() -> Array[Self]
 pub fn CheckRule::parse(String) -> Self?
@@ -1249,7 +1254,7 @@ pub(all) enum ReadOrigin {
 #derive(Eq, @debug.Debug)
 pub(all) enum ReadQuery {
   Sheets
-  Read(sheet~ : String?, range~ : @core.Range?, with_empty_formulas~ : Bool)
+  Read(sheet~ : String?, range~ : @core.Range?, with_empty_formulas~ : Bool, with_format~ : Bool)
   Table(sheet~ : String?, header~ : HeaderRows?, range~ : @core.Range?, key~ : String?, xwb~ : Bool)
   Cf(sheet~ : String?, range~ : @core.Range?, header_row~ : Int32?, rule~ : Int32?)
   CfRules(sheet~ : String?)
@@ -1533,6 +1538,15 @@ pub(all) struct SetBody {
 pub fn SetBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
+pub(all) struct SetHint {
+  range : @core.Range
+  above : @core.Range
+  text : String
+}
+pub fn SetHint::of_json(@json.Json) -> Result[Self, String]
+pub fn SetHint::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
 pub(all) struct SetReply {
   version : Int32
   sheet : String
@@ -1541,6 +1555,7 @@ pub(all) struct SetReply {
   cells : Array[(@core.CellRef, String)]
   circular : @json.Json
   renamed : Array[TableRename]
+  hints : Array[SetHint]
 }
 pub fn SetReply::of_json(@json.Json) -> Result[Self, String]
 pub fn SetReply::to_json(Self) -> @json.Json
@@ -1820,6 +1835,7 @@ pub(all) enum Suggestion {
   RowHeightOff(sheet~ : String, row~ : Int32, height~ : Double?, fit~ : Double?)
   TextClipped(sheet~ : String, at~ : @core.CellRef)
   WrapBottomAligned(sheet~ : String, row~ : Int32, count~ : Int32, samples~ : Array[@core.Range])
+  DoubledBottomBorder(sheet~ : String, row~ : Int32, count~ : Int32, samples~ : Array[@core.Range])
 }
 pub fn Suggestion::rule(Self) -> CheckRule
 pub fn Suggestion::to_json(Self) -> @json.Json
