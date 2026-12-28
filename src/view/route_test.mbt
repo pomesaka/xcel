@@ -42,6 +42,7 @@ fn spelled(r : @view.Route) -> String {
     Set => "Post /api/set"
     Format => "Post /api/format"
     Fix => "Post /api/fix"
+    Replace => "Post /api/replace"
     Move => "Post /api/move"
     Sort => "Post /api/sort"
     AutoFilter => "Post /api/autofilter"
@@ -82,7 +83,7 @@ fn spelled(r : @view.Route) -> String {
 
 ///|
 /// spelled の腕の数。
-let spelled_arms = 55
+let spelled_arms = 56
 
 ///|
 test "Route::path と verb は、これまでの口の綴りを変えず、routes はどの口も持つ" {
@@ -150,6 +151,7 @@ fn sse_spelled(e : @view.SseEvent) -> String {
     Changed(Freeze) => "freeze"
     Changed(Sort) => "sort"
     Changed(Fix) => "fix"
+    Changed(Replace) => "replace"
     CommentChanged => "comment"
     Saved => "saved"
     AgentSeen => "agent-seen"
@@ -158,7 +160,7 @@ fn sse_spelled(e : @view.SseEvent) -> String {
 
 ///|
 /// sse_spelled の腕の数。
-let sse_event_arms = 16
+let sse_event_arms = 17
 
 ///|
 test "SseEvent: 画面が聞く event はどの種類も持ち、名前を変えず、名前から読み戻せる" {

@@ -149,6 +149,12 @@ test "changed_of_event: 版を上げる変更の種類ごとに、変えた所�
     ),
     // 直すものが無く、本文に sheet も無ければ、知らせるシートが無い
     (fix_change(None, []), None, None),
+    // 置き換えは書いたセルを光らせる
+    (
+      sample_change(Replace),
+      None,
+      Some(("S", ["B2"], After("の語を置き換えた"))),
+    ),
   ]
   // 画面が聞く版を上げる event は、どれも上の見本で読める
   for event in @view.sse_events {
@@ -167,8 +173,15 @@ test "changed_of_event: 版を上げる変更の種類ごとに、変えた所�
 }
 
 ///|
-test "notice_of_event: ほかの書き手の変更を知らせ、一覧に載るのは CLI のセル、行と列、移動、並べ替えと、値の直しだけ" {
-  let listed : Array[@view.ChangeKind] = [CellValues, Lines, Move, Sort, Fix]
+test "notice_of_event: ほかの書き手の変更を知らせ、一覧に載るのは CLI のセル、行と列、移動、並べ替え、置き換えと、値の直しだけ" {
+  let listed : Array[@view.ChangeKind] = [
+    CellValues,
+    Lines,
+    Move,
+    Sort,
+    Fix,
+    Replace,
+  ]
   for event in @view.sse_events {
     guard event is Changed(kind) else { continue }
     let name = event.name()

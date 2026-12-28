@@ -367,6 +367,7 @@ test "clip_after_event: 番地のずれる編集で範囲を捨て、ほかの e
     (Hidden, true),
     (AutoFilter, true),
     (Fix, true),
+    (Replace, true),
     // 固定は番地を変えない
     (Freeze, true),
   ]

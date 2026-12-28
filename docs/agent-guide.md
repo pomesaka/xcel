@@ -280,6 +280,7 @@ xcel shot <book> [--sheet S] [--range A1:I30] [--scale 1-4] --out out.png
 | `xcel set <book> [--sheet S] --cells '<JSON>'` と `--cells -` | 複数のセルに 1 回で書く。JSON は番地と入力のオブジェクト（`{"A1": "=B1", "B2": "'12", "C3": ""}`。入力は 1 セルの `set` に打つ文字と同じで、数も `"12"` のように文字で書き、`""` で消す）。`-` なら同じ JSON を標準入力から読む（UTF-8 で渡す。先頭の BOM は落とす。読めなければ`--cells -: 標準入力を UTF-8 で読めない`で、サーバーにつなぐ前に断る）。空の文字は`{}`と同じく`--cells が空`で断る。1 回の呼び出しは 1 回の書き込みで、版は 1 つだけ上がり、画面のエージェントの変更の一覧でも 1 行になる。1 回に 65,536 セルまで。同じセルを 2 回書く JSON（`"a1"` と `"A1"` も同じセル）は断る。番地と入力の引数、`--key`、`--column`、`--header-rows` とは一緒に使えない。返事は 1 セルの `set` と同じ |
 | `xcel set <book> [--sheet S] --key 見出し=値 --column 見出し [--header-rows N\|N:M] <入力>` | キーの欄がその値の行の、`--column` の欄のセルに書く。見出しとキーの探し方は `xcel table --key` と同じ（見出しの全体か、一意な最下段の見出し。値は `table` が出す文字で比べる）。サーバーが書くときに番地を決めるので、読んだ後に人が行を足しても、書くときの行に当たる。当たる行が無いか 2 つ以上あるとき、欄が複数の列にまたがるときは断る。返事は番地で書いたときと同じで、書いた番地は `written[].at` にある |
 | `xcel format <book> [--sheet S] <範囲> [--num-fmt 書式] [--bold\|--no-bold] [--fill #RRGGBB\|none] [--color #RRGGBB\|none] [--underline\|--no-underline] [--align general\|left\|center\|right] [--valign top\|center\|bottom] [--wrap\|--no-wrap] [--border bottom\|top\|left\|right\|outside\|all\|none [--line thin\|medium] [--border-color #RRGGBB\|none]]` | 範囲（`B2:D4` か `B2`）の全部のセルの書式を変える。下の「書式を変える」を見る |
+| `xcel replace <book> [--sheet S] <範囲> <探す語> <置き換える語> [--dry-run]` | 範囲の文字の値のセルの中の語を置き換える。下の「セルの中の語を置き換える」を見る |
 | `xcel fix <book> [--sheet S] --rule a[,b] [--range A1:H20] [--max-col-chars N] [--height-slack N] [--dry-run]` | check の名指した規則の当たるセルを直す。下の「check の提案を直す」を見る |
 | `xcel add-sheet <book> <名前>` | 空のシートを末尾に足す。下の「シートの足し、名前の変更、削除」を見る |
 | `xcel rename-sheet <book> <シート> <新しい名前>` | シートの名前を変え、ブック中の式と名前の定義のシートの名前も書き換える |
@@ -350,6 +351,19 @@ xcel shot <book> [--sheet S] [--range A1:I30] [--scale 1-4] --out out.png
 - 書式の変更は`xcel changes`（人の変更の記録）に入らない
 - styles.xml の無いブックは断る。保存は、足した書式、フォント、塗り、罫線、表示の形式を styles.xml の後ろに足し、元の項目は書き換えない。ブックに同じ中身の書式（前の保存で足したものも）があればそれを使うので、開き直して同じ書式を当てても styles.xml は増えない。ただし、テーマの色の文字（Excel の新しいブックの既定のフォント）に`--color`を当てたフォントは、開き直してから同じ指定を当てると、フォントと書式を 1 つずつ足し直す
 - HTTP の`POST /api/format`は、同じ本文（`{"sheet", "range", "num_fmt"?, "bold"?, "fill"?, "color"?, "underline"?, "align"?, "valign"?, "wrap"?, "border"?, "line"?, "border_color"?, "base"?}`）を受ける。`border`、`line`、`border_color`は`--border`、`--line`、`--border-color`と同じ綴りで、`border`の無い`line`か`border_color`を書くと 400。`num_fmt`は表示の形式の文字か、組み込みか numFmts の番号（`14` は開く Excel の言語の日付）。無い番号は 400。東アジアの番号（27〜36、50〜81）は、ブックの numFmts に無ければ地域に依らず 400（形式の文字で渡す）。元に戻すは`{"sheet", "restore": [{"at", "style": style_before, "expect": style_after}]}`で、今の書式の番号が`expect`と違うセルは戻さず`skipped`（`{"at", "why": "changed", "now"}`）に入れる
+
+## セルの中の語を置き換える
+
+`xcel replace`は、範囲（`B2:D40`か`B2`。小文字でも受ける）の文字の値のセルで、探す語を全部置き換える語にする。文の中の語を直すときに、`read`で読んで手で書き換えて`set`で書き戻す代わりに使う。`--sheet`を省けば最初のシート。
+
+- 一致は打った文字のまま（正規表現もワイルドカードも使わない）で、大文字と小文字、全角と半角を区別する。1 つのセルの中の重ならない一致を、左から全部置き換える。置き換える語を`""`にすると、探す語を消す
+- 置き換えるのは文字の値のセルだけ。式のセルは、式の文字か値の表示の文字に当たっても置き換えない（式の中の文字を置き換えると、参照やシートの名前まで変わる）。文字を返す式の値を直すなら、`read`で式を読み、`set`で式を書き直す。動的配列の式がこぼした先のセル、配列数式の範囲の左上でないセル、結合の左上でないセル、数、真偽、エラーのセル（表示の文字か`find --formulas`の文字に当たったもの）も置き換えない。どれも`skipped`に理由と一緒に入る
+- 置き換えた後の文字が数や日付や式に読めても、文字のまま書く（`abc12`の`abc`を消すと文字の`12`。`set`のように打ち直さない）。数にしたいなら`set`で書く。全部を消して空になったセルは空のセルにする
+- 1 回の呼び出しは 1 回の書き込みで、版は 1 つだけ上がる。書き込みは`set --cells`と同じ道（エージェントの変更の一覧、下流の再計算）を通る。置き換えるセルが 65,536 を超えると断る（範囲を分ける）
+- 返事は`set`の返事に`dry_run`、`matched`（探す語を含んだセルの数。`skipped`も数える）、`replacements`（置き換えた所の数の合計）、`replaced`（`[{"at", "before", "after", "count"}]`。`before`と`after`はセルの文字）を足したもの。`skipped`は、置き換えないと決めたセル（`{"at", "why", "now"}`。`why`は`formula`、`spilled`、`in_array`、`in_merge`、`not_text`）、続けて`set`が書けなかったセル（`set`の`skipped`と同じ`why`。読んだ後にほかの書き手が変えたなど）の順
+- `--dry-run`は何も変えず、`replaced`に置き換える予定のセルを返す（`written`と`cells`は空）。`replaced`と`skipped`は、続けて当てたときと同じ
+- 終了コードは、1 つも置き換えなかったとき（当たらない、当たったのが全部置き換えないセル）と、`set`が書けなかったセルがあるときに 1（`--dry-run`でも同じ）。置き換えないと決めたセル（`formula`など）だけなら 0（置き換えたセルを読む式の値にも語が出るため）。直したい語が式に残っていないかは`skipped`を読んで確かめる。探す語が空か置き換える語と同じなら、サーバーにつなぐ前に断る
+- HTTP は`POST /api/replace`（`{"sheet", "range", "find", "replacement", "dry_run"?, "base"?}`）。SSE は`event: replace`（data は返事と同じ）
 
 ## check の提案を直す
 

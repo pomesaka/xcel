@@ -122,6 +122,12 @@ fn changed_of_event(change : @view.Change, now : String?) -> Changed? {
   let (sheet, ranges, phrase) = match change {
     CellValues(r) =>
       (r.sheet, r.written.map(w => cell(w.at)), After("に書いた"))
+    Replace(r) =>
+      (
+        r.set.sheet,
+        r.set.written.map(w => cell(w.at)),
+        After("の語を置き換えた"),
+      )
     Format(r) => {
       let ranges = match r.range {
         Some(range) => [range]
@@ -430,7 +436,13 @@ priv struct Notice {
 ///|
 /// エージェントの変更の記録（cmd/xcel-serve の ChangeLog）に入る event の種類。直し（Fix）は値の直しのあるときだけ入る
 /// （notice_of_event）。
-let listed_kinds : Array[@view.ChangeKind] = [CellValues, Lines, Move, Sort]
+let listed_kinds : Array[@view.ChangeKind] = [
+  CellValues,
+  Lines,
+  Move,
+  Sort,
+  Replace,
+]
 
 ///|
 /// 知らせから移る先。最初の範囲で、無ければシートを開くだけ。

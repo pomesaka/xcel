@@ -1882,9 +1882,9 @@ fn on_change_event(app : App, e : @view.ChangeEvent) -> Unit {
     shift_event(app, l)
   }
   // ほかの書き手が表の列の名前を変えたら、打っている式の綴りも直す
-  match e.change {
-    CellValues(r) => follow_renamed(app, r.renamed)
-    Fix(r) => follow_renamed(app, r.renamed)
+  match (e.change, e.change.cell_values()) {
+    (_, Some(r)) => follow_renamed(app, r.renamed)
+    (Fix(r), None) => follow_renamed(app, r.renamed)
     _ => ()
   }
   clash_on_change(app, e)
@@ -1934,7 +1934,9 @@ fn on_change_event(app : App, e : @view.ChangeEvent) -> Unit {
           load_input(app)
         }
       }
-    CellValues(r) => {
+    // 値の書き込み（set と置き換え）。中身は @view.Change::cell_values で読む
+    CellValues(_) | Replace(_) => {
+      guard e.change.cell_values() is Some(r) else { return }
       if !app.is_editing() {
         load_input(app)
       }

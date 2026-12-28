@@ -476,6 +476,15 @@ async fn main {
           writer,
         )
         |> ignore
+      Replace =>
+        route_write(
+          state,
+          edits,
+          conn,
+          body => handle_replace(state, edits, body, writer~),
+          writer,
+        )
+        |> ignore
       Lines(axis, op) =>
         route_edit(
           state,

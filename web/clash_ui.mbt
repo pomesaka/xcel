@@ -11,10 +11,10 @@ fn wrote_cells(
   change : @view.Change,
   sheet : String,
 ) -> Array[(@core.CellRef, @view.Entry, @view.Entry)] {
-  match change {
-    CellValues(r) if r.sheet == sheet =>
+  match (change, change.cell_values()) {
+    (_, Some(r)) if r.sheet == sheet =>
       r.written.map(w => (w.at, w.before, w.after))
-    Fix(r) =>
+    (Fix(r), _) =>
       r.fixed.filter_map(f => {
         match f.change {
           Value(before=Some(before), after~) if f.sheet == sheet &&

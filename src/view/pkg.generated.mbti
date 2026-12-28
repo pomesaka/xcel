@@ -171,6 +171,8 @@ pub fn is_formula_text(String) -> Bool
 
 pub fn is_markdown_path(String) -> Bool
 
+pub let keep_reasons : ReadOnlyArray[KeepReason]
+
 pub fn keyed_set_json(sheet~ : String, key~ : String, value~ : String, column~ : String, entry~ : Entry, num_fmt~ : @core.NumFmtSpec?, header~ : HeaderRows?) -> @json.Json
 
 pub fn kind_read_of_cell(@core.Cell?) -> FormulaKindRead?
@@ -249,6 +251,8 @@ pub fn parse_range_border(String?, String?, String?) -> Result[@core.RangeBorder
 
 pub fn parse_read_query(@json.Json) -> Result[ReadQuery, String]
 
+pub fn parse_replace_body(@json.Json) -> Result[ReplaceBody, String]
+
 pub fn parse_row_number(StringView) -> Int32?
 
 pub fn parse_rows_body(@json.Json, (Int32, Int32) -> @core.LineEdit) -> Result[RowsBody, String]
@@ -280,6 +284,10 @@ pub fn read_failed(ReadQuery, @json.Json) -> Bool
 pub fn read_links(@json.Json) -> Array[(@core.Range, String)]
 
 pub fn ref_insert_point(String, Int32) -> Bool
+
+pub fn replace_plan(@core.Workbook, @core.Sheet, @core.Range, String, String, (@core.CellRef) -> Bool) -> ReplacePlan
+
+pub fn replace_terms_error(String, String) -> String?
 
 pub fn resolve_keyed_cells(@core.Workbook, @json.Json) -> Result[@json.Json, String]
 
@@ -561,7 +569,9 @@ pub(all) enum Change {
   Freeze(FreezeReply)
   Sort(SortReply)
   Fix(FixReply)
+  Replace(ReplaceReply)
 }
+pub fn Change::cell_values(Self) -> SetReply?
 pub fn Change::kind(Self) -> ChangeKind
 pub fn Change::layout(Self) -> RowsLayout?
 pub fn Change::of_json(ChangeKind, @json.Json) -> Result[Self, String]
@@ -594,6 +604,7 @@ pub(all) enum ChangeKind {
   Freeze
   Sort
   Fix
+  Replace
 }
 pub fn ChangeKind::event_name(Self) -> String
 pub fn ChangeKind::shifts_addresses(Self) -> Bool
@@ -785,6 +796,7 @@ pub(all) struct FindQuery {
 }
 pub fn FindQuery::matches(Self, String) -> Bool
 pub fn FindQuery::replace(Self, String, String) -> String?
+pub fn FindQuery::replace_text(Self, String, String) -> (String, Int32)?
 pub fn FindQuery::to_params(Self) -> Array[(String, String)]
 
 #derive(Eq, @debug.Debug)
@@ -1044,6 +1056,16 @@ pub(all) struct Input {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum KeepReason {
+  Formula
+  Spilled
+  InArray
+  InMerge
+  NotText
+}
+pub fn KeepReason::to_name(Self) -> String
+
+#derive(Eq, @debug.Debug)
 pub(all) struct KeyedDiff {
   key_before : String
   key_after : String
@@ -1292,6 +1314,53 @@ pub(all) enum RemovedSpan {
 pub fn RemovedSpan::top_left(Self) -> @core.CellRef
 
 #derive(Eq, @debug.Debug)
+pub(all) struct ReplaceBody {
+  sheet : String
+  range : @core.Range
+  find : String
+  replacement : String
+  dry_run : Bool
+  base : Int32?
+}
+pub fn ReplaceBody::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ReplaceKept {
+  at : @core.CellRef
+  why : KeepReason
+  now : Entry
+}
+pub fn ReplaceKept::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ReplacePlan {
+  edits : Array[Replaced]
+  kept : Array[ReplaceKept]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ReplaceReply {
+  set : SetReply
+  dry_run : Bool
+  replaced : Array[Replaced]
+  kept : Array[ReplaceKept]
+}
+pub fn ReplaceReply::matched(Self) -> Int32
+pub fn ReplaceReply::of_json(@json.Json) -> Result[Self, String]
+pub fn ReplaceReply::replacements(Self) -> Int32
+pub fn ReplaceReply::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Replaced {
+  at : @core.CellRef
+  before : String
+  after : String
+  count : Int32
+}
+pub fn Replaced::to_json(Self) -> @json.Json
+pub fn Replaced::write(Self) -> CellWrite
+
+#derive(Eq, @debug.Debug)
 pub(all) enum RestoreSkip {
   Cell(sheet~ : String, skip~ : CellSkip)
   Sheet(sheet~ : String, message~ : String)
@@ -1340,6 +1409,7 @@ pub(all) enum Route {
   Set
   Format
   Fix
+  Replace
   Move
   Sort
   AutoFilter

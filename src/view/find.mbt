@@ -108,18 +108,28 @@ pub fn FindQuery::replace(
   replacement : String,
 ) -> String? {
   let (mark, body) = split_quote(input)
-  let at = self.positions(body)
+  self.replace_text(body, replacement).map(r => mark + r.0)
+}
+
+///|
+/// 文字 s の、合う所を全部 replacement に置き換えた文字と、置き換えた数。合わなければ None。
+/// replace と違い、先頭の "'" も文字の一部として探す（xcel replace がセルの文字の値に当てる）。
+pub fn FindQuery::replace_text(
+  self : FindQuery,
+  s : String,
+  replacement : String,
+) -> (String, Int32)? {
+  let at = self.positions(s)
   guard !at.is_empty() else { return None }
   let buf = StringBuilder()
-  buf.write_string(mark)
   let mut prev = 0
   for i in at {
-    buf.write_view(body.exact_view(start=prev, end=i))
+    buf.write_view(s.exact_view(start=prev, end=i))
     buf.write_string(replacement)
     prev = i + self.text.length()
   }
-  buf.write_view(body.exact_view(start=prev))
-  Some(buf.to_string())
+  buf.write_view(s.exact_view(start=prev))
+  Some((buf.to_string(), at.length()))
 }
 
 ///|

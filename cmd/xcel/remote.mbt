@@ -48,6 +48,13 @@ priv enum SheetWrite {
     header~ : Bool,
     case_sensitive~ : Bool,
   )
+  /// 範囲の文字の値のセルで、find を replacement に置き換える
+  Replace(
+    range~ : @core.Range,
+    find~ : String,
+    replacement~ : String,
+    dry_run~ : Bool,
+  )
   /// 範囲の書式を変える
   Format(
     range~ : @core.Range,
@@ -675,6 +682,30 @@ fn parse_command_op(
         Err(m) => raise UsageError(m)
       }
     }
+    "replace" => {
+      let (pos, flags) = parse_flags(rest, ["sheet"], switches=["dry-run"])
+      guard pos is [path, a1, find, replacement] else { raise bad() }
+      // 番地は Excel と同じく小文字でも受ける
+      guard @core.Range::parse(a1.to_upper()) is Some(range) else {
+        raise UsageError("bad <範囲> \{a1}: A1:H20 の形")
+      }
+      // 探す語と置き換える語の検査は、サーバーと同じ replace_terms_error で、つなぐ前に断る
+      if @view.replace_terms_error(find, replacement) is Some(m) {
+        raise UsageError(m)
+      }
+      {
+        path,
+        op: OnSheet(
+          sheet=flags.get("sheet"),
+          write=Replace(
+            range~,
+            find~,
+            replacement~,
+            dry_run=flags.has("dry-run"),
+          ),
+        ),
+      }
+    }
     "resolve" => {
       let (pos, flags) = parse_flags(rest, [], switches=["reopen"])
       guard pos is [path, id] else { raise bad() }
@@ -1119,6 +1150,17 @@ fn sheet_request(
       }
       Ok((Sort, Some(body.to_json())))
     }
+    Replace(range~, find~, replacement~, dry_run~) => {
+      let body : @view.ReplaceBody = {
+        sheet: name,
+        range,
+        find,
+        replacement,
+        dry_run,
+        base: None,
+      }
+      Ok((Replace, Some(body.to_json())))
+    }
     Format(range~, patch~, border~) => {
       let body : @view.FormatBody = Apply(
         sheet=name,
@@ -1158,7 +1200,7 @@ async fn run_remote_parse(p : RemoteParse) -> (String, Int32, Bool) {
 }
 
 ///|
-/// 返事から終了コードを決める。2xx でないか、set で書けなかったセル（skipped）があれば 1。
+/// 返事から終了コードを決める。2xx でないか、set で書けなかったセル（skipped）があれば 1。replace は置き換えたセルが無くても 1。
 fn exit_code(route : @view.Route, status : Int32, reply : Json) -> Int32 {
   if status < 200 || status >= 300 {
     return 1
@@ -1168,6 +1210,15 @@ fn exit_code(route : @view.Route, status : Int32, reply : Json) -> Int32 {
     return match reply {
       Object(o) if o.get("failed") is Some(Array(list)) && !list.is_empty() => 1
       _ => 0
+    }
+  }
+  // replace は、1 つも置き換えなかったとき（当たらない、当たったのが全部置き換えないセル）か、set が書けなかったセルが
+  // あれば 1。置き換えないと決めたセル（式、こぼれた先、文字でない値）だけなら 0（fix の skipped と同じ）。
+  // 置き換えたセルを読む式の値にも語が出るので、それで 1 にすると、うまくいった置き換えのたびに 1 になる。dry_run でも同じ
+  if route is Replace {
+    return match @view.ReplaceReply::of_json(reply) {
+      Ok(r) if !r.replaced.is_empty() && r.set.skipped.is_empty() => 0
+      _ => 1
     }
   }
   match reply {
