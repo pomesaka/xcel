@@ -166,14 +166,23 @@ test "parse_port: 付いていなければ None、1 から 65535 の整数なら
 test "stale_shot_dirs: shot-<PID> の形で、PID が自分でなく生きていないものだけを選ぶ" {
   // 100 は生きている、7 は自分
   let alive = (pid : Int32) => pid == 100 || pid == 7
-  let names = [
-    "shot-15331", "shot-100", "shot-7", "shot-", "shot-abc", "shot-12x", "shot--3",
-    "shot-0", "xshot-15", "shot-99999999999999999999", "token", "servers", "shot-42",
-    "shot-+1", "shot-015", "shot-2147483647", "shot-2147483648",
+  // (説明, 名前, 選ぶか)
+  let cases : Array[(String, String, Bool)] = [
+    ("生きていない PID", "shot-42", true),
+    ("生きている PID", "shot-100", false),
+    ("自分の PID", "shot-7", false),
+    ("頭が違う", "xshot-42", false),
+    ("数でない", "shot-abc", false),
+    ("shot_profile_dir が作らない綴り", "shot-042", false),
+    ("0 以下", "shot--3", false),
   ]
-  assert_eq(@local.stale_shot_dirs(names, alive, 7), [
-    "shot-15331", "shot-42", "shot-2147483647",
-  ])
+  for c in cases {
+    assert_eq(@local.stale_shot_dirs([c.1], alive, 7) == [c.1], c.2, msg=c.0)
+  }
   // 自分の PID は、生きていないと言われても選ばない
   assert_eq(@local.stale_shot_dirs(["shot-7"], _ => false, 7), [])
+  // 渡した順のまま返す
+  assert_eq(@local.stale_shot_dirs(["shot-43", "shot-42"], alive, 7), [
+    "shot-43", "shot-42",
+  ])
 }

@@ -755,60 +755,24 @@ test "エージェントの行の削除は、範囲が全部消える未解決�
 }
 
 ///|
-test "行の削除で範囲が全部消えるコメントの扱いは、書き手、drop_comments、解決済みかで決まる" {
-  // (名前, 書き手, 本文, c1 を解決にするか, 状態の番号, comments_removed, 残った c2 の範囲)
-  let cases : Array[
-    (String, Writer, String, Bool, Int32, Array[String], String),
-  ] = [
+test "行の削除で範囲が全部消える未解決のコメントは、エージェントの drop_comments と人の削除では断らずに消す" {
+  // どのコメントを断るかは src/comment の open_lost_by の表が見る。ここは書き手と drop_comments の決まりだけ
+  // (名前, 書き手, 本文)
+  let cases : Array[(String, Writer, String)] = [
     (
       "drop_comments で消す",
       Agent,
       "{\"sheet\":\"Zeta\",\"at\":4,\"drop_comments\":true}",
-      false,
-      200,
-      ["c1"],
-      "A4:A5",
-    ),
-    (
-      "解決済みだけなら消す",
-      Agent,
-      "{\"sheet\":\"Zeta\",\"at\":4}",
-      true,
-      200,
-      ["c1"],
-      "A4:A5",
-    ),
-    (
-      "一部だけ消えるなら縮めて通す",
-      Agent,
-      "{\"sheet\":\"Zeta\",\"at\":5}",
-      false,
-      200,
-      [],
-      "A4:A5",
     ),
     (
       "人の削除は今のまま消す",
       Human(client="web"),
       "{\"sheet\":\"Zeta\",\"at\":4}",
-      false,
-      200,
-      ["c1"],
-      "A4:A5",
     ),
   ]
   for c in cases {
     let (s, cs) = undo_state()
     let e = Edits::new()
-    let _ = cs.add(
-      sheet="Zeta",
-      range=@core.Range::parse("A4:A6").unwrap(),
-      text="u",
-      at="t2",
-    )
-    if c.3 {
-      let _ = cs.set_resolved("c1", true)
-    }
     let del = (at, count) => {
       @core.LineEdit::Delete(axis=Rows, at~, count~, across=Whole)
     }
@@ -816,12 +780,7 @@ test "行の削除で範囲が全部消えるコメントの扱いは、書き�
       handle_rows(s, e, cs, del, c.2, writer=c.1),
       e,
     )
-    assert_eq(status, c.4, msg=c.0)
-    assert_eq(
-      get(reply, "comments_removed"),
-      Json::array(c.5.map(Json::string)),
-      msg=c.0,
-    )
-    assert_eq(cs.get("c2").map(x => x.range.to_a1()), Some(c.6), msg=c.0)
+    assert_eq(status, 200, msg=c.0)
+    assert_eq(get(reply, "comments_removed"), ["c1"], msg=c.0)
   }
 }

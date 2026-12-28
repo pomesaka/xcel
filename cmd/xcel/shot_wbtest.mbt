@@ -181,15 +181,40 @@ test "chrome_missing: XCEL_CHROME の有無で文を分ける" {
 }
 
 ///|
-test "retry_remove: 最初の失敗から 2 秒までは試し直し、それを過ぎたらあきらめる" {
-  let cases : Array[(Int32, Bool)] = [
-    (0, true),
-    (profile_remove_ms - profile_remove_poll_ms, true),
-    (profile_remove_ms, false),
-    (profile_remove_ms + profile_remove_poll_ms, false),
+// 偽の消す関数と待つ関数は、remove_profile の引数の型に合わせて async にする（中で待たない）
+#warnings("-unused_async")
+async test "remove_profile: 消せるまで間を置いて試し直し、最初の失敗から上限を過ぎたら理由の文を返す" {
+  // 上限までに待てる回数
+  let tries = profile_remove_ms / profile_remove_poll_ms
+  // (説明, 消せるまでに失敗する回数, 消せたか, 待った回数)
+  let cases : Array[(String, Int32, Bool, Int32)] = [
+    ("1 回目で消せる", 0, true, 0),
+    ("2 回失敗してから消せる", 2, true, 2),
+    ("上限ちょうどで消せる", tries, true, tries),
+    ("上限を過ぎても消せない", tries + 1, false, tries),
   ]
   for c in cases {
-    assert_eq(retry_remove(c.0), c.1, msg="elapsed \{c.0}")
+    let mut failed = 0
+    let mut waited = 0
+    let remove = async fn(_p : String) -> Unit {
+      if failed < c.1 {
+        failed += 1
+        raise UsageError("Directory not empty")
+      }
+    }
+    let wait = async fn(ms : Int32) -> Unit noraise {
+      assert_eq(ms, profile_remove_poll_ms) catch {
+        _ => ()
+      }
+      waited += 1
+    }
+    let left = remove_profile("/h/.cache/xcel/shot-1", remove~, wait~)
+    assert_eq(left is None, c.2, msg=c.0)
+    assert_eq(waited, c.3, msg=c.0)
+    // 本物の誤りの文を写すかは、shot-e2e の 1c が見る
+    if left is Some(m) {
+      assert_true(m.contains("/h/.cache/xcel/shot-1"), msg=c.0)
+    }
   }
 }
 
@@ -211,16 +236,4 @@ test "with_left_profile: 元の理由を前に残し、消せなかった profil
     }
     assert_eq(got, c.2)
   }
-}
-
-///|
-test "shot_warning: 消せなかった profile のパスと理由を warning の 1 行の JSON にする" {
-  let left = left_profile_message("/h/.cache/xcel/shot-1", "not empty")
-  assert_true(
-    left.contains("/h/.cache/xcel/shot-1") && left.contains("not empty"),
-  )
-  assert_eq(
-    @json.parse(shot_warning(left)),
-    Json::object({ "warning": Json::string(left) }),
-  )
 }

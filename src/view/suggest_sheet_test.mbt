@@ -472,6 +472,10 @@ test "unstyled-link: いちばん外が HYPERLINK の式か、ハイパーリン
   put(wb, "B5", Text("https://example.com"), 0)
   let links = [(@core.Range::parse("A3:C3").unwrap(), "#S!A1")]
   assert_eq(only(wb, UnstyledLink, links~), ["S 4 [A1:B1,D1,A3]"])
+  // 部品の範囲がセルの数より大きい（値のセルを範囲と比べる側）。範囲の中の、下線の無い値のセルが全部リンク
+  // （E1 の IF の中の HYPERLINK と B5 の URL の文字も、部品の中なので入る）
+  let wide = [(@core.Range::parse("A1:Z1000").unwrap(), "#S!A1")]
+  assert_eq(only(wb, UnstyledLink, links=wide), ["S 6 [A1:B1,D1:E1,A3,B5]"])
   // 部品を渡さなければ、部品のリンクは見えない
   assert_eq(only(wb, UnstyledLink), ["S 3 [A1:B1,D1]"])
   // 機械に渡す表（data）の既定には入らない

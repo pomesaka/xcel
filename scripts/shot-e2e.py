@@ -9,8 +9,8 @@
 0. 前の xcel shot が残した置き場（shot-<PID>）: PID が生きていないフォルダを消し、生きているものと形でない名前は残す。
    消せないものがあっても撮る
 1. 撮れる: 終了コード 0、標準出力の 6 欄、--out のバイト列が偽の Chrome が送った PNG、Chrome の引数にトークンが無く
-   印の id がある、使い捨てのプロファイルが消えている。Chrome の本体が止まった後も Helper が profile に書くときは、
-   止まるまで待って消す。書き続けて消せないときも、撮れていれば成功で返し、消せなかった profile を標準エラーに出す
+   印の id がある、使い捨てのプロファイルが消えている。消せないときも、撮れていれば成功で返し、消せなかった profile と理由を
+   標準エラーに出す（試し直しの回数と上限は shot_wbtest の remove_profile の表で見る）
 2. 印の口: 印で書く口、SSE、/api/book、別のシートの形、印の作成、結果の口は 401。結果を返した後は撮るシートの形も 401。
    トークンで /api/shot/spec は 401
 3. 撮影のページが {error} を返す: すぐに 1 で終わり、その理由が文に入る。profile を消せないときは、理由の後ろに添える
@@ -65,21 +65,6 @@ def call(method, path, body=None):
 def save():
     with open(os.environ["FAKE_OUT"], "w") as f:
         json.dump(out, f)
-HELPER = """
-import os, sys, time
-d = os.path.join(sys.argv[1], "Default")
-os.makedirs(d, exist_ok=True)
-end = time.time() + float(sys.argv[2])
-i = 0
-while time.time() < end:
-    try:
-        os.makedirs(d, exist_ok=True)
-        with open(os.path.join(d, "f%d" % (i % 50)), "w") as f:
-            f.write("x")
-    except OSError:
-        pass
-    i += 1
-"""
 mode = os.environ["FAKE_MODE"]
 if mode == "exit":
     sys.stderr.write("前の行\n偽の Chrome が落ちた\n")
@@ -114,13 +99,6 @@ else:
     out["codes"]["done"] = call("POST", "/api/shot/done", {"png": os.environ["FAKE_PNG"]})[0]
 out["codes"]["sheet_after_done"] = call("GET", "/api/sheet?name=" + name)[0]
 out["codes"]["done_again"] = call("POST", "/api/shot/done", {"error": "2 回目"})[0]
-if "FAKE_LINGER" in os.environ:
-    # 本物の Chrome の Helper のように、本体が止められた後も profile/Default に書き続ける子。
-    # 別の session にして、本体への SIGTERM で一緒に止まらないようにする
-    import subprocess
-    helper = subprocess.Popen([sys.executable, "-I", "-c", HELPER, profile, os.environ["FAKE_LINGER"]],
-                              start_new_session=True)
-    out["helper"] = helper.pid
 save()
 while True:
     time.sleep(1)
@@ -184,14 +162,11 @@ def run(work):
             return [n for n in os.listdir(cache) if n.startswith("shot-")]
 
         # 0. 前の xcel shot が残した置き場: PID が生きていないものだけを消す。消せないものがあっても撮る
-        dead = subprocess.Popen([sys.executable, "-I", "-c", "pass"])
-        dead.wait()
+        # 生きていない PID は、PID の上限（macOS は 99999）を超える番号にする。終わった子の PID は使い回されうる
         os.makedirs(cache, exist_ok=True)
-        left_dead = os.path.join(cache, "shot-%d" % dead.pid)
+        left_dead = os.path.join(cache, "shot-99999999")
         left_alive = os.path.join(cache, "shot-%d" % os.getpid())
-        stuck_pid = subprocess.Popen([sys.executable, "-I", "-c", "pass"])
-        stuck_pid.wait()
-        stuck = os.path.join(cache, "shot-%d" % stuck_pid.pid)
+        stuck = os.path.join(cache, "shot-99999998")
         for d in (left_dead, left_alive, stuck):
             os.makedirs(os.path.join(d, "Default"), exist_ok=True)
             with open(os.path.join(d, "Default", "f"), "w") as f:
@@ -199,9 +174,7 @@ def run(work):
         # 形でない名前のフォルダと、死んだ PID の名前のファイルは xcel shot のものでないので残す
         odd = os.path.join(cache, "shot-abc")
         os.makedirs(odd, exist_ok=True)
-        file_pid = subprocess.Popen([sys.executable, "-I", "-c", "pass"])
-        file_pid.wait()
-        left_file = os.path.join(cache, "shot-%d" % file_pid.pid)
+        left_file = os.path.join(cache, "shot-99999997")
         with open(left_file, "w") as f:
             f.write("x")
         # 中のフォルダを書けなくして、stuck を消せなくする
@@ -237,14 +210,6 @@ def run(work):
         check(r["argv"][-1].endswith("/shot#t=" + r["spec"]["id"]), "Chrome の URL に印の id が無い: %s" % r["argv"][-1])
         check(profiles() == [], "使い捨てのプロファイルが残った: %s" % profiles())
 
-        # 1b. Chrome の本体が止まった後も Helper が profile に書く。止まるまで待って消し、成功で返す
-        code, out, err, _ = shot(["--range", "A1:B2", "--scale", "1", "--out", out_png], extra={"FAKE_LINGER": "0.7"})
-        check(code == 0, "Helper が profile に書いた後に撮れない（%d）: %s" % (code, err))
-        with open(out_png, "rb") as f:
-            check(f.read() == PNG, "Helper が書いた後の --out のバイト列が送った PNG と違う")
-        check(err == "", "消せた profile について標準エラーに出した: %s" % err)
-        check(profiles() == [], "Helper が止まった後にプロファイルが残った: %s" % profiles())
-
         def unlock_profiles():
             for n in profiles():
                 d = os.path.join(cache, n, "Default")
@@ -263,6 +228,7 @@ def run(work):
                 check(f.read() == PNG, "消せないときの --out のバイト列が送った PNG と違う")
             left = profiles()
             check(len(left) == 1 and left[0] in err, "消せなかった profile が標準エラーに無い: %s / %s" % (left, err))
+            check("@fs.remove()" in err, "消せなかった理由（@fs.remove() の誤り）が標準エラーに無い: %s" % err)
         finally:
             unlock_profiles()
 
