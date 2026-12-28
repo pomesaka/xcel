@@ -866,13 +866,6 @@ fn lookup_port(
   lookup : @local.ServerLookup,
 ) -> Result[Int32, NoServer] {
   let start = "xcel-serve \{want} を起動してから打つ"
-  let label = (s : @local.RunningServer) => {
-    let book = match s.book {
-      Some(b) => b
-      None => "--demo か前の版"
-    }
-    "\{book}（ポート \{s.port}）"
-  }
   match lookup {
     Found(s) => Ok(s.port)
     Duplicated(list) =>
@@ -883,13 +876,44 @@ fn lookup_port(
         ),
       )
     Missing([]) => Err(Absent("xcel-serve が動いていない。" + start))
-    Missing(list) =>
+    Missing(list) => {
+      let near = list.filter_map(s => {
+        s.book
+        .bind(b => other_book(want, b))
+        .map(name => "\{name}（ポート \{s.port}）")
+      })
+      let rest = list.length() - near.length()
+      let open = match (near, rest) {
+        ([], n) =>
+          "動いている \{n} つは、ほかのフォルダのブックか --demo か前の版を開いている"
+        (near, 0) =>
+          "同じフォルダで開いているのは \{near.join("、")}"
+        (near, n) =>
+          "同じフォルダで開いているのは \{near.join("、")}。ほかに \{n} つが動いている"
+      }
       Err(
         Absent(
-          "\{want} を開いている xcel-serve が無い。開いているのは \{list.map(label).join("、")}。" +
-          start,
+          "\{want} を開いている xcel-serve が無い。\{open}。" + start,
         ),
       )
+    }
+  }
+}
+
+///|
+/// ほかのサーバーが開いたブック other を、want を探した人に見せる名前。want と同じフォルダならファイル名、違えば None
+/// （見せない）。
+/// WHY ほかのフォルダのパスを出さない: 断りの文はエージェントの出力に載り、コミットや報告に写されることがある。
+/// ほかのセッションが開いた取引先のファイル名を、関わりの無い作業に持ち込まない。同じフォルダは、want を渡した人が
+/// もう知っている置き場なので、打ち間違い（a.xlsx と a2.xlsx）に気づけるように名前を出す。
+fn other_book(want : String, other : String) -> String? {
+  guard want.rev_find("/") is Some(i) && other.rev_find("/") is Some(j) else {
+    return None
+  }
+  if want[:i] == other[:j] {
+    Some(other[j + 1:].to_owned())
+  } else {
+    None
   }
 }
 
@@ -952,13 +976,17 @@ fn check_server(book : Json, want : String) -> Result[ServedBook, NoServer] {
         },
         today,
       })
-    Ok({ path: Some(p), .. }) =>
+    Ok({ path: Some(p), .. }) => {
+      let other = match other_book(want, p) {
+        Some(name) => "別のブック（同じフォルダの \{name}）"
+        None => "ほかのフォルダのブック"
+      }
       Err(
         Absent(
-          "動いている xcel-serve は別のブック（\{p}）を開いている。" +
-          start,
+          "動いている xcel-serve は\{other}を開いている。" + start,
         ),
       )
+    }
     Ok({ path: None, .. }) =>
       Err(
         Absent(

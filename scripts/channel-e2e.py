@@ -444,6 +444,7 @@ def run(work):
 
         stale_records(home, book, ch_env, cli, procs)
         channels_all(home, book, ch_env, cli, procs)
+        started_together(work, book)
     finally:
         for p in procs:
             if p.poll() is None:
@@ -531,6 +532,39 @@ def stale_records(home, book, ch_env, cli, procs):
 
 
 
+def started_together(work, book):
+    """12. 2 台を同時に起動する。同じブックなら 1 台だけが立つ（ブックのロック）。トークンの無い HOME で違うブックを
+    開くと、両方が同じトークンで答える（置き換えない rename でトークンを置く）。隙は数ミリ秒なので、何回か繰り返す。"""
+    other = os.path.join(os.path.dirname(book), "together.xlsx")
+    shutil.copy(book, other)
+    for i in range(10):
+        for books, want in (([book, book], 1), ([book, other], 2)):
+            # どちらの場面も、トークンの無い HOME から始める
+            home = os.path.join(work, "together-%d-%d" % (i, want))
+            os.makedirs(home)
+            env = {k: v for k, v in os.environ.items() if k != "XCEL_PORT"}
+            env["HOME"] = home
+            ports = [free_port(), free_port()]
+            procs = [subprocess.Popen([SERVE, b], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                      env=dict(env, XCEL_PORT=str(p))) for b, p in zip(books, ports)]
+            try:
+                up = [p for p, proc in zip(ports, procs) if "#k=" in proc.stdout.readline().decode()]
+                check(len(up) == want, "%d 回目: %s を同時に起動して立ったのが %d 台（%d 台のはず）"
+                      % (i, "同じブック" if want == 1 else "違うブック", len(up), want))
+                with open(os.path.join(home, ".cache", "xcel", "token")) as f:
+                    token = f.read().strip()
+                for p in up:
+                    try:
+                        Server(p, token).call("GET", "/api/book")
+                    except urllib.error.HTTPError as e:
+                        raise Failed("%d 回目: 同時に起動したサーバーが、置いたトークンに %d を返す" % (i, e.code))
+            finally:
+                for proc in procs:
+                    if proc.poll() is None:
+                        proc.terminate()
+                    proc.wait(timeout=TIMEOUT)
+
+
 def channels_all(home, book, ch_env, cli, procs):
     """11. xcel channels は、XCEL_PORT に依らず記録の全部のサーバーに聞き、答えないサーバーには error を付けて返す。"""
     servers = os.path.join(home, ".cache", "xcel", "servers")
@@ -593,7 +627,7 @@ def main():
         return 1
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    print("ok: initialize、initialized の後の届け先、送る→知らせ、道具の無い宣言、xcel reply と xcel resolve→SSE の comment、返事待ちの解決→知らせ、つないだときの送り直し、終わり、読めない SSE の件の後も届く、後から起動したサーバーにつなぐ、SIGTERM で記録を消す、XCEL_PORT の無い CLI が記録のブックでつなぎ残った記録を取り違えない、同じブックの 2 台目を断る、rename-book、xcel channels が全部のサーバーに聞き答えないサーバーに error を付ける")
+    print("ok: initialize、initialized の後の届け先、送る→知らせ、道具の無い宣言、xcel reply と xcel resolve→SSE の comment、返事待ちの解決→知らせ、つないだときの送り直し、終わり、読めない SSE の件の後も届く、後から起動したサーバーにつなぐ、SIGTERM で記録を消す、XCEL_PORT の無い CLI が記録のブックでつなぎ残った記録を取り違えない、同じブックの 2 台目を断る、rename-book、xcel channels が全部のサーバーに聞き答えないサーバーに error を付ける、同時に起動した同じブックの 2 台目を断りトークンを食い違わせない")
     return 0
 
 
